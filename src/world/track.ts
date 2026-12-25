@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { RouteData, RouteSample } from './routeData';
 import type { WorldTextures } from './textures';
 import { SeededRNG } from './noise';
+import { StaticMeshBatcher } from './geometryMerge';
 
 export const STANDARD_GAUGE = 1.435;
 export const HALF_GAUGE = STANDARD_GAUGE * 0.5;
@@ -61,6 +62,92 @@ function buildRibbonFromSamples(
   return geo;
 }
 
+interface TrackSectorBucket {
+  cx: number;
+  cz: number;
+  objects: THREE.Object3D[];
+}
+
+function buildChunkedRibbon(
+  samples: RouteSample[],
+  crossSection: Array<[number, number, number]>,
+  closed: boolean,
+  sectorSize: number,
+  skipFn?: (s: RouteSample) => boolean
+): Map<string, THREE.BufferGeometry> {
+  const fullGeo = buildRibbonFromSamples(samples, crossSection, closed, skipFn);
+  const fullPos = fullGeo.attributes.position as THREE.BufferAttribute;
+  const fullNorm = fullGeo.attributes.normal as THREE.BufferAttribute;
+  const fullUv = fullGeo.attributes.uv as THREE.BufferAttribute;
+  const fullIdx = fullGeo.index!;
+  const nSec = crossSection.length;
+  const segTris = (nSec - 1) * 2;
+  const segIndices = segTris * 3;
+
+  // Map each consecutive sample pair (i -> i+1, including wrap len-1 -> 0) to its sector
+  const buckets = new Map<string, {
+    positions: number[];
+    normals: number[];
+    uvs: number[];
+    indices: number[];
+    remap: Map<number, number>;
+  }>();
+
+  const totalIdx = fullIdx.count;
+  const totalRingCount = closed ? samples.length + 1 : samples.length;
+  let ringIdx = 0;
+
+  // Walk the exact same ring pairs that buildRibbonFromSamples emitted
+  let prevValid = false;
+  for (let i = 0; i < totalRingCount; i++) {
+    const smp = samples[i % samples.length];
+    const valid = skipFn ? !skipFn(smp) : true;
+    if (i > 0 && valid && prevValid) {
+      const aSmp = samples[(i - 1) % samples.length];
+      const mx = (aSmp.pos.x + smp.pos.x) * 0.5;
+      const mz = (aSmp.pos.z + smp.pos.z) * 0.5;
+      const key = `${Math.floor(mx / sectorSize)},${Math.floor(mz / sectorSize)}`;
+      let b = buckets.get(key);
+      if (!b) {
+        b = { positions: [], normals: [], uvs: [], indices: [], remap: new Map() };
+        buckets.set(key, b);
+      }
+      const start = ringIdx * segIndices;
+      if (start + segIndices <= totalIdx) {
+        for (let k = start; k < start + segIndices; k++) {
+          const origV = fullIdx.getX(k);
+          let localV = b.remap.get(origV);
+          if (localV === undefined) {
+            localV = b.positions.length / 3;
+            b.remap.set(origV, localV);
+            b.positions.push(fullPos.getX(origV), fullPos.getY(origV), fullPos.getZ(origV));
+            b.normals.push(fullNorm.getX(origV), fullNorm.getY(origV), fullNorm.getZ(origV));
+            b.uvs.push(fullUv.getX(origV), fullUv.getY(origV));
+          }
+          b.indices.push(localV);
+        }
+      }
+      ringIdx++;
+    }
+    prevValid = valid;
+  }
+
+  fullGeo.dispose();
+
+  const out = new Map<string, THREE.BufferGeometry>();
+  for (const [key, b] of buckets) {
+    if (b.indices.length === 0) continue;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(b.positions, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(b.normals, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(b.uvs, 2));
+    geo.setIndex(b.indices);
+    geo.computeBoundingSphere();
+    out.set(key, geo);
+  }
+  return out;
+}
+
 function buildOffsetTrack(
   route: RouteData,
   sCenter: number,
@@ -70,12 +157,15 @@ function buildOffsetTrack(
   railMat: THREE.Material,
   ballastMat: THREE.Material,
   sleeperMat: THREE.Material,
+  leverMat: THREE.Material,
+  redMat: THREE.Material,
   parent: THREE.Group
 ): void {
   const step = 4.0;
   const count = Math.floor(length / step);
   const startS = sCenter - length * 0.5;
   const subSamples: RouteSample[] = [];
+  const batcher = new StaticMeshBatcher();
 
   // Smooth S-curve turnout entry/exit over 28 m at each end -> parallel siding!
   for (let i = 0; i <= count; i++) {
@@ -108,7 +198,7 @@ function buildOffsetTrack(
   ], false);
   parent.add(new THREE.Mesh(bGeo, ballastMat));
 
-  // Twin steel rails along siding
+  // Twin steel rails along siding merged into 1 draw call
   for (const rs of [-1, 1]) {
     const rx = rs * HALF_GAUGE;
     const rGeo = buildRibbonFromSamples(subSamples, [
@@ -119,7 +209,8 @@ function buildOffsetTrack(
       [rx + 0.045, -0.02, 0.7],
       [rx + 0.065, -0.12, 1],
     ], false);
-    parent.add(new THREE.Mesh(rGeo, railMat));
+    batcher.add(rGeo, railMat);
+    rGeo.dispose();
   }
 
   // Instanced sleepers on siding
@@ -128,6 +219,8 @@ function buildOffsetTrack(
   const sleepers = new THREE.InstancedMesh(slGeo, sleeperMat, slCount);
   const dummy = new THREE.Object3D();
   const mat = new THREE.Matrix4();
+  const negTan = new THREE.Vector3();
+  const upY = new THREE.Vector3(0, 1, 0);
   for (let i = 0; i < slCount; i++) {
     const f = (i / Math.max(1, slCount - 1)) * (subSamples.length - 1);
     const i0 = Math.floor(f);
@@ -136,22 +229,24 @@ function buildOffsetTrack(
     const p = new THREE.Vector3().lerpVectors(subSamples[i0].pos, subSamples[i1].pos, t);
     const s = subSamples[i0];
     dummy.position.copy(p).addScaledVector(s.up, -0.15);
-    mat.makeBasis(s.right, s.up, s.tan.clone().negate());
+    negTan.copy(s.tan).negate();
+    mat.makeBasis(s.right, s.up, negTan);
     dummy.quaternion.setFromRotationMatrix(mat);
     dummy.updateMatrix();
     sleepers.setMatrixAt(i, dummy.matrix);
   }
   sleepers.instanceMatrix.needsUpdate = true;
+  sleepers.computeBoundingSphere();
   parent.add(sleepers);
 
   // Switch point lever box at each turnout throat
-  const leverMat = new THREE.MeshStandardMaterial({ color: 0x26282c, roughness: 0.55, metalness: 0.7 });
-  const redMat = new THREE.MeshStandardMaterial({ color: 0xa62a1d, roughness: 0.45 });
+  const propGroup = new THREE.Group();
   for (const idx of [6, subSamples.length - 7]) {
     const sp = subSamples[idx];
     const g = new THREE.Group();
     g.position.copy(sp.pos).addScaledVector(sp.flatRight, side * 1.95);
-    mat.makeBasis(sp.flatRight, new THREE.Vector3(0, 1, 0), sp.tan.clone().negate());
+    negTan.copy(sp.tan).negate();
+    mat.makeBasis(sp.flatRight, upY, negTan);
     g.quaternion.setFromRotationMatrix(mat);
     const box = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.35, 0.45), leverMat);
     box.position.y = 0.08;
@@ -161,14 +256,15 @@ function buildOffsetTrack(
     const weight = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), redMat);
     weight.position.set(-side * 0.14, 1.12, 0);
     g.add(box, pole, weight);
-    parent.add(g);
+    propGroup.add(g);
   }
 
   // Timber & steel stub-siding buffer stop visual near middle-side spur
   const spurBase = subSamples[Math.floor(subSamples.length * 0.5)];
   const spurG = new THREE.Group();
   spurG.position.copy(spurBase.pos).addScaledVector(spurBase.flatRight, side * 4.2);
-  mat.makeBasis(spurBase.flatRight, new THREE.Vector3(0, 1, 0), spurBase.tan.clone().negate());
+  negTan.copy(spurBase.tan).negate();
+  mat.makeBasis(spurBase.flatRight, upY, negTan);
   spurG.quaternion.setFromRotationMatrix(mat);
   const beam = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.36, 0.28), redMat);
   beam.position.set(0, 0.85, 0);
@@ -177,7 +273,18 @@ function buildOffsetTrack(
   const legR = legL.clone();
   legR.position.x = 0.75;
   spurG.add(beam, legL, legR);
-  parent.add(spurG);
+  propGroup.add(spurG);
+
+  propGroup.updateMatrixWorld(true);
+  propGroup.traverse((obj) => {
+    if (obj instanceof THREE.Mesh) {
+      batcher.add(obj.geometry, obj.material as THREE.Material, obj.matrixWorld.clone());
+    }
+  });
+  batcher.flushInto(parent, 'siding_static');
+  propGroup.traverse((obj) => {
+    if (obj instanceof THREE.Mesh) obj.geometry.dispose();
+  });
 }
 
 export interface TrackSystem {
@@ -215,6 +322,22 @@ export function buildTrackSystem(route: RouteData, textures: WorldTextures): Tra
     metalness: 0.04,
   });
 
+  const leverMat = new THREE.MeshStandardMaterial({ color: 0x26282c, roughness: 0.55, metalness: 0.7 });
+  const redMat = new THREE.MeshStandardMaterial({ color: 0xa62a1d, roughness: 0.45 });
+
+  // Spatially bucketed permanent way (600 m sectors) -> culls ~90% of off-range ballast, rails & sleepers!
+  const SECTOR = 600;
+  const sectorMap = new Map<string, TrackSectorBucket>();
+  const ensureSector = (key: string): TrackSectorBucket => {
+    let sec = sectorMap.get(key);
+    if (!sec) {
+      const [sx, sz] = key.split(',').map(Number);
+      sec = { cx: (sx + 0.5) * SECTOR, cz: (sz + 0.5) * SECTOR, objects: [] };
+      sectorMap.set(key, sec);
+    }
+    return sec;
+  };
+
   // Mainline deeply-skirted embankment ballast ribbon (eliminates floating gaps anywhere!)
   // Skips bridge decks slightly differently so stone masonry viaduct deck shows cleanly beneath rails
   const ballastCross: Array<[number, number, number]> = [
@@ -225,8 +348,13 @@ export function buildTrackSystem(route: RouteData, textures: WorldTextures): Tra
     [2.85, -0.56, 0.78],
     [4.8, -2.4, 1.0],
   ];
-  const ballastGeo = buildRibbonFromSamples(route.samples, ballastCross, true, (s) => s.onBridge);
-  group.add(new THREE.Mesh(ballastGeo, ballastMat));
+  for (const [key, geo] of buildChunkedRibbon(route.samples, ballastCross, true, SECTOR, (s) => s.onBridge)) {
+    const m = new THREE.Mesh(geo, ballastMat);
+    m.matrixAutoUpdate = false;
+    m.updateMatrix();
+    group.add(m);
+    ensureSector(key).objects.push(m);
+  }
 
   // Shallow ballast bed across stone viaducts (sits flush inside stone parapets)
   const bridgeBallastCross: Array<[number, number, number]> = [
@@ -235,10 +363,16 @@ export function buildTrackSystem(route: RouteData, textures: WorldTextures): Tra
     [1.65, -0.14, 0.75],
     [2.35, -0.52, 1.0],
   ];
-  const bridgeBallastGeo = buildRibbonFromSamples(route.samples, bridgeBallastCross, true, (s) => !s.onBridge);
-  group.add(new THREE.Mesh(bridgeBallastGeo, ballastMat));
+  for (const [key, geo] of buildChunkedRibbon(route.samples, bridgeBallastCross, true, SECTOR, (s) => !s.onBridge)) {
+    const m = new THREE.Mesh(geo, ballastMat);
+    m.matrixAutoUpdate = false;
+    m.updateMatrix();
+    group.add(m);
+    ensureSector(key).objects.push(m);
+  }
 
-  // Continuous twin steel I-profile rails across entire 20.5 km loop with banking
+  // Continuous twin steel I-profile rails across entire 20.5 km loop merged per 600 m sector (1 DC/sector)
+  const railBatches = new Map<string, StaticMeshBatcher>();
   for (const side of [-1, 1]) {
     const rx = side * HALF_GAUGE;
     const railCross: Array<[number, number, number]> = [
@@ -249,26 +383,44 @@ export function buildTrackSystem(route: RouteData, textures: WorldTextures): Tra
       [rx + 0.048, -0.02, 0.7],
       [rx + 0.072, -0.125, 1],
     ];
-    const railGeo = buildRibbonFromSamples(route.samples, railCross, true);
-    group.add(new THREE.Mesh(railGeo, railMat));
+    for (const [key, geo] of buildChunkedRibbon(route.samples, railCross, true, SECTOR)) {
+      let b = railBatches.get(key);
+      if (!b) {
+        b = new StaticMeshBatcher();
+        railBatches.set(key, b);
+      }
+      b.add(geo, railMat);
+      geo.dispose();
+    }
+  }
+  for (const [key, batcher] of railBatches) {
+    const railHolder = new THREE.Group();
+    batcher.flushInto(railHolder, `rails_${key}`);
+    for (const child of [...railHolder.children]) {
+      child.matrixAutoUpdate = false;
+      child.updateMatrix();
+      group.add(child);
+      ensureSector(key).objects.push(child);
+    }
   }
 
   // Spatially bucketed creosoted wooden sleepers (600 m sectors) -> 15x fewer rendered tris!
-  const SECTOR = 600;
   const sleeperSpacing = 1.15;
   const sleeperCount = Math.floor(route.totalLength / sleeperSpacing);
   const slGeo = new THREE.BoxGeometry(2.48, 0.13, 0.25);
 
-  const buckets = new Map<string, Array<{ mat: THREE.Matrix4; col: THREE.Color; x: number; z: number }>>();
+  const buckets = new Map<string, Array<{ mat: THREE.Matrix4; col: THREE.Color }>>();
   const dummy = new THREE.Object3D();
   const basisMat = new THREE.Matrix4();
+  const negTan = new THREE.Vector3();
   const rng = new SeededRNG(193601);
 
   for (let i = 0; i < sleeperCount; i++) {
     const s = (i / sleeperCount) * route.totalLength;
     const smp = route.sampleAtS(s);
     dummy.position.copy(smp.pos).addScaledVector(smp.up, -0.155);
-    basisMat.makeBasis(smp.right, smp.up, smp.tan.clone().negate());
+    negTan.copy(smp.tan).negate();
+    basisMat.makeBasis(smp.right, smp.up, negTan);
     dummy.quaternion.setFromRotationMatrix(basisMat);
     dummy.scale.set(1, 1, 1);
     dummy.updateMatrix();
@@ -278,12 +430,10 @@ export function buildTrackSystem(route: RouteData, textures: WorldTextures): Tra
     const key = `${Math.floor(smp.pos.x / SECTOR)},${Math.floor(smp.pos.z / SECTOR)}`;
     let arr = buckets.get(key);
     if (!arr) { arr = []; buckets.set(key, arr); }
-    arr.push({ mat: dummy.matrix.clone(), col, x: smp.pos.x, z: smp.pos.z });
+    arr.push({ mat: dummy.matrix.clone(), col });
   }
 
-  const sleeperSectors: Array<{ cx: number; cz: number; mesh: THREE.InstancedMesh }> = [];
   for (const [key, items] of buckets) {
-    const [sx, sz] = key.split(',').map(Number);
     const inst = new THREE.InstancedMesh(slGeo, sleeperMat, items.length);
     for (let i = 0; i < items.length; i++) {
       inst.setMatrixAt(i, items[i].mat);
@@ -293,13 +443,33 @@ export function buildTrackSystem(route: RouteData, textures: WorldTextures): Tra
     if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
     inst.computeBoundingSphere();
     group.add(inst);
-    sleeperSectors.push({ cx: (sx + 0.5) * SECTOR, cz: (sz + 0.5) * SECTOR, mesh: inst });
+    ensureSector(key).objects.push(inst);
   }
 
-  // Station passing loops / sidings & points (skip halts/water stops with no siding)
+  const trackSectors = Array.from(sectorMap.values());
+
+  // Station passing loops / sidings & points (skip halts/water stops with no siding), distance-culled
+  const sidingGroups: Array<{ cx: number; cz: number; group: THREE.Group }> = [];
   for (const st of route.stations) {
     if (st.sidingLen > 10) {
-      buildOffsetTrack(route, st.s, st.sidingLen, st.sidingSide, 4.15, railMat, ballastMat, sleeperMat, group);
+      const sg = new THREE.Group();
+      sg.name = `siding_${st.id}`;
+      buildOffsetTrack(
+        route,
+        st.s,
+        st.sidingLen,
+        st.sidingSide,
+        4.15,
+        railMat,
+        ballastMat,
+        sleeperMat,
+        leverMat,
+        redMat,
+        sg
+      );
+      group.add(sg);
+      const stPos = route.sampleAtS(st.s).pos;
+      sidingGroups.push({ cx: stPos.x, cz: stPos.z, group: sg });
     }
   }
 
@@ -311,9 +481,16 @@ export function buildTrackSystem(route: RouteData, textures: WorldTextures): Tra
   return {
     group,
     update(cameraPos: THREE.Vector3) {
-      for (let i = 0; i < sleeperSectors.length; i++) {
-        const sec = sleeperSectors[i];
-        sec.mesh.visible = Math.hypot(sec.cx - cameraPos.x, sec.cz - cameraPos.z) < SLEEPER_DRAW_DIST;
+      for (let i = 0; i < trackSectors.length; i++) {
+        const sec = trackSectors[i];
+        const vis = Math.hypot(sec.cx - cameraPos.x, sec.cz - cameraPos.z) < SLEEPER_DRAW_DIST;
+        for (let j = 0; j < sec.objects.length; j++) {
+          sec.objects[j].visible = vis;
+        }
+      }
+      for (let i = 0; i < sidingGroups.length; i++) {
+        const sg = sidingGroups[i];
+        sg.group.visible = Math.hypot(sg.cx - cameraPos.x, sg.cz - cameraPos.z) < SLEEPER_DRAW_DIST;
       }
     },
     setSnowCover(amount: number) {

@@ -338,18 +338,35 @@ export function createTerrainSystem(
 
   let currentQuality = initialQuality;
   let lastCenterKey = '';
+  let hasInitialized = false;
+  const lastFocusPos = new THREE.Vector3();
   let waterTime = 0;
   void smoothstep;
 
+  const CHUNK_BUILD_BUDGET = 2;
+
   function updateChunks(focusPos: THREE.Vector3, force = false): void {
+    const jumped = !hasInitialized || lastFocusPos.distanceTo(focusPos) > CHUNK_SIZE * 1.5;
+    const syncRebuild = force || jumped;
+    hasInitialized = true;
+    lastFocusPos.copy(focusPos);
+
     const centerCx = Math.floor(focusPos.x / CHUNK_SIZE);
     const centerCz = Math.floor(focusPos.z / CHUNK_SIZE);
     const cKey = `${centerCx},${centerCz},${currentQuality.id}`;
-    if (!force && cKey === lastCenterKey) return;
-    lastCenterKey = cKey;
+    if (!syncRebuild && cKey === lastCenterKey) return;
 
     const r = currentQuality.terrainChunkViewDist;
     const needed = new Set<string>();
+    const pending: Array<{
+      k: string;
+      cx: number;
+      cz: number;
+      dist: number;
+      targetLod: 0 | 1 | 2;
+      segs: number;
+      existing: TerrainChunk | undefined;
+    }> = [];
 
     for (let dx = -r; dx <= r; dx++) {
       for (let dz = -r; dz <= r; dz++) {
@@ -367,17 +384,8 @@ export function createTerrainSystem(
           targetLod === 0 ? currentQuality.terrainHighSegs : targetLod === 1 ? currentQuality.terrainMidSegs : currentQuality.terrainLowSegs;
 
         const existing = chunks.get(k);
-        if (!existing) {
-          const geo = buildChunkGeometry(route, cx, cz, segs, targetLod);
-          const mesh = new THREE.Mesh(geo, terrainMat);
-          mesh.matrixAutoUpdate = false;
-          mesh.updateMatrix();
-          group.add(mesh);
-          chunks.set(k, { cx, cz, lod: targetLod, mesh });
-        } else if (existing.lod !== targetLod) {
-          existing.mesh.geometry.dispose();
-          existing.mesh.geometry = buildChunkGeometry(route, cx, cz, segs, targetLod);
-          existing.lod = targetLod;
+        if (!existing || existing.lod !== targetLod) {
+          pending.push({ k, cx, cz, dist, targetLod, segs, existing });
         }
       }
     }
@@ -389,6 +397,31 @@ export function createTerrainSystem(
         ch.mesh.geometry.dispose();
         chunks.delete(k);
       }
+    }
+
+    if (!syncRebuild && pending.length > 1) {
+      pending.sort((a, b) => a.dist - b.dist);
+    }
+    const limit = syncRebuild ? pending.length : Math.min(CHUNK_BUILD_BUDGET, pending.length);
+    for (let i = 0; i < limit; i++) {
+      const p = pending[i];
+      if (!p.existing) {
+        const geo = buildChunkGeometry(route, p.cx, p.cz, p.segs, p.targetLod);
+        const mesh = new THREE.Mesh(geo, terrainMat);
+        mesh.matrixAutoUpdate = false;
+        mesh.updateMatrix();
+        group.add(mesh);
+        chunks.set(p.k, { cx: p.cx, cz: p.cz, lod: p.targetLod, mesh });
+      } else {
+        p.existing.mesh.geometry.dispose();
+        p.existing.mesh.geometry = buildChunkGeometry(route, p.cx, p.cz, p.segs, p.targetLod);
+        p.existing.lod = p.targetLod;
+      }
+    }
+
+    // Keep lastCenterKey dirty until the per-frame build queue finishes draining
+    if (pending.length <= limit) {
+      lastCenterKey = cKey;
     }
   }
 
