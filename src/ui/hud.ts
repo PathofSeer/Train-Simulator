@@ -11,6 +11,8 @@ import type { LevelHudSnapshot } from '../game/runner';
 import type { GradientStripSample } from '../game/scoring';
 import { formatMMSS } from '../core/time';
 import type { Disposable } from '../core/lifecycle';
+import type { CameraMode } from '../core/types';
+export type { CameraMode };
 import {
   buildBrassGaugeSVG,
   createGradientStrip,
@@ -24,8 +26,6 @@ import {
   type GradientStripHandle,
 } from './hudGauges';
 import { DevDrawer } from './devDrawer';
-
-export type CameraMode = 'cab' | 'chase' | 'trackside' | 'drone' | 'passenger';
 
 export interface HudCallbacks {
   onCameraChange(mode: CameraMode): void;

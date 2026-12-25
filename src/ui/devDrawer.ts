@@ -6,7 +6,7 @@ import type { SeasonId, TimeOfDayPreset } from '../world/atmosphere';
 import type { WeatherPreset } from '../world/weather';
 import type { MomentId } from '../career/moments';
 import type { Disposable } from '../core/lifecycle';
-import type { CameraMode } from './hud';
+import type { CameraMode } from '../core/types';
 import { setClassName, setInputValue, setText, setWidthPct } from './hudGauges';
 
 export interface DevDrawerCallbacks {
