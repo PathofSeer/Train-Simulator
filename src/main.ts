@@ -291,6 +291,7 @@ class HighlandSteamApp implements GameLifecycle {
     this.terrain.update(startSmp.pos, 0, this.quality);
     this.track.update(startSmp.pos);
     this.vegetation.update(startSmp.pos);
+    this.structures.update(startSmp.pos);
     setLoading('Highland No. 42 steaming — all aboard!', 100);
     this.loaderTimer = window.setTimeout(() => {
       document.getElementById('loading-overlay')?.classList.add('hidden');
@@ -656,6 +657,7 @@ class HighlandSteamApp implements GameLifecycle {
     this.terrain.update(focus, 0, this.quality);
     this.track.update(focus);
     this.vegetation.update(focus);
+    this.structures.update(focus);
   }
 
   private startLevel(level: LevelDef): void {
@@ -694,6 +696,7 @@ class HighlandSteamApp implements GameLifecycle {
     this.terrain.update(sp.pos, 0, this.quality);
     this.track.update(sp.pos);
     this.vegetation.update(sp.pos);
+    this.structures.update(sp.pos);
     this.operations.showToast(`${level.title} — Booked ${formatMMSS(level.bookedTimeSec)}`, 'good', 4.0);
     this.sayCallum(level.briefCallout ?? `Morning, driver! ${level.title} — ${level.subtitle}. Mind the speed boards and land a smooth stop!`);
     this.isPaused = false;
@@ -946,6 +949,7 @@ class HighlandSteamApp implements GameLifecycle {
     this.terrain.update(this.camera.position, dt, this.quality);
     this.track.update(this.camera.position);
     this.vegetation.update(this.camera.position);
+    this.structures.update(this.camera.position);
 
     this.hud.update({
       physics: this.physics.state,
