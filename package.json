@@ -8,13 +8,16 @@
     "dev": "vite --port 5173 --host 0.0.0.0",
     "build": "tsc && vite build",
     "preview": "vite preview --port 4173 --host 0.0.0.0",
-    "assets": "node scripts/generate-pbr-textures.mjs"
+    "assets": "node scripts/generate-pbr-textures.mjs",
+    "test": "node --import tsx --test tests/*.test.ts",
+    "sim": "tsx scripts/sim.ts"
   },
   "dependencies": {
     "three": "^0.188.0"
   },
   "devDependencies": {
     "@types/three": "^0.188.0",
+    "tsx": "^4.23.16",
     "typescript": "^7.1.2",
     "vite": "^8.4.5"
   }
