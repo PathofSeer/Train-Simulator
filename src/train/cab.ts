@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { WorldTextures } from '../world/textures';
 import type { SteamPhysicsState } from './physics';
 import { clamp, lerp } from '../world/noise';
+import { StaticMeshBatcher } from '../world/geometryMerge';
 
 export type CabControlId =
   | 'regulator'
@@ -211,17 +212,23 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
     roughness: 0.9,
   });
 
+  const staticBatch = new StaticMeshBatcher();
+  const addStatic = (mesh: THREE.Mesh): void => {
+    staticBatch.addMesh(mesh);
+    mesh.geometry.dispose();
+  };
+
   // ------------------------------------------------------------------
   // 1. Weathered Mahogany Floor, Interior Walls & Riveted Front Spectacles
   // ------------------------------------------------------------------
   const floor = new THREE.Mesh(new THREE.BoxGeometry(2.68, 0.12, 2.52), woodMat);
   floor.position.set(0, 1.44, 1.44);
-  g.add(floor);
+  addStatic(floor);
 
   for (const sx of [-1, 1]) {
     const pan = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.12, 2.40), woodMat);
     pan.position.set(sx * 1.31, 2.00, 1.44);
-    g.add(pan);
+    addStatic(pan);
   }
 
   // Front cab bulkhead with wide clear spectacle cutouts (especially right driver's view!)
@@ -240,7 +247,7 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
   }
   const bulkGeo = new THREE.ExtrudeGeometry(bulkShape, { depth: 0.10, bevelEnabled: false, curveSegments: 20 });
   bulkGeo.translate(0, 0, 0.20);
-  g.add(new THREE.Mesh(bulkGeo, woodMat));
+  addStatic(new THREE.Mesh(bulkGeo, woodMat));
 
   // Brass spectacle bezels & animated rain-on-glass panes
   const rainCanvas = document.createElement('canvas');
@@ -269,7 +276,7 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
     const bezel = new THREE.Mesh(new THREE.TorusGeometry(0.37, 0.036, 8, 24), brassMat);
     bezel.scale.set(1.08, 0.92, 1);
     bezel.position.set(wx, 3.00, 0.31);
-    g.add(bezel);
+    addStatic(bezel);
 
     const pane = new THREE.Mesh(new THREE.CircleGeometry(0.365, 22), glassMat);
     pane.scale.set(1.07, 0.91, 1);
@@ -284,17 +291,18 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
   bhTopGeo.rotateX(Math.PI / 2);
   const bhTop = new THREE.Mesh(bhTopGeo, ironMat);
   bhTop.position.set(0, 2.68, 0.42);
-  g.add(backhead, bhTop);
+  addStatic(backhead);
+  addStatic(bhTop);
 
   // Gleaming copper steam manifold & neatly routed pipes (clear of gauges & nameplate!)
   const manifold = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 1.72, 12), copperMat);
   manifold.rotation.z = Math.PI / 2;
   manifold.position.set(0, 2.68, 0.58);
-  g.add(manifold);
+  addStatic(manifold);
   for (const px of [-0.66, -0.38, 0.38, 0.66]) {
     const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.88, 8), copperMat);
     pipe.position.set(px, 2.24, 0.59);
-    g.add(pipe);
+    addStatic(pipe);
   }
 
   // Builder's brass nameplate
@@ -310,7 +318,7 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
   for (const sx of [-0.52, 0.52]) {
     const jamb = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.6, 0.14), ironMat);
     jamb.position.set(sx, 2.24, 2.58);
-    g.add(jamb);
+    addStatic(jamb);
   }
 
   // ------------------------------------------------------------------
@@ -333,7 +341,8 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
       new THREE.MeshBasicMaterial({ map: gObj.tex })
     );
     face.position.set(gx, gy, 0.642);
-    g.add(rim, face);
+    addStatic(rim);
+    g.add(face);
   }
 
   // Animated vertical glass water sight tube
@@ -342,7 +351,8 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
   const wgWaterMat = new THREE.MeshBasicMaterial({ color: 0x5cc9ff });
   const wgWater = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.34, 0.04), wgWaterMat);
   wgWater.position.set(-0.46, 2.62, 0.635);
-  g.add(wgHousing, wgWater);
+  addStatic(wgHousing);
+  g.add(wgWater);
 
   // ------------------------------------------------------------------
   // 3. Hinged Cast-Iron Firebox Doors, Roaring Glowing Coal & 3D Shovel
@@ -416,7 +426,8 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
   // 4c. Westinghouse Train Brake handle (crimson handle on brass valve column)
   const brkCol = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.075, 0.85, 10), ironMat);
   brkCol.position.set(0.84, 1.92, 0.78);
-  g.add(brkCol);
+  addStatic(brkCol);
+  staticBatch.flushInto(g, 'cab_static');
   const brkPivot = new THREE.Group();
   brkPivot.position.set(0.84, 2.36, 0.78);
   const brkArm = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.28), brassMat);
