@@ -308,9 +308,14 @@ async function bootstrap(): Promise<void> {
     lookPitch = 0;
   }
 
+  const FIXED_DT = 1 / 60;
+  const MAX_PHYSICS_SUBSTEPS = 6;
+  let physicsAccum = 0;
+
   function jumpToS(s: number, suggestedCam?: CameraMode): void {
     const wrapped = wrapMod(s, route.totalLength);
     physics.jumpToS(wrapped, true);
+    physicsAccum = 0;
     controls.easyLever = 0;
     controls.regulator = 0;
     controls.brakeCmd = 0;
@@ -743,10 +748,18 @@ async function bootstrap(): Promise<void> {
       lastFpsTime = now;
     }
 
-    const spPre = route.sampleAtS(physics.state.s);
     const ctrl = controls.update(dt, physics.state.absSpeedMPH);
     if (!isPaused) {
-      physics.step(dt, ctrl, spPre, route.totalLength, weather.state.railWetness, weather.state.snowCover);
+      physicsAccum = Math.min(physicsAccum + dt, FIXED_DT * MAX_PHYSICS_SUBSTEPS);
+      let substeps = 0;
+      while (physicsAccum >= FIXED_DT && substeps < MAX_PHYSICS_SUBSTEPS) {
+        const spPre = route.sampleAtS(physics.state.s);
+        physics.step(FIXED_DT, ctrl, spPre, route.totalLength, weather.state.railWetness, weather.state.snowCover);
+        physicsAccum -= FIXED_DT;
+        substeps++;
+      }
+    } else {
+      physicsAccum = 0;
     }
     const sp = route.sampleAtS(physics.state.s);
 
