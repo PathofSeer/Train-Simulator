@@ -101,11 +101,16 @@ export class ResultsModal {
       ? `<div class="res-meta">Shovels used: ${r.shovelsUsed}${r.overfireCount > 0 ? ` (${r.overfireCount} overfire)` : ''}</div>`
       : '';
 
+    const rep = r.repDelta ?? 0;
+    const repTxt = rep === 0 ? '0 Rep' : rep > 0 ? `+${rep} Rep` : `${rep} Rep`;
+    const repColor = rep > 0 ? '#7ee08f' : rep < 0 ? '#ff8c7a' : '#d8c394';
+    const bonusTxt = (r.poundsAwarded ?? 0) > 0 ? ` • +£${r.poundsAwarded}` : '';
+
     this.bodyEl.innerHTML = `
       ${failBanner}
       <div class="res-summary">
         <span class="medal-tag ${r.medal}">${medalTxt}</span>
-        <span class="res-best">Best: ${bestScore} / 100</span>
+        <span class="res-best">Best: ${bestScore}/100 • <span style="color:${repColor};font-weight:bold;">${repTxt}</span>${bonusTxt}</span>
       </div>
       <div class="res-parts">
         ${partRow('Stop Accuracy', r.stopAccuracy, 40, fmtSignedM(r.stopOffsetM), r.weakestCategory === 'stopAccuracy')}

@@ -31,7 +31,7 @@ import { CallumFireman } from './career/fireman';
 import { HighlandMoments, type MomentId } from './career/moments';
 import { LevelRunner } from './game/runner';
 import { sampleGradientAhead } from './game/scoring';
-import { getLevelById } from './game/levels/glenmoreStopper';
+import { getFullLevelById } from './game/levels/index';
 import type { LevelDef, LevelScoreBreakdown } from './game/levelTypes';
 import {
   UPGRADE_CATALOG,
@@ -428,17 +428,39 @@ async function bootstrap(): Promise<void> {
 
   const MEDAL_RANK: Record<MedalId, number> = { none: 0, bronze: 1, silver: 2, gold: 3 };
   function persistLevelResult(res: LevelScoreBreakdown): void {
-    const prevBest = careerSave.bestScores[res.levelId] ?? -1;
-    if (!res.failed && res.total > prevBest) {
-      careerSave.bestScores[res.levelId] = res.total;
+    const saveKeys = [res.levelId];
+    if (activeLevelDef?.careerRunId && activeLevelDef.careerRunId !== res.levelId) {
+      saveKeys.push(activeLevelDef.careerRunId);
     }
     const prevMedal = careerSave.medals[res.levelId] ?? 'none';
-    if (!res.failed && MEDAL_RANK[res.medal] > MEDAL_RANK[prevMedal]) {
-      careerSave.medals[res.levelId] = res.medal;
+    for (const key of saveKeys) {
+      const prevBest = careerSave.bestScores[key] ?? -1;
+      if (!res.failed && res.total > prevBest) {
+        careerSave.bestScores[key] = res.total;
+      }
+      const pm = careerSave.medals[key] ?? 'none';
+      if (!res.failed && MEDAL_RANK[res.medal] > MEDAL_RANK[pm]) {
+        careerSave.medals[key] = res.medal;
+      }
+    }
+    if (typeof res.repDelta === 'number' && res.repDelta !== 0) {
+      careerSave.reputation = clamp(careerSave.reputation + res.repDelta, 0, 1000);
+    }
+    if (typeof res.poundsAwarded === 'number' && res.poundsAwarded > 0) {
+      operations.addPounds(res.poundsAwarded);
+    }
+    if (!res.failed && activeLevelDef?.waterRefillAtFinish) {
+      physics.state.waterLevel = Math.max(physics.state.waterLevel, 96);
     }
     if (!res.failed) {
+      const repStr = (res.repDelta ?? 0) >= 0 ? `+${res.repDelta ?? 0}` : `${res.repDelta}`;
+      const payStr = (res.poundsAwarded ?? 0) > 0 ? `, +£${res.poundsAwarded}` : '';
       careerSave.logEntries.push(
-        `${activeLevelDef?.title ?? res.levelId}: ${res.total}/100 (${res.medal.toUpperCase()})`,
+        `${activeLevelDef?.title ?? res.levelId}: ${res.total}/100 (${res.medal.toUpperCase()}, ${repStr} Rep${payStr})`,
+      );
+    } else if (MEDAL_RANK[prevMedal] >= 0) {
+      careerSave.logEntries.push(
+        `${activeLevelDef?.title ?? res.levelId}: FAILED (${res.repDelta ?? 0} Rep)`,
       );
     }
     saveCareer(careerSave);
@@ -520,8 +542,11 @@ async function bootstrap(): Promise<void> {
     terrain.update(sp.pos, 0, quality);
     track.update(sp.pos);
     vegetation.update(sp.pos);
-    operations.showToast(`${level.title} — Booked 5:00`, 'good', 4.0);
-    callum.sayImmediate(`Morning, driver! ${level.title} — 4.1 km up to Glenmore Bridge. Mind the deer and the 35 MPH viaduct!`, {
+    const bm = Math.floor(level.bookedTimeSec / 60);
+    const bs = String(level.bookedTimeSec % 60).padStart(2, '0');
+    operations.showToast(`${level.title} — Booked ${bm}:${bs}`, 'good', 4.0);
+    const briefLine = level.briefCallout ?? `Morning, driver! ${level.title} — ${level.subtitle}. Mind the speed boards and land a smooth stop!`;
+    callum.sayImmediate(briefLine, {
       onSpeak: (t) => hud.showFiremanLine(t),
       onShovel: () => controls.triggerShovelCoal(),
     });
@@ -542,28 +567,40 @@ async function bootstrap(): Promise<void> {
   }
 
   function startCareerRun(run: CareerRunDef): void {
+    if (run.id !== 'free' && run.levelId) {
+      const base = getFullLevelById(run.levelId);
+      if (base) {
+        startLevel({
+          ...base,
+          id: run.levelId,
+          careerRunId: run.id,
+          title: run.title,
+          subtitle: run.subtitle,
+          briefing: run.briefing,
+          timePreset: run.timePreset,
+          season: run.season,
+          weather: run.weather,
+          massTons: run.massTons,
+          rewardBonus: run.rewardBonus,
+          smoothWeight: run.smoothWeight,
+          punctualityWeight: run.punctualityWeight,
+        });
+        return;
+      }
+    }
     exitLevelToFreeRoam();
     activeRunMassTons = run.massTons;
     atmosphere.setTimePreset(run.timePreset);
     atmosphere.setSeason(run.season);
     weather.setPreset(run.weather);
     applyLocoAndUpgrades();
-    const st = route.stations[run.startStationIdx] ?? route.stations[0];
+    const st = route.stations.find((x) => x.id === run.startStationId) ?? route.stations[0];
     jumpToS(st.s, 'cab', { isLegStart: true });
-    if (run.id === 'mail') {
-      moments.enableAurora();
-      operations.showToast(`${run.title} — ${run.subtitle}`, 'good', 4.0);
-      callum.sayImmediate("Aye, look up north over the Cairn Pass... the Merry Dancers are out tonight. Ready to depart Pinecrest!", {
-        onSpeak: (t) => hud.showFiremanLine(t),
-        onShovel: () => controls.triggerShovelCoal(),
-      });
-    } else {
-      operations.showToast(`${run.title} — ${run.subtitle}`, 'good', 4.0);
-      callum.sayImmediate(`All aboard for ${run.title}, driver! Mind the ${run.weather} rail.`, {
-        onSpeak: (t) => hud.showFiremanLine(t),
-        onShovel: () => controls.triggerShovelCoal(),
-      });
-    }
+    operations.showToast(`${run.title} — ${run.subtitle}`, 'good', 4.0);
+    callum.sayImmediate(`All aboard for ${run.title}, driver! Mind the ${run.weather} rail.`, {
+      onSpeak: (t) => hud.showFiremanLine(t),
+      onShovel: () => controls.triggerShovelCoal(),
+    });
   }
 
   const logbook = new LogbookModal(document.body, {
@@ -733,7 +770,7 @@ async function bootstrap(): Promise<void> {
   applyLocoAndUpgrades();
   const initialLevelId = new URLSearchParams(window.location.search).get('level');
   if (initialLevelId) {
-    const lvl = getLevelById(initialLevelId);
+    const lvl = getFullLevelById(initialLevelId);
     if (lvl) startLevel(lvl);
   }
 

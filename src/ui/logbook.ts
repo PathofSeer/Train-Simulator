@@ -1,6 +1,12 @@
 import { CAREER_RUNS, type CareerRunDef, type CareerSave } from '../career/runs';
-import { LEVEL_CATALOG } from '../game/levels/glenmoreStopper';
+import { FULL_LEVEL_CATALOG } from '../game/levels/index';
 import type { LevelDef } from '../game/levelTypes';
+
+function fmtBooked(sec: number): string {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
 
 export class LogbookModal {
   public isOpen = false;
@@ -52,7 +58,7 @@ export class LogbookModal {
 
   public render(save: CareerSave, pounds: number): void {
     this.repEl.textContent = `Rep ${Math.round(save.reputation)} • £${pounds}`;
-    const levelsHtml = LEVEL_CATALOG.map((lvl) => {
+    const levelsHtml = FULL_LEVEL_CATALOG.map((lvl) => {
       const m = save.medals[lvl.id];
       const best = save.bestScores[lvl.id];
       const medalBadge = m && m !== 'none' ? `<span class="medal-tag ${m}">${m.toUpperCase()}</span>` : '';
@@ -62,7 +68,7 @@ export class LogbookModal {
           <div class="log-run-top">
             <div>
               <strong>${lvl.title}</strong> ${medalBadge}
-              <div class="log-run-sub">${lvl.subtitle} • Booked 5:00${bestTxt}</div>
+              <div class="log-run-sub">${lvl.subtitle} • Booked ${fmtBooked(lvl.bookedTimeSec)}${bestTxt}</div>
             </div>
             <button class="brass-btn active" data-level="${lvl.id}" type="button">Start Level</button>
           </div>
@@ -73,13 +79,16 @@ export class LogbookModal {
 
     const runsHtml = CAREER_RUNS.map((r) => {
       const m = save.medals[r.id];
+      const best = save.bestScores[r.id];
       const medalBadge = m && m !== 'none' ? `<span class="medal-tag ${m}">${m.toUpperCase()}</span>` : '';
+      const bestTxt = typeof best === 'number' ? ` • Best ${best}/100` : '';
+      const bonusTxt = r.rewardBonus > 0 ? ` • +£${r.rewardBonus}` : '';
       return `
         <div class="log-run-card">
           <div class="log-run-top">
             <div>
               <strong>${r.title}</strong> ${medalBadge}
-              <div class="log-run-sub">${r.subtitle} • ${r.massTons}t</div>
+              <div class="log-run-sub">${r.subtitle} • ${r.massTons}t${bonusTxt}${bestTxt}</div>
             </div>
             <button class="brass-btn active" data-run="${r.id}" type="button">${r.id === 'free' ? 'Drive' : 'Start Run'}</button>
           </div>
@@ -92,7 +101,7 @@ export class LogbookModal {
       .map((e) => `<li>${e}</li>`).join('');
 
     this.bodyEl.innerHTML = `
-      <div class="modal-section-lbl">Featured Scored Level</div>
+      <div class="modal-section-lbl">Highland Line Legs (Scored Levels — ${FULL_LEVEL_CATALOG.length})</div>
       <div class="log-runs-grid">${levelsHtml}</div>
       <div class="modal-section-lbl" style="margin-top:10px;">1936 Timetable & Career Runs</div>
       <div class="log-runs-grid">${runsHtml}</div>
@@ -102,7 +111,7 @@ export class LogbookModal {
 
     this.bodyEl.querySelectorAll<HTMLButtonElement>('[data-level]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const lvl = LEVEL_CATALOG.find((x) => x.id === btn.dataset.level);
+        const lvl = FULL_LEVEL_CATALOG.find((x) => x.id === btn.dataset.level);
         if (!lvl) return;
         this.setOpen(false);
         this.onStartLevel?.(lvl);
