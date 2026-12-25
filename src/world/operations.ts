@@ -113,6 +113,29 @@ function makeStopMarkerTexture(): THREE.CanvasTexture {
   return t;
 }
 
+function makeBrakingBoardTexture(distM: number): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 192;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#f4ebd2';
+  ctx.fillRect(0, 0, 256, 192);
+  ctx.strokeStyle = '#9e261b';
+  ctx.lineWidth = 14;
+  ctx.strokeRect(10, 10, 236, 172);
+  ctx.fillStyle = '#1b140d';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 88px Georgia, serif';
+  ctx.fillText(String(distM), 128, 86);
+  ctx.font = 'bold 28px Georgia, serif';
+  ctx.fillStyle = '#9e261b';
+  ctx.fillText('M TO STOP', 128, 148);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 export class RailwayOperations {
   public group: THREE.Group;
   public signals: SemaphoreSignal[] = [];
@@ -138,6 +161,10 @@ export class RailwayOperations {
   private legDrivenM = 0;
   private legTeleported = false;
   private lastDrivenM = 0;
+  private scriptedMode = false;
+  private baseSpeedZones: SpeedZone[] = [];
+  private baseSignalAspects = new Map<string, SignalAspect>();
+  private brakingBoardsGroup = new THREE.Group();
 
   constructor(route: RouteData) {
     this.route = route;
@@ -146,14 +173,94 @@ export class RailwayOperations {
     this.loadSave();
 
     this.buildSpeedZonesAndBoards();
+    this.baseSpeedZones = this.speedZones.map((z) => ({ ...z }));
     this.buildSemaphores();
+    for (const sig of this.signals) this.baseSignalAspects.set(sig.id, sig.aspect);
     this.buildStationStopMarkers();
+    this.brakingBoardsGroup.name = 'braking_countdown_boards';
+    this.group.add(this.brakingBoardsGroup);
+    // Default 400/200/100m countdown boards on Glenmore Bridge approach (visible in all modes)
+    this.buildBrakingBoards(route.stations[1].s, [400, 200, 100]);
     this.prevS = route.stations[0].s;
     this.resetCountdownForTarget();
   }
 
   public setSpeedBonusMPH(bonus: number): void {
     this.speedBonusMPH = Math.max(0, bonus);
+  }
+
+  public buildBrakingBoards(targetS: number, offsetsM: number[]): void {
+    while (this.brakingBoardsGroup.children.length > 0) {
+      this.brakingBoardsGroup.remove(this.brakingBoardsGroup.children[0]);
+    }
+    const postMat = new THREE.MeshStandardMaterial({ color: 0x3a2f24, roughness: 0.88 });
+    const postGeo = new THREE.CylinderGeometry(0.07, 0.09, 3.0, 6);
+    const faceGeo = new THREE.PlaneGeometry(1.6, 1.2);
+    const backGeo = new THREE.PlaneGeometry(1.62, 1.22);
+    const backMat = new THREE.MeshStandardMaterial({ color: 0x26201b, roughness: 0.8 });
+
+    for (const distM of offsetsM) {
+      const s = wrapMod(targetS - distM, this.route.totalLength);
+      const sp = this.route.sampleAtS(s);
+      if (sp.inTunnel) continue;
+
+      const bg = new THREE.Group();
+      bg.position.set(sp.pos.x + sp.flatRight.x * 3.85, sp.pos.y - 0.15, sp.pos.z + sp.flatRight.z * 3.85);
+      const faceDir = sp.tan.clone().negate();
+      const rightV = new THREE.Vector3().crossVectors(WORLD_UP, faceDir).normalize();
+      bg.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(rightV, WORLD_UP, faceDir));
+
+      const post = new THREE.Mesh(postGeo, postMat);
+      post.position.y = 1.5;
+      const tex = makeBrakingBoardTexture(distM);
+      const face = new THREE.Mesh(faceGeo, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5 }));
+      face.position.set(0, 2.95, 0.04);
+      const back = new THREE.Mesh(backGeo, backMat);
+      back.position.set(0, 2.95, -0.03);
+      back.rotation.y = Math.PI;
+      bg.add(post, face, back);
+      this.brakingBoardsGroup.add(bg);
+    }
+  }
+
+  /** Configure deterministic scripted level signals & speed zones (disables random signal cycling). */
+  public setScriptedLevel(
+    scriptedSignals: Array<{ id: string; aspect: SignalAspect }>,
+    scriptedZones: SpeedZone[],
+    endStationS: number,
+    boardOffsetsM: number[],
+    targetStationIdx: number,
+    startS: number,
+  ): void {
+    this.scriptedMode = true;
+    this.speedZones = scriptedZones.map((z) => ({ ...z }));
+    const aspectMap = new Map(scriptedSignals.map((x) => [x.id, x.aspect]));
+    for (const sig of this.signals) {
+      const a = aspectMap.get(sig.id);
+      if (a) sig.aspect = a;
+      sig.clearedByStop = false;
+      sig.redWaitTimer = 0;
+      sig.spadTriggered = false;
+      this.applySignalVisual(sig);
+    }
+    this.buildBrakingBoards(endStationS, boardOffsetsM);
+    this.targetStationIdx = targetStationIdx;
+    this.prevS = startS;
+    this.resetCountdownForTarget(false);
+    this.overspeedTimer = 0;
+  }
+
+  public clearScriptedLevel(): void {
+    this.scriptedMode = false;
+    this.speedZones = this.baseSpeedZones.map((z) => ({ ...z }));
+    for (const sig of this.signals) {
+      const a = this.baseSignalAspects.get(sig.id);
+      if (a) sig.aspect = a;
+      sig.clearedByStop = false;
+      sig.redWaitTimer = 0;
+      sig.spadTriggered = false;
+      this.applySignalVisual(sig);
+    }
   }
 
   private loadSave(): void {
@@ -467,17 +574,19 @@ export class RailwayOperations {
       if (this.toastMsg.timer <= 0) this.toastMsg = null;
     }
 
-    // Gentle dynamic cycling of distant signals (not ones immediately ahead of player)
-    this.cycleTimer += dt;
-    if (this.cycleTimer > 18) {
-      this.cycleTimer = 0;
-      for (const sig of this.signals) {
-        const d = this.signedForwardDist(s, sig.s);
-        if (d > 750 && d < total - 400 && !sig.clearedByStop) {
-          const roll = Math.random();
-          sig.aspect = roll < 0.62 ? 'green' : roll < 0.86 ? 'yellow' : 'red';
-          sig.spadTriggered = false;
-          this.applySignalVisual(sig);
+    // Gentle dynamic cycling of distant signals (disabled in scripted levels for zero randomness)
+    if (!this.scriptedMode) {
+      this.cycleTimer += dt;
+      if (this.cycleTimer > 18) {
+        this.cycleTimer = 0;
+        for (const sig of this.signals) {
+          const d = this.signedForwardDist(s, sig.s);
+          if (d > 750 && d < total - 400 && !sig.clearedByStop) {
+            const roll = Math.random();
+            sig.aspect = roll < 0.62 ? 'green' : roll < 0.86 ? 'yellow' : 'red';
+            sig.spadTriggered = false;
+            this.applySignalVisual(sig);
+          }
         }
       }
     }
@@ -554,8 +663,8 @@ export class RailwayOperations {
     let targetSt = this.route.stations[this.targetStationIdx];
     let signedOffsetM = computeSignedStationOffset(s, targetSt.s, total);
 
-    // Missed station (> 400 m past): advance to next station without payout
-    if (isMissedStation(signedOffsetM, this.legDistanceM)) {
+    // Missed station (> 400 m past): advance to next station without payout (Free Roam only; LevelRunner owns levels)
+    if (!this.scriptedMode && isMissedStation(signedOffsetM, this.legDistanceM)) {
       const missedName = targetSt.name;
       this.targetStationIdx = (this.targetStationIdx + 1) % this.route.stations.length;
       targetSt = this.route.stations[this.targetStationIdx];
@@ -588,7 +697,7 @@ export class RailwayOperations {
     }
 
     let boardingActive = false;
-    if (inStopZone && speedMPH < 0.85) {
+    if (!this.scriptedMode && inStopZone && speedMPH < 0.85) {
       boardingActive = true;
       this.boardingTimer += dt;
       if (this.boardingTimer >= 4.0) {

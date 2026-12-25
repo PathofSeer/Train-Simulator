@@ -9,6 +9,7 @@ export interface MomentsCallbacks {
   onSpeak(line: string): void;
   onDiscover(id: MomentId, logEntry: string): void;
   onPenalty?(id: string, repLoss: number, message: string): void;
+  onDeerCleared?(): void;
   onTriggerBagpipes(): void;
   onCaption(text: string): void;
 }
@@ -193,6 +194,32 @@ export class HighlandMoments {
     obj.quaternion.setFromRotationMatrix(m);
   }
 
+  /** Reset and place scripted level events (deer/piper) cleanly on level start or Retry. */
+  public configureForLevel(events: Array<{ id: 'deer' | 'piper'; s: number }>): void {
+    this.deerActive = false;
+    this.deerScattering = false;
+    this.deerHit = false;
+    this.deerOffset = 0;
+    this.deerGroup.visible = false;
+    this.piperPlayed = true;
+    this.driftActive = false;
+    this.driftGroup.visible = false;
+    this.ghostActive = false;
+    this.ghostGroup.visible = false;
+
+    for (const evt of events) {
+      if (evt.id === 'deer') {
+        this.deerBaseS = evt.s;
+        this.deerActive = true;
+        this.deerGroup.visible = true;
+        this.placeAtS(this.deerGroup, this.deerBaseS);
+      } else if (evt.id === 'piper') {
+        this.piperS = evt.s;
+        this.piperPlayed = false;
+      }
+    }
+  }
+
   /** Enable the Northern Lights sky effect without teleporting or awarding discovery. */
   public enableAurora(): void {
     this.auroraForced = true;
@@ -263,6 +290,7 @@ export class HighlandMoments {
         this.deerScattering = true;
         cb.onSpeak("Grand blow on the chime! Off they bound into the heather.");
         cb.onDiscover('deer', 'Whistled the Red Deer herd clear of the line at dusk.');
+        cb.onDeerCleared?.();
       } else if (
         !this.deerScattering &&
         !this.deerHit &&
