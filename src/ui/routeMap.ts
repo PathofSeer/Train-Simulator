@@ -43,9 +43,12 @@ export class RouteMapModal {
       const sp = route.sampleAtS(st.s);
       const sx = mapX(sp.pos.x);
       const sy = mapY(sp.pos.z);
+      const fill = st.isWaterStop ? '#2d6fa8' : '#8c261b';
+      const rDot = st.isWaterStop ? 5 : 6;
+      const lbl = st.isWaterStop ? `${st.short} (Water)` : st.name;
       return `
-        <circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="6" fill="#8c261b" stroke="#f6edd4" stroke-width="2" />
-        <text x="${(sx + 9).toFixed(1)}" y="${(sy + 4).toFixed(1)}" font-family="Georgia,serif" font-size="11" font-weight="bold" fill="#2d1a0a">${st.name}</text>
+        <circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="${rDot}" fill="${fill}" stroke="#f6edd4" stroke-width="2" />
+        <text x="${(sx + 9).toFixed(1)}" y="${(sy + 4).toFixed(1)}" font-family="Georgia,serif" font-size="10.5" font-weight="bold" fill="#2d1a0a">${lbl}</text>
       `;
     }).join('');
 

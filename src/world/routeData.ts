@@ -36,6 +36,7 @@ export interface StationDef {
   roofColor: number;
   sidingSide: -1 | 1;
   sidingLen: number;
+  isWaterStop?: boolean;
 }
 
 export interface ViaductDef {
@@ -175,9 +176,11 @@ export function buildRoute(): RouteData {
     }
     return best;
   };
+  const cairnMoorIdx = Math.min(SAMPLE_COUNT - 1, Math.round(10000 / sampleStep));
   const platformShelves: Array<{ idx: number; len: number }> = [
     { idx: findNearestIdx(-480, 2240, 0, 800), len: 88 },
     { idx: findNearestIdx(-2960, -400, 700, 1600), len: 92 },
+    { idx: cairnMoorIdx, len: 72 },
     { idx: findNearestIdx(3240, -120, 2200, 3300), len: 96 },
     { idx: findNearestIdx(2060, 2840, 3300, 4050), len: 90 },
   ];
@@ -286,9 +289,12 @@ export function buildRoute(): RouteData {
 
   // Fix Kestrel Falls station location carefully if near harbour
   const kestrelStationS = nearestS(samples, 2060, 2840, 16200, 19800);
+  const cairnMoorS = cumS[cairnMoorIdx];
+  const cairnElevFt = Math.round(samples[cairnMoorIdx].pos.y * 3.28084);
   const stations: StationDef[] = [
     { id: 'braehead', name: 'Braehead Halt', short: 'BRAEHEAD', elevText: 'Elev. 46 ft', s: braeheadS, platformLen: 88, roofColor: 0x2d4636, sidingSide: 1, sidingLen: 210 },
     { id: 'glenmore_bridge', name: 'Glenmore Bridge', short: 'GLENMORE', elevText: 'Elev. 197 ft', s: glenmoreBridgeS, platformLen: 92, roofColor: 0x244248, sidingSide: 1, sidingLen: 220 },
+    { id: 'cairn_moor', name: 'Cairn Moor Halt', short: 'CAIRN MOOR', elevText: `Elev. ${cairnElevFt} ft • Water`, s: cairnMoorS, platformLen: 72, roofColor: 0x3b4852, sidingSide: 1, sidingLen: 0, isWaterStop: true },
     { id: 'pinecrest', name: 'Pinecrest Junction', short: 'PINECREST', elevText: 'Elev. 545 ft', s: pinecrestS, platformLen: 96, roofColor: 0x5c2420, sidingSide: -1, sidingLen: 240 },
     { id: 'kestrel_falls', name: 'Kestrel Falls', short: 'KESTREL FALLS', elevText: 'Elev. 249 ft', s: kestrelStationS, platformLen: 90, roofColor: 0x284730, sidingSide: 1, sidingLen: 210 },
   ];

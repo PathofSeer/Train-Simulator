@@ -307,6 +307,12 @@ export class RailwayOperations {
     return true;
   }
 
+  public addPounds(amount: number): void {
+    if (amount <= 0) return;
+    this.pounds = Math.round(this.pounds + amount);
+    this.save();
+  }
+
   private signedForwardDist(fromS: number, toS: number): number {
     return wrapMod(toS - fromS, this.route.totalLength);
   }
@@ -342,22 +348,31 @@ export class RailwayOperations {
 
     this.speedZones = zones;
 
+    const stById = (id: string) => r.stations.find((st) => st.id === id) ?? r.stations[0];
+    const brae = stById('braehead');
+    const glen = stById('glenmore_bridge');
+    const cairn = stById('cairn_moor');
+    const pine = stById('pinecrest');
+    const kest = stById('kestrel_falls');
+
     // Place upright vintage circular speed limit boards along right trackside!
     const boardSpecs: Array<{ s: number; mph: number }> = [
-      { s: r.stations[0].s + 145, mph: 55 },
+      { s: brae.s + 145, mph: 55 },
       { s: r.viaducts[0].sStart - 165, mph: 35 },
       { s: r.viaducts[0].sEnd + 85, mph: 55 },
-      { s: r.stations[1].s - 185, mph: 20 },
-      { s: r.stations[1].s + 145, mph: 55 },
+      { s: glen.s - 185, mph: 20 },
+      { s: glen.s + 145, mph: 55 },
       { s: 8200, mph: 60 }, // Open Peat Moor express stretch
+      { s: cairn.s - 185, mph: 20 },
+      { s: cairn.s + 145, mph: 50 },
       { s: r.tunnel.sStart - 185, mph: 35 },
       { s: r.tunnel.sEnd + 70, mph: 50 },
       { s: r.viaducts[1].sStart - 165, mph: 35 },
       { s: r.viaducts[1].sEnd + 85, mph: 45 },
-      { s: r.stations[2].s - 185, mph: 20 },
-      { s: r.stations[2].s + 145, mph: 40 },
-      { s: r.stations[3].s - 185, mph: 20 },
-      { s: r.stations[3].s + 145, mph: 55 },
+      { s: pine.s - 185, mph: 20 },
+      { s: pine.s + 145, mph: 40 },
+      { s: kest.s - 185, mph: 20 },
+      { s: kest.s + 145, mph: 55 },
     ];
 
     const postMat = new THREE.MeshStandardMaterial({ color: 0x3a2f24, roughness: 0.88 });
@@ -408,20 +423,27 @@ export class RailwayOperations {
 
   private buildSemaphores(): void {
     const r = this.route;
+    const stById = (id: string) => r.stations.find((st) => st.id === id) ?? r.stations[0];
+    const brae = stById('braehead');
+    const glen = stById('glenmore_bridge');
+    const cairn = stById('cairn_moor');
+    const pine = stById('pinecrest');
+    const kest = stById('kestrel_falls');
     // Thoughtfully placed clear of viaduct deck edges and tunnel bores
     const specs: Array<{ id: string; label: string; s: number; initial: SignalAspect }> = [
-      { id: 'sig_brae_dep', label: 'Braehead Starter', s: r.stations[0].s + 290, initial: 'green' },
+      { id: 'sig_brae_dep', label: 'Braehead Starter', s: brae.s + 290, initial: 'green' },
       { id: 'sig_glen_v_app', label: 'Glenmore Viaduct', s: r.viaducts[0].sStart - 240, initial: 'green' },
-      { id: 'sig_glen_app', label: 'Glenmore Home', s: r.stations[1].s - 340, initial: 'yellow' },
-      { id: 'sig_glen_dep', label: 'Glenmore Starter', s: r.stations[1].s + 260, initial: 'green' },
+      { id: 'sig_glen_app', label: 'Glenmore Home', s: glen.s - 340, initial: 'yellow' },
+      { id: 'sig_glen_dep', label: 'Glenmore Starter', s: glen.s + 260, initial: 'green' },
       { id: 'sig_moor_mid', label: 'Peat Moor Box', s: 8800, initial: 'red' },
+      { id: 'sig_cairn_app', label: 'Cairn Moor Home', s: cairn.s - 280, initial: 'yellow' },
       { id: 'sig_tun_app', label: 'Ben Kestrel Lower', s: r.tunnel.sStart - 240, initial: 'yellow' },
       { id: 'sig_tun_exit', label: 'Ben Kestrel Upper', s: r.tunnel.sEnd + 240, initial: 'green' },
       { id: 'sig_kest_v_app', label: 'Kestrel Gorge', s: r.viaducts[1].sStart - 220, initial: 'green' },
-      { id: 'sig_pine_app', label: 'Pinecrest Home', s: r.stations[2].s - 320, initial: 'yellow' },
-      { id: 'sig_pine_dep', label: 'Pinecrest Starter', s: r.stations[2].s + 260, initial: 'green' },
+      { id: 'sig_pine_app', label: 'Pinecrest Home', s: pine.s - 320, initial: 'yellow' },
+      { id: 'sig_pine_dep', label: 'Pinecrest Starter', s: pine.s + 260, initial: 'green' },
       { id: 'sig_summit', label: 'Cairn Summit Pass', s: 17300, initial: 'green' },
-      { id: 'sig_kest_app', label: 'Kestrel Falls Home', s: r.stations[3].s - 330, initial: 'yellow' },
+      { id: 'sig_kest_app', label: 'Kestrel Falls Home', s: kest.s - 330, initial: 'yellow' },
     ];
 
     const postMat = new THREE.MeshStandardMaterial({ color: 0x3b3026, roughness: 0.85 });
@@ -725,6 +747,9 @@ export class RailwayOperations {
         }
 
         physics.refillSupplies();
+        if (targetSt.isWaterStop) {
+          physics.state.waterLevel = Math.max(physics.state.waterLevel, 96);
+        }
         physics.resetSmoothStopTracker();
         this.targetStationIdx = (this.targetStationIdx + 1) % this.route.stations.length;
         this.prevS = s;

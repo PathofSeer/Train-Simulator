@@ -491,31 +491,49 @@ export function buildStructures(route: RouteData, textures: WorldTextures): Stru
       sg.add(lp, bulb);
     }
 
-    // Goods shed beside the passing siding (snug pitched slate gable roof)
-    const shed = new THREE.Mesh(new THREE.BoxGeometry(6.2, 4.4, 14), stoneMat);
-    shed.position.set(st.sidingSide * 9.8, 2.0, 0);
-    const roofShape = new THREE.Shape();
-    roofShape.moveTo(-3.55, 0);
-    roofShape.lineTo(3.55, 0);
-    roofShape.lineTo(0, 2.15);
-    roofShape.closePath();
-    const shedRoofGeo = new THREE.ExtrudeGeometry(roofShape, { depth: 14.9, bevelEnabled: false });
-    shedRoofGeo.translate(0, 0, -7.45);
-    const shedRoof = new THREE.Mesh(shedRoofGeo, slateRoofMat);
-    shedRoof.position.set(st.sidingSide * 9.8, 4.18, 0);
-    sg.add(shed, shedRoof);
-    if (isLegStation) {
-      // Sliding cargo door on track-facing side + gable loft window
-      const faceX = st.sidingSide * 9.8 - st.sidingSide * 3.12;
-      const gDoor = new THREE.Mesh(new THREE.BoxGeometry(0.16, 3.0, 3.2), doorMat);
-      gDoor.position.set(faceX, 1.45, 0);
-      const gRail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.16, 5.2), ironMat);
-      gRail.position.set(faceX, 3.10, 0.6);
-      const gLoft = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.0, 0.16), winGlassMat);
-      gLoft.position.set(st.sidingSide * 9.8, 4.9, 7.05);
-      const gLoft2 = gLoft.clone();
-      gLoft2.position.z = -7.05;
-      sg.add(gDoor, gRail, gLoft, gLoft2);
+    // Goods shed beside the passing siding (or stone water tower & cast-iron water crane at water stops!)
+    if (st.isWaterStop) {
+      const tx = st.sidingSide * 6.8;
+      const towerBase = new THREE.Mesh(new THREE.BoxGeometry(3.8, 4.4, 3.8), stoneMat);
+      towerBase.position.set(tx, 2.0, -4.0);
+      const tank = new THREE.Mesh(new THREE.BoxGeometry(4.3, 2.7, 4.3), ironMat);
+      tank.position.set(tx, 5.55, -4.0);
+      const tankCap = new THREE.Mesh(new THREE.BoxGeometry(4.55, 0.24, 4.55), stoneCapMat);
+      tankCap.position.set(tx, 7.0, -4.0);
+      // Trackside cast-iron water crane column & swinging spout bag
+      const craneCol = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 4.3, 8), ironMat);
+      craneCol.position.set(st.sidingSide * 3.1, 2.0, 2.0);
+      const craneArm = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.18, 0.22), ironMat);
+      craneArm.position.set(st.sidingSide * 2.1, 4.05, 2.0);
+      const spout = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 1.15, 6), slateRoofMat);
+      spout.position.set(st.sidingSide * 1.15, 3.45, 2.0);
+      sg.add(towerBase, tank, tankCap, craneCol, craneArm, spout);
+    } else {
+      const shed = new THREE.Mesh(new THREE.BoxGeometry(6.2, 4.4, 14), stoneMat);
+      shed.position.set(st.sidingSide * 9.8, 2.0, 0);
+      const roofShape = new THREE.Shape();
+      roofShape.moveTo(-3.55, 0);
+      roofShape.lineTo(3.55, 0);
+      roofShape.lineTo(0, 2.15);
+      roofShape.closePath();
+      const shedRoofGeo = new THREE.ExtrudeGeometry(roofShape, { depth: 14.9, bevelEnabled: false });
+      shedRoofGeo.translate(0, 0, -7.45);
+      const shedRoof = new THREE.Mesh(shedRoofGeo, slateRoofMat);
+      shedRoof.position.set(st.sidingSide * 9.8, 4.18, 0);
+      sg.add(shed, shedRoof);
+      if (isLegStation) {
+        // Sliding cargo door on track-facing side + gable loft window
+        const faceX = st.sidingSide * 9.8 - st.sidingSide * 3.12;
+        const gDoor = new THREE.Mesh(new THREE.BoxGeometry(0.16, 3.0, 3.2), doorMat);
+        gDoor.position.set(faceX, 1.45, 0);
+        const gRail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.16, 5.2), ironMat);
+        gRail.position.set(faceX, 3.10, 0.6);
+        const gLoft = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.0, 0.16), winGlassMat);
+        gLoft.position.set(st.sidingSide * 9.8, 4.9, 7.05);
+        const gLoft2 = gLoft.clone();
+        gLoft2.position.z = -7.05;
+        sg.add(gDoor, gRail, gLoft, gLoft2);
+      }
     }
 
     group.add(sg);
