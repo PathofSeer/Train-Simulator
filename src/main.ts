@@ -173,6 +173,8 @@ async function bootstrap(): Promise<void> {
     physics.mods.locoGradeResistMul = spec.gradeResistMul;
     physics.mods.locoBrakeMul = spec.brakeMul;
     physics.mods.locoEffMul = spec.efficiencyMul;
+    physics.mods.locoSpeedBonusMPH = spec.speedBonusMPH;
+    operations.setSpeedBonusMPH(spec.speedBonusMPH);
     loco.setLivery(spec.boilerHex);
     cab.setWoodAndNameplate(spec.cabWoodHex, spec.plateTitle, spec.plateSub);
   }
@@ -312,11 +314,12 @@ async function bootstrap(): Promise<void> {
   const MAX_PHYSICS_SUBSTEPS = 6;
   let physicsAccum = 0;
 
-  function jumpToS(s: number, suggestedCam?: CameraMode): void {
+  function jumpToS(s: number, suggestedCam?: CameraMode, opts?: { isLegStart?: boolean }): void {
     const wrapped = wrapMod(s, route.totalLength);
     physics.jumpToS(wrapped, true);
     physicsAccum = 0;
     controls.easyLever = 0;
+    controls.easySetBack = false;
     controls.regulator = 0;
     controls.brakeCmd = 0;
     controls.emergencyBrake = false;
@@ -333,7 +336,7 @@ async function bootstrap(): Promise<void> {
         bestIdx = idx;
       }
     });
-    operations.setTargetStationByIndex(bestIdx, wrapped);
+    operations.setTargetStationByIndex(bestIdx, wrapped, !opts?.isLegStart);
 
     const sp = route.sampleAtS(wrapped);
     const focus = cameraMode === 'drone' ? dronePos : sp.pos;
@@ -418,7 +421,7 @@ async function bootstrap(): Promise<void> {
     weather.setPreset(run.weather);
     applyLocoAndUpgrades();
     const st = route.stations[run.startStationIdx] ?? route.stations[0];
-    jumpToS(st.s, 'cab');
+    jumpToS(st.s, 'cab', { isLegStart: true });
     if (run.id === 'mail') {
       moments.triggerMoment('aurora', (s) => jumpToS(s), (ti, se, wx) => {
         atmosphere.setTimePreset(ti); atmosphere.setSeason(se); weather.setPreset(wx);
@@ -538,6 +541,14 @@ async function bootstrap(): Promise<void> {
       onEasyLever: (v) => {
         if (v > 0) controls.emergencyBrake = false;
         controls.easyLever = v;
+      },
+      onSetBackToggle: () => {
+        controls.easySetBack = !controls.easySetBack;
+        if (controls.easySetBack) {
+          controls.emergencyBrake = false;
+          controls.easyLever = 0;
+          operations.showToast('Set Back engaged (reverse capped at 10 MPH). Push Power to back up.', 'info', 3.5);
+        }
       },
       onRegulator: (v) => {
         if (v > 0) controls.emergencyBrake = false;
@@ -780,8 +791,14 @@ async function bootstrap(): Promise<void> {
       isPaused ? 0 : dt,
       physics,
       () => { controls.triggerEmergencyBrake(true); },
-      () => { controls.easyLever = 0; controls.regulator = 0; }
+      () => { controls.easyLever = 0; controls.regulator = 0; controls.easySetBack = false; },
+      () => { controls.easySetBack = false; }
     );
+    if (controls.easySetBack && opsTel.signedDistanceToStationM >= 0) {
+      controls.easySetBack = false;
+      controls.easyLever = 0;
+      operations.showToast('Back at stop mark — Set Back disengaged.', 'info', 2.6);
+    }
 
     if (!isPaused) {
       callum.update(
@@ -1004,6 +1021,7 @@ async function bootstrap(): Promise<void> {
       audioMixer: audio.mixer,
       mode: ctrl.mode,
       easyLever: ctrl.easyLever,
+      easySetBack: Boolean(ctrl.easySetBack),
       regulator: ctrl.regulator,
       reverser: ctrl.reverser,
       brakeCmd: ctrl.brakeCmd,

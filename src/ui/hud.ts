@@ -6,6 +6,7 @@ import type { AudioMixerSettings, AudioTelemetry } from '../audio/index';
 import type { SeasonId, TimeOfDayPreset } from '../world/atmosphere';
 import type { WeatherPreset } from '../world/weather';
 import type { MomentId } from '../career/moments';
+import { formatSignedStationDistance } from '../world/operationsLogic';
 
 export type CameraMode = 'cab' | 'chase' | 'trackside' | 'drone' | 'passenger';
 
@@ -28,6 +29,7 @@ export interface HudCallbacks {
   onQualityChange(tier: QualityTierId): void;
   onModeToggle(): void;
   onEasyLever(val: number): void;
+  onSetBackToggle(): void;
   onRegulator(val: number): void;
   onReverser(val: number): void;
   onBrake(val: number): void;
@@ -49,6 +51,7 @@ export interface HudUpdateData {
   audioMixer: AudioMixerSettings;
   mode: ControlMode;
   easyLever: number;
+  easySetBack: boolean;
   regulator: number;
   reverser: number;
   brakeCmd: number;
@@ -251,6 +254,7 @@ export class DrivingHud {
   private dmpVal: HTMLElement;
   private btnSandersEasy: HTMLButtonElement;
   private btnSandersDrv: HTMLButtonElement;
+  private btnSetBack: HTMLButtonElement;
   private btnInjector: HTMLButtonElement;
   private btnEmergency: HTMLButtonElement;
   private btnWhistleEasy: HTMLButtonElement;
@@ -488,6 +492,7 @@ export class DrivingHud {
               <input id="easy-lever" type="range" min="-1" max="1" step="0.01" value="0" aria-label="Power Coast Brake Lever" />
             </div>
             <div class="action-btns">
+              <button id="btn-setback" class="brass-btn hidden" type="button" data-tip="Reverse back to the stop mark (capped at 10 MPH)">Set Back</button>
               <button id="btn-sand-easy" class="brass-btn" type="button" data-tip="Sanders — drop sand onto damp rails to stop wheelslip (X)">Sand <span class="key-badge">X</span></button>
               <button id="btn-whistle-easy" class="brass-btn" type="button" data-tip="Steam Whistle — hold to blow (H)">Whistle <span class="key-badge">H</span></button>
             </div>
@@ -578,6 +583,7 @@ export class DrivingHud {
     this.dmpVal = root.querySelector('#val-dmp')!;
     this.btnSandersEasy = root.querySelector('#btn-sand-easy')!;
     this.btnSandersDrv = root.querySelector('#btn-sand-drv')!;
+    this.btnSetBack = root.querySelector('#btn-setback')!;
     this.btnInjector = root.querySelector('#btn-injector')!;
     this.btnEmergency = root.querySelector('#btn-estop')!;
     this.btnWhistleEasy = root.querySelector('#btn-whistle-easy')!;
@@ -809,6 +815,7 @@ export class DrivingHud {
     };
     this.btnSandersEasy.addEventListener('click', toggleSand);
     this.btnSandersDrv.addEventListener('click', toggleSand);
+    this.btnSetBack.addEventListener('click', () => this.callbacks.onSetBackToggle());
     this.btnInjector.addEventListener('click', () => this.callbacks.onInjectorToggle());
     this.root.querySelector('#btn-coal')!.addEventListener('click', () => this.callbacks.onCoal());
     this.btnEmergency.addEventListener('click', () => this.callbacks.onEmergency());
@@ -913,9 +920,8 @@ export class DrivingHud {
     // Timetable card
     this.ttStation.textContent = ops.nextStation.name;
     this.ttPounds.textContent = `£${ops.pounds}`;
-    this.ttDist.textContent = ops.distanceToStationM >= 1000
-      ? `${(ops.distanceToStationM / 1000).toFixed(2)} km`
-      : `${Math.round(ops.distanceToStationM)} m`;
+    this.ttDist.textContent = formatSignedStationDistance(ops.signedDistanceToStationM);
+    this.ttDist.classList.toggle('late', ops.overshootM > 0.5);
     this.ttTime.textContent = fmtMMSS(ops.countdownSec);
     this.ttTime.classList.toggle('late', ops.countdownSec < 0);
 
@@ -1008,15 +1014,21 @@ export class DrivingHud {
     // Sync sliders cleanly with keyboard/gamepad changes
     this.easyLever.value = String(d.easyLever.toFixed(2));
     if (d.easyLever > 0.04) {
-      this.easyLabel.textContent = `POWER ${Math.round(((d.easyLever - 0.04) / 0.96) * 100)}%`;
-      this.easyLabel.className = 'lbl-power';
+      const pct = Math.round(((d.easyLever - 0.04) / 0.96) * 100);
+      this.easyLabel.textContent = d.easySetBack ? `SET BACK ${pct}%` : `POWER ${pct}%`;
+      this.easyLabel.className = d.easySetBack ? 'lbl-brake' : 'lbl-power';
     } else if (d.easyLever < -0.04) {
       this.easyLabel.textContent = `BRAKE ${Math.round(((-d.easyLever - 0.04) / 0.96) * 100)}%`;
       this.easyLabel.className = 'lbl-brake';
     } else {
-      this.easyLabel.textContent = 'COAST';
+      this.easyLabel.textContent = d.easySetBack ? 'SET BACK READY' : 'COAST';
       this.easyLabel.className = 'lbl-coast';
     }
+
+    const showSetBack = d.mode === 'easy' && (d.easySetBack || (ops.canSetBack && p.absSpeedMPH < 0.85));
+    this.btnSetBack.classList.toggle('hidden', !showSetBack);
+    this.btnSetBack.classList.toggle('active', d.easySetBack);
+    this.btnSetBack.textContent = d.easySetBack ? 'Cancel Set Back' : 'Set Back (≤10 MPH)';
 
     this.regSlider.value = String(d.regulator.toFixed(2));
     this.regVal.textContent = `${Math.round(d.regulator * 100)}%`;

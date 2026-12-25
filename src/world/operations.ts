@@ -2,6 +2,12 @@ import * as THREE from 'three';
 import { wrapMod } from './noise';
 import type { RouteData, StationDef } from './routeData';
 import type { SteamPhysics } from '../train/physics';
+import {
+  applySpeedBonus,
+  computeSignedStationOffset,
+  isLegPayEligible,
+  isMissedStation,
+} from './operationsLogic';
 
 export type SignalAspect = 'green' | 'yellow' | 'red';
 
@@ -39,6 +45,9 @@ export interface OperationsTelemetry {
   overspeeding: boolean;
   nextStation: StationDef;
   distanceToStationM: number;
+  signedDistanceToStationM: number;
+  overshootM: number;
+  canSetBack: boolean;
   countdownSec: number;
   inStopZone: boolean;
   boardingProgress: number; // 0..1
@@ -124,6 +133,11 @@ export class RailwayOperations {
   private prevS = 0;
   private stopZoneMeshes: THREE.Mesh[] = [];
   private cycleTimer = 0;
+  private speedBonusMPH = 0;
+  private legDistanceM = 0;
+  private legDrivenM = 0;
+  private legTeleported = false;
+  private lastDrivenM = 0;
 
   constructor(route: RouteData) {
     this.route = route;
@@ -136,6 +150,10 @@ export class RailwayOperations {
     this.buildStationStopMarkers();
     this.prevS = route.stations[0].s;
     this.resetCountdownForTarget();
+  }
+
+  public setSpeedBonusMPH(bonus: number): void {
+    this.speedBonusMPH = Math.max(0, bonus);
   }
 
   private loadSave(): void {
@@ -186,9 +204,12 @@ export class RailwayOperations {
     return wrapMod(toS - fromS, this.route.totalLength);
   }
 
-  private resetCountdownForTarget(): void {
+  private resetCountdownForTarget(fromTeleport = false): void {
     const st = this.route.stations[this.targetStationIdx];
     const dist = this.signedForwardDist(this.prevS, st.s);
+    this.legDistanceM = dist;
+    this.legDrivenM = 0;
+    this.legTeleported = fromTeleport;
     // Fair 1936 timetable pacing: ~24–28 MPH average + 60 s margin
     this.countdownSec = Math.max(120, Math.round(dist / 11.2 + 55));
     this.stopViolations = 0;
@@ -275,7 +296,7 @@ export class RailwayOperations {
         if (z.limitMPH < limit) limit = z.limitMPH;
       }
     }
-    return limit;
+    return applySpeedBonus(limit, this.speedBonusMPH);
   }
 
   private buildSemaphores(): void {
@@ -405,10 +426,10 @@ export class RailwayOperations {
     }
   }
 
-  public setTargetStationByIndex(idx: number, currentS: number): void {
+  public setTargetStationByIndex(idx: number, currentS: number, fromTeleport = false): void {
     this.targetStationIdx = ((idx % this.route.stations.length) + this.route.stations.length) % this.route.stations.length;
     this.prevS = currentS;
-    this.resetCountdownForTarget();
+    this.resetCountdownForTarget(fromTeleport);
   }
 
   public setUpcomingSignalAspect(aspect: SignalAspect, currentS: number): void {
@@ -434,7 +455,8 @@ export class RailwayOperations {
     dt: number,
     physics: SteamPhysics,
     onSpadEmergency: () => void,
-    onStationComplete: () => void
+    onStationComplete: () => void,
+    onStationMissed?: () => void
   ): OperationsTelemetry {
     const s = physics.state.s;
     const total = this.route.totalLength;
@@ -521,12 +543,32 @@ export class RailwayOperations {
       this.overspeedTimer = Math.max(0, this.overspeedTimer - dt * 1.5);
     }
 
+    // Track forward driven distance for pay eligibility (teleports reset & disqualify leg)
+    const drivenDelta = physics.state.distanceDrivenM - this.lastDrivenM;
+    this.lastDrivenM = physics.state.distanceDrivenM;
+    if (!this.legTeleported && drivenDelta > 0 && physics.state.speedMs > 0) {
+      this.legDrivenM += drivenDelta;
+    }
+
     // Timetable countdown & target station stopping / boarding check
-    const targetSt = this.route.stations[this.targetStationIdx];
-    const distToTarget = this.signedForwardDist(s, targetSt.s);
-    const wrapBack = total - distToTarget;
-    const signedOffsetM = distToTarget <= wrapBack ? distToTarget : -wrapBack;
+    let targetSt = this.route.stations[this.targetStationIdx];
+    let signedOffsetM = computeSignedStationOffset(s, targetSt.s, total);
+
+    // Missed station (> 400 m past): advance to next station without payout
+    if (isMissedStation(signedOffsetM, this.legDistanceM)) {
+      const missedName = targetSt.name;
+      this.targetStationIdx = (this.targetStationIdx + 1) % this.route.stations.length;
+      targetSt = this.route.stations[this.targetStationIdx];
+      this.prevS = s;
+      this.resetCountdownForTarget(false);
+      signedOffsetM = computeSignedStationOffset(s, targetSt.s, total);
+      this.showToast(`Missed ${missedName} (>400 m past) — next stop: ${targetSt.name}`, 'warn', 5.0);
+      onStationMissed?.();
+    }
+
     const inStopZone = Math.abs(signedOffsetM) <= targetSt.platformLen * 0.56;
+    const overshootM = signedOffsetM < 0 ? -signedOffsetM : 0;
+    const canSetBack = signedOffsetM < -targetSt.platformLen * 0.56 && signedOffsetM >= -400;
 
     // Pulse golden stopping zone marker on target station
     const pulse = 0.52 + 0.35 * Math.sin(performance.now() * 0.005);
@@ -550,28 +592,34 @@ export class RailwayOperations {
       boardingActive = true;
       this.boardingTimer += dt;
       if (this.boardingTimer >= 4.0) {
-        // Compute rich 1936 passenger comfort & punctuality score!
-        const accuracyPts = Math.round(Math.max(0, 1 - Math.abs(signedOffsetM) / (targetSt.platformLen * 0.55)) * 35);
-        const punctualPts = this.countdownSec >= 0 ? 35 : Math.max(5, Math.round(35 + this.countdownSec * 0.35));
-        const smoothPenalty = Math.max(0, (physics.state.decelPeakMs2 - 0.65) * 45);
-        const smoothPct = Math.round(Math.max(20, Math.min(100, physics.state.joltScore - smoothPenalty)));
-        const smoothPts = Math.round(smoothPct * 0.35);
-        const cleanBonus = this.stopViolations === 0 ? 25 : 0;
-        const payout = 35 + accuracyPts + punctualPts + smoothPts + cleanBonus;
+        const payEligible = isLegPayEligible(this.legTeleported, this.legDrivenM, this.legDistanceM);
+        if (payEligible) {
+          // Compute rich 1936 passenger comfort & punctuality score!
+          const accuracyPts = Math.round(Math.max(0, 1 - Math.abs(signedOffsetM) / (targetSt.platformLen * 0.55)) * 35);
+          const punctualPts = this.countdownSec >= 0 ? 35 : Math.max(5, Math.round(35 + this.countdownSec * 0.35));
+          const smoothPenalty = Math.max(0, (physics.state.decelPeakMs2 - 0.65) * 45);
+          const smoothPct = Math.round(Math.max(20, Math.min(100, physics.state.joltScore - smoothPenalty)));
+          const smoothPts = Math.round(smoothPct * 0.35);
+          const cleanBonus = this.stopViolations === 0 ? 25 : 0;
+          const payout = 35 + accuracyPts + punctualPts + smoothPts + cleanBonus;
 
-        this.pounds += payout;
-        this.completedStops++;
-        if (smoothPct > this.bestSmoothScore) this.bestSmoothScore = smoothPct;
-        this.save();
+          this.pounds += payout;
+          this.completedStops++;
+          if (smoothPct > this.bestSmoothScore) this.bestSmoothScore = smoothPct;
+          this.save();
 
-        this.lastScoreSummary = `${targetSt.name}: +£${payout} (Smooth ${smoothPct}%)`;
-        this.showToast(`Boarded at ${targetSt.name}! +£${payout} • Smooth Stop ${smoothPct}%`, 'good', 5.5);
+          this.lastScoreSummary = `${targetSt.name}: +£${payout} (Smooth ${smoothPct}%)`;
+          this.showToast(`Boarded at ${targetSt.name}! +£${payout} • Smooth Stop ${smoothPct}%`, 'good', 5.5);
+        } else {
+          this.lastScoreSummary = `${targetSt.name}: £0 (leg not driven)`;
+          this.showToast(`Arrived at ${targetSt.name} — £0 (drive the leg to earn pay)`, 'warn', 5.0);
+        }
 
         physics.refillSupplies();
         physics.resetSmoothStopTracker();
         this.targetStationIdx = (this.targetStationIdx + 1) % this.route.stations.length;
         this.prevS = s;
-        this.resetCountdownForTarget();
+        this.resetCountdownForTarget(false);
         onStationComplete();
       }
     } else {
@@ -586,7 +634,10 @@ export class RailwayOperations {
       speedLimitMPH,
       overspeeding,
       nextStation: targetSt,
-      distanceToStationM: Math.max(0, distToTarget < wrapBack ? distToTarget : 0),
+      distanceToStationM: Math.max(0, signedOffsetM),
+      signedDistanceToStationM: signedOffsetM,
+      overshootM,
+      canSetBack,
       countdownSec: this.countdownSec,
       inStopZone,
       boardingProgress: Math.min(1, this.boardingTimer / 4.0),
