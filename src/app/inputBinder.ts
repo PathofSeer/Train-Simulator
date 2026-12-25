@@ -1,0 +1,172 @@
+import * as THREE from 'three';
+import type { CabControlId } from '../train/cab';
+import type { SteamPhysicsState } from '../train/physics';
+import type { Disposable } from '../core/lifecycle';
+import type { CameraMode } from '../ui/hud';
+import type { CameraRig } from './cameraRig';
+
+export interface InputBinderDeps {
+  canvas: HTMLCanvasElement;
+  camera: THREE.PerspectiveCamera;
+  renderer: THREE.WebGLRenderer;
+  cameraRig: CameraRig;
+  hitTestCab(raycaster: THREE.Raycaster): { id: CabControlId; tip: string } | null;
+  applyCabDrag(id: CabControlId, dx: number, dy: number, phys: SteamPhysicsState): void;
+  getPhysicsState(): SteamPhysicsState;
+  onUnlockAudio(): void;
+  onSetCameraMode(mode: CameraMode): void;
+  onTogglePhoto(): void;
+  onToggleLogbook(): void;
+  onToggleDepot(): void;
+  onToggleMap(): void;
+  onCloseModals(): void;
+  onCabQuickTap(id: CabControlId): void;
+  onCabWhistleRelease(): void;
+  onHoverTip(tip: string | null, x: number, y: number): void;
+}
+
+/**
+ * Centralizes DOM keyboard shortcuts, 3D cab raycast/drag, canvas drag-look, audio unlock,
+ * and window resize — with deterministic cleanup via dispose().
+ */
+export class InputBinder implements Disposable {
+  private readonly deps: InputBinderDeps;
+  private readonly raycaster = new THREE.Raycaster();
+  private readonly ndc = new THREE.Vector2();
+
+  private activeLookPtrId: number | null = null;
+  private activeCabPtrId: number | null = null;
+  private activeCabCtrl: { id: CabControlId; tip: string } | null = null;
+  private ptrX = 0;
+  private ptrY = 0;
+  private cabPtrX = 0;
+  private cabPtrY = 0;
+  private audioUnlocked = false;
+
+  constructor(deps: InputBinderDeps) {
+    this.deps = deps;
+    window.addEventListener('pointerdown', this.onUnlockOnce, { passive: true });
+    window.addEventListener('keydown', this.onUnlockOnce, { passive: true });
+    window.addEventListener('keydown', this.onKeyDown);
+    window.addEventListener('keyup', this.onKeyUp);
+    deps.canvas.addEventListener('pointerdown', this.onPointerDown);
+    window.addEventListener('pointermove', this.onPointerMove);
+    window.addEventListener('pointerup', this.onPointerEnd);
+    window.addEventListener('pointercancel', this.onPointerEnd);
+    window.addEventListener('resize', this.onResize);
+  }
+
+  private raycastCab(clientX: number, clientY: number): { id: CabControlId; tip: string } | null {
+    if (this.deps.cameraRig.mode !== 'cab') return null;
+    this.ndc.x = (clientX / window.innerWidth) * 2 - 1;
+    this.ndc.y = -(clientY / window.innerHeight) * 2 + 1;
+    this.raycaster.setFromCamera(this.ndc, this.deps.camera);
+    return this.deps.hitTestCab(this.raycaster);
+  }
+
+  private readonly onUnlockOnce = (): void => {
+    if (this.audioUnlocked) return;
+    this.audioUnlocked = true;
+    this.deps.onUnlockAudio();
+    window.removeEventListener('pointerdown', this.onUnlockOnce);
+    window.removeEventListener('keydown', this.onUnlockOnce);
+  };
+
+  private readonly onKeyDown = (e: KeyboardEvent): void => {
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+    this.deps.cameraRig.heldDroneKeys.add(e.code);
+    if (e.code === 'Digit1') this.deps.onSetCameraMode('cab');
+    else if (e.code === 'Digit2') this.deps.onSetCameraMode('chase');
+    else if (e.code === 'Digit3') this.deps.onSetCameraMode('trackside');
+    else if (e.code === 'Digit4') this.deps.onSetCameraMode('drone');
+    else if (e.code === 'Digit5') this.deps.onSetCameraMode('passenger');
+    else if (e.code === 'KeyP') this.deps.onTogglePhoto();
+    else if (e.code === 'KeyL') this.deps.onToggleLogbook();
+    else if (e.code === 'KeyD' && this.deps.cameraRig.mode !== 'drone') this.deps.onToggleDepot();
+    else if (e.code === 'KeyM') this.deps.onToggleMap();
+    else if (e.code === 'Escape') this.deps.onCloseModals();
+  };
+
+  private readonly onKeyUp = (e: KeyboardEvent): void => {
+    this.deps.cameraRig.heldDroneKeys.delete(e.code);
+  };
+
+  private readonly onPointerDown = (e: PointerEvent): void => {
+    const hit = this.raycastCab(e.clientX, e.clientY);
+    if (hit && this.activeCabPtrId === null) {
+      this.activeCabPtrId = e.pointerId;
+      this.activeCabCtrl = hit;
+      this.cabPtrX = e.clientX;
+      this.cabPtrY = e.clientY;
+      this.deps.onHoverTip(hit.tip, e.clientX, e.clientY);
+      this.deps.onCabQuickTap(hit.id);
+      return;
+    }
+    if (this.activeLookPtrId !== null) return;
+    this.activeLookPtrId = e.pointerId;
+    this.ptrX = e.clientX;
+    this.ptrY = e.clientY;
+  };
+
+  private readonly onPointerMove = (e: PointerEvent): void => {
+    if (e.pointerId === this.activeCabPtrId && this.activeCabCtrl) {
+      const dx = e.clientX - this.cabPtrX;
+      const dy = e.clientY - this.cabPtrY;
+      this.cabPtrX = e.clientX;
+      this.cabPtrY = e.clientY;
+      this.deps.applyCabDrag(this.activeCabCtrl.id, dx, dy, this.deps.getPhysicsState());
+      this.deps.onHoverTip(this.activeCabCtrl.tip, e.clientX, e.clientY);
+      return;
+    }
+    if (e.pointerId === this.activeLookPtrId) {
+      const dx = e.clientX - this.ptrX;
+      const dy = e.clientY - this.ptrY;
+      this.ptrX = e.clientX;
+      this.ptrY = e.clientY;
+      this.deps.cameraRig.applyLookDrag(dx, dy);
+      return;
+    }
+    if (e.pointerType === 'mouse' && this.deps.cameraRig.mode === 'cab') {
+      const hit = this.raycastCab(e.clientX, e.clientY);
+      if (hit) {
+        this.deps.canvas.style.cursor = 'pointer';
+        this.deps.onHoverTip(hit.tip, e.clientX, e.clientY);
+      } else {
+        this.deps.canvas.style.cursor = 'grab';
+        this.deps.onHoverTip(null, 0, 0);
+      }
+    }
+  };
+
+  private readonly onPointerEnd = (e: PointerEvent): void => {
+    if (e.pointerId === this.activeCabPtrId) {
+      if (this.activeCabCtrl?.id === 'whistle') {
+        this.deps.onCabWhistleRelease();
+      }
+      this.activeCabPtrId = null;
+      this.activeCabCtrl = null;
+      this.deps.onHoverTip(null, 0, 0);
+    }
+    if (e.pointerId === this.activeLookPtrId) {
+      this.activeLookPtrId = null;
+    }
+  };
+
+  private readonly onResize = (): void => {
+    this.deps.camera.aspect = window.innerWidth / window.innerHeight;
+    this.deps.camera.updateProjectionMatrix();
+    this.deps.renderer.setSize(window.innerWidth, window.innerHeight);
+  };
+
+  public dispose(): void {
+    window.removeEventListener('pointerdown', this.onUnlockOnce);
+    window.removeEventListener('keydown', this.onUnlockOnce);
+    window.removeEventListener('keydown', this.onKeyDown);
+    window.removeEventListener('keyup', this.onKeyUp);
+    this.deps.canvas.removeEventListener('pointerdown', this.onPointerDown);
+    window.removeEventListener('pointermove', this.onPointerMove);
+    window.removeEventListener('pointerup', this.onPointerEnd);
+    window.removeEventListener('pointercancel', this.onPointerEnd);
+    window.removeEventListener('resize', this.onResize);
+  }
+}
