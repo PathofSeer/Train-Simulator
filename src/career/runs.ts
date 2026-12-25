@@ -104,7 +104,7 @@ export interface UpgradeSpec {
 export const UPGRADE_CATALOG: UpgradeSpec[] = [
   { id: 'boiler', name: 'Larger Boiler', desc: 'Raises safety valve (+10 PSI/lvl) & steam generation.', costs: [120, 280, 550] },
   { id: 'brakes', name: 'Westinghouse Brakes', desc: 'Increases braking force & faster pipe release.', costs: [120, 280, 550] },
-  { id: 'firebox', name: 'Efficient Firebox', desc: 'Lowers coal burn rate for fewer stoking stops.', costs: [120, 280, 550] },
+  { id: 'firebox', name: 'Efficient Firebox', desc: 'Lowers coal burn rate for fewer stoking stops (Driver mode; Easy mode auto-fires).', costs: [120, 280, 550] },
   { id: 'superheater', name: 'Superheater', desc: 'Boosts tractive effort & high-speed steam efficiency.', costs: [160, 360, 700] },
 ];
 
