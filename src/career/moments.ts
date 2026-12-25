@@ -194,8 +194,8 @@ export class HighlandMoments {
     obj.quaternion.setFromRotationMatrix(m);
   }
 
-  /** Reset and place scripted level events (deer/piper) cleanly on level start or Retry. */
-  public configureForLevel(events: Array<{ id: 'deer' | 'piper'; s: number }>): void {
+  /** Reset and place scripted level events cleanly on level start or Retry. */
+  public configureForLevel(events: Array<{ id: MomentId; s: number }>): void {
     this.deerActive = false;
     this.deerScattering = false;
     this.deerHit = false;
@@ -203,9 +203,13 @@ export class HighlandMoments {
     this.deerGroup.visible = false;
     this.piperPlayed = true;
     this.driftActive = false;
+    this.driftCleared = false;
     this.driftGroup.visible = false;
     this.ghostActive = false;
+    this.ghostLogged = false;
+    this.ghostWaitSec = 0;
     this.ghostGroup.visible = false;
+    this.auroraForced = false;
 
     for (const evt of events) {
       if (evt.id === 'deer') {
@@ -216,6 +220,18 @@ export class HighlandMoments {
       } else if (evt.id === 'piper') {
         this.piperS = evt.s;
         this.piperPlayed = false;
+      } else if (evt.id === 'snowdrift') {
+        this.driftS = evt.s;
+        this.driftActive = true;
+        this.driftGroup.visible = true;
+        this.placeAtS(this.driftGroup, this.driftS);
+      } else if (evt.id === 'ghost') {
+        this.ghostS = evt.s;
+        this.ghostActive = true;
+        this.ghostGroup.visible = true;
+        this.placeAtS(this.ghostGroup, this.ghostS);
+      } else if (evt.id === 'aurora') {
+        this.auroraForced = true;
       }
     }
   }

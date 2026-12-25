@@ -62,6 +62,7 @@ export class LevelRunner {
   private activePrompt: { id: string; text: string } | null = null;
   private route: RouteData;
   private endPlatformLen: number;
+  private endStationName: string;
 
   constructor(level: LevelDef, route: RouteData, seenPrompts: Iterable<string> = []) {
     this.level = level;
@@ -71,6 +72,7 @@ export class LevelRunner {
     this.startS = startSt.s;
     this.endS = endSt.s;
     this.endPlatformLen = endSt.platformLen;
+    this.endStationName = endSt.name;
     this.speedZones = resolveLevelSpeedZones(level, route);
     this.signals = resolveLevelSignals(level, route);
     this.seenPrompts = new Set(seenPrompts);
@@ -79,7 +81,9 @@ export class LevelRunner {
   public getSpeedLimitMPH(s: number): number {
     let limit = this.level.defaultLimitMPH;
     for (const z of this.speedZones) {
-      if (s >= z.sStart && s <= z.sEnd && z.limitMPH < limit) {
+      if (z.sStart <= z.sEnd) {
+        if (s >= z.sStart && s <= z.sEnd && z.limitMPH < limit) limit = z.limitMPH;
+      } else if ((s >= z.sStart || s <= z.sEnd) && z.limitMPH < limit) {
         limit = z.limitMPH;
       }
     }
@@ -160,16 +164,16 @@ export class LevelRunner {
 
       if (!this.activePrompt && deerEvt && !this.deerCleared && !this.deerHit && distToDeer > 10 && distToDeer < 260) {
         pick('whistle');
-      } else if ((this.deerCleared || this.deerHit || distToDeer < -30) && !this.seenPrompts.has('whistle')) {
+      } else if (deerEvt && (this.deerCleared || this.deerHit || distToDeer < -30) && !this.seenPrompts.has('whistle')) {
         this.seenPrompts.add('whistle');
         cb.onPromptSeen('whistle');
       }
 
-      const viaductStart = this.route.viaducts[0].sStart;
-      const distToViaduct = computeSignedStationOffset(phys.s, viaductStart, this.route.totalLength);
-      if (!this.activePrompt && distToViaduct > -40 && distToViaduct < 360) {
+      const slowZone = this.speedZones.find((z) => z.limitMPH > 20 && z.limitMPH <= 40);
+      const distToSlow = slowZone ? computeSignedStationOffset(phys.s, slowZone.sStart, this.route.totalLength) : Infinity;
+      if (!this.activePrompt && slowZone && distToSlow > -40 && distToSlow < 360) {
         pick('limit');
-      } else if (distToViaduct < -200 && !this.seenPrompts.has('limit')) {
+      } else if (slowZone && distToSlow < -200 && !this.seenPrompts.has('limit')) {
         this.seenPrompts.add('limit');
         cb.onPromptSeen('limit');
       }
@@ -181,24 +185,24 @@ export class LevelRunner {
         cb.onPromptSeen('brake');
       }
 
-      // Callum approach mentor callouts
+      // Callum approach mentor callouts (leg-aware!)
       if (this.started && signedDist < 1050 && signedDist > 800) {
-        this.callOnce('app_1000', "One kilometre to Glenmore Bridge, driver—mind the yellow board ahead.", cb);
+        this.callOnce('app_1000', `One kilometre to ${this.endStationName}, driver—mind the caution board ahead.`, cb);
       }
       if (this.started && signedDist <= 420 && signedDist > 260) {
         this.callOnce('app_400', "400 m board! Ease the air on smoothly and feather off before stopping.", cb);
       }
-      if (this.started && distToViaduct > 40 && distToViaduct < 260) {
-        this.callOnce('viaduct', "Glenmore viaduct coming up—hold her steady at 35 MPH across the arches.", cb);
+      if (this.started && slowZone && distToSlow > 40 && distToSlow < 260) {
+        this.callOnce('slow_zone', `${slowZone.reason} coming up—hold her steady at ${slowZone.limitMPH} MPH.`, cb);
       }
 
-      // Overshoot fail condition (> 400 m past Glenmore Bridge)
+      // Overshoot fail condition (> 400 m past destination)
       if (this.started && signedDist < -400 && signedDist > -1200) {
         this.finished = true;
         this.result = scoreLevelRun({
           level: this.level,
           failed: true,
-          failReason: `Overshot ${this.level.endStationId === 'glenmore_bridge' ? 'Glenmore Bridge' : 'destination'} (>400 m past)`,
+          failReason: `Overshot ${this.endStationName} (>400 m past)`,
           stopOffsetM: signedDist,
           elapsedSec: this.elapsedSec,
           comfortPct: this.comfort.scorePct,

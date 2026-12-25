@@ -1,8 +1,10 @@
 import { clamp } from '../world/noise';
 import type { RouteData } from '../world/routeData';
 import type {
+  LevelAnchor,
   LevelDef,
   LevelScoreBreakdown,
+  RepByMedal,
   ResolvedSignal,
   ResolvedSpeedZone,
   ScoreCategory,
@@ -79,6 +81,27 @@ export function resolveMedal(total: number, medals: LevelDef['medals'], failed: 
   return 'none';
 }
 
+export const DEFAULT_REP_BY_MEDAL: RepByMedal = {
+  gold: 40,
+  silver: 25,
+  bronze: 10,
+  none: 0,
+  fail: -15,
+};
+
+export function computeLevelRewards(
+  level: LevelDef,
+  medal: MedalId,
+  failed: boolean,
+): { repDelta: number; poundsAwarded: number } {
+  const repTable = level.repByMedal ?? DEFAULT_REP_BY_MEDAL;
+  const repDelta = failed ? repTable.fail : repTable[medal];
+  const bonus = level.rewardBonus ?? 0;
+  const frac = failed ? 0 : medal === 'gold' ? 1 : medal === 'silver' ? 0.65 : medal === 'bronze' ? 0.35 : 0;
+  const poundsAwarded = Math.round(bonus * frac);
+  return { repDelta, poundsAwarded };
+}
+
 function buildCallumTip(
   weakest: ScoreCategory,
   input: ScoreRunInput,
@@ -95,7 +118,7 @@ function buildCallumTip(
   if (weakest === 'punctuality') {
     const delta = input.elapsedSec - input.level.bookedTimeSec;
     if (delta > 0) {
-      return `About ${Math.round(delta)} s behind the book—hold closer to the line limits along the open loch climb.`;
+      return `About ${Math.round(delta)} s behind the book—hold closer to the posted limits along the open line.`;
     }
     return `About ${Math.round(-delta)} s early—ease back on the regulator and save your steam for the approach.`;
   }
@@ -109,7 +132,10 @@ function buildCallumTip(
     return "Next run, give the chime whistle a sharp blast (H) as soon as you spot the stag on the line.";
   }
   if (input.overspeedSec > 0.5) {
-    return "Watch the 35 MPH viaduct board ahead—throttle down before the arches next time.";
+    const hasViaduct = input.level.speedZones.some((z) => z.anchor === 'viaduct0' || z.anchor === 'viaduct1');
+    return hasViaduct
+      ? "Watch the 35 MPH viaduct board ahead—throttle down before the arches next time."
+      : "Watch the posted line speed boards ahead—ease the regulator before the limit drops.";
   }
   if (input.overfireCount > 0) {
     return "Easy on the shovel—give the bright fire a breather between rounds so you don't smother her.";
@@ -120,30 +146,42 @@ function buildCallumTip(
 export function scoreLevelRun(input: ScoreRunInput): LevelScoreBreakdown {
   const absOff = Math.abs(input.stopOffsetM);
   const stopFrac = absOff <= 2 ? 1 : absOff >= 25 ? 0 : 1 - (absOff - 2) / 23;
-  const stopAccuracy = Math.round(stopFrac * 40);
 
   const timeDeltaSec = input.elapsedSec - input.level.bookedTimeSec;
   const absDelta = Math.abs(timeDeltaSec);
   const puncFrac = absDelta <= 15 ? 1 : absDelta >= 90 ? 0 : 1 - (absDelta - 15) / 75;
-  const punctuality = Math.round(puncFrac * 20);
 
   const comfortPct = Math.round(clamp(input.comfortPct, 0, 100));
-  const comfort = Math.round((comfortPct / 100) * 25);
+  const comfortFrac = comfortPct / 100;
 
   const discPenalty =
     input.overspeedSec * 0.5 +
     input.spadCount * 10 +
     (input.deerHit ? 8 : 0);
-  const discipline = Math.round(clamp(15 - discPenalty, 0, 15));
+  const discFrac = clamp(15 - discPenalty, 0, 15) / 15;
+
+  const sw = input.level.smoothWeight ?? 1;
+  const pw = input.level.punctualityWeight ?? 1;
+  const wStop = 40;
+  const wPunc = 20 * pw;
+  const wComf = 25 * sw;
+  const wDisc = 15;
+  const wScale = sw === 1 && pw === 1 ? 1 : 100 / (wStop + wPunc + wComf + wDisc);
+
+  const stopAccuracy = Math.round(stopFrac * wStop * wScale);
+  const punctuality = Math.round(puncFrac * wPunc * wScale);
+  const comfort = Math.round(comfortFrac * wComf * wScale);
+  const discipline = Math.round(discFrac * wDisc * wScale);
 
   const total = input.failed ? 0 : clamp(stopAccuracy + punctuality + comfort + discipline, 0, 100);
   const medal = resolveMedal(total, input.level.medals, input.failed);
+  const { repDelta, poundsAwarded } = computeLevelRewards(input.level, medal, input.failed);
 
   const ratios: Array<[ScoreCategory, number]> = [
-    ['stopAccuracy', stopAccuracy / 40],
-    ['punctuality', punctuality / 20],
-    ['comfort', comfort / 25],
-    ['discipline', discipline / 15],
+    ['stopAccuracy', stopFrac],
+    ['punctuality', puncFrac],
+    ['comfort', comfortFrac],
+    ['discipline', discFrac],
   ];
   ratios.sort((a, b) => a[1] - b[1]);
   const weakestCategory = ratios[0][0];
@@ -171,16 +209,20 @@ export function scoreLevelRun(input: ScoreRunInput): LevelScoreBreakdown {
     overfireCount: input.overfireCount,
     weakestCategory,
     callumTip,
+    repDelta,
+    poundsAwarded,
   };
 }
 
 function resolveAnchor(
   level: LevelDef,
   route: RouteData,
-  anchor: 'start' | 'end' | 'viaduct0' | 'abs',
+  anchor: LevelAnchor,
 ): number {
   if (anchor === 'abs') return 0;
   if (anchor === 'viaduct0') return route.viaducts[0].sStart;
+  if (anchor === 'viaduct1') return (route.viaducts[1] ?? route.viaducts[0]).sStart;
+  if (anchor === 'tunnel') return route.tunnel.sStart;
   const stId = anchor === 'start' ? level.startStationId : level.endStationId;
   const st = route.stations.find((x) => x.id === stId) ?? route.stations[0];
   return st.s;
@@ -188,7 +230,6 @@ function resolveAnchor(
 
 export function resolveLevelSpeedZones(level: LevelDef, route: RouteData): ResolvedSpeedZone[] {
   return level.speedZones.map((z) => {
-    const base = resolveAnchor(level, route, z.anchor);
     if (z.anchor === 'viaduct0') {
       return {
         sStart: route.viaducts[0].sStart + z.offsetStartM,
@@ -197,6 +238,24 @@ export function resolveLevelSpeedZones(level: LevelDef, route: RouteData): Resol
         reason: z.reason,
       };
     }
+    if (z.anchor === 'viaduct1') {
+      const v = route.viaducts[1] ?? route.viaducts[0];
+      return {
+        sStart: v.sStart + z.offsetStartM,
+        sEnd: v.sEnd + z.offsetEndM,
+        limitMPH: z.limitMPH,
+        reason: z.reason,
+      };
+    }
+    if (z.anchor === 'tunnel') {
+      return {
+        sStart: route.tunnel.sStart + z.offsetStartM,
+        sEnd: route.tunnel.sEnd + z.offsetEndM,
+        limitMPH: z.limitMPH,
+        reason: z.reason,
+      };
+    }
+    const base = resolveAnchor(level, route, z.anchor);
     return {
       sStart: base + z.offsetStartM,
       sEnd: base + z.offsetEndM,

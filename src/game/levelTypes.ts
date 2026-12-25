@@ -3,13 +3,15 @@ import type { SeasonId, TimeOfDayPreset } from '../world/atmosphere';
 import type { WeatherPreset } from '../world/weather';
 import type { SignalAspect } from '../world/operations';
 
+export type LevelAnchor = 'start' | 'end' | 'viaduct0' | 'viaduct1' | 'tunnel' | 'abs';
+
 export interface LevelSpeedZoneDef {
   id: string;
-  /** Arc-length start in meters relative to startStation.s (or absolute if anchor === 'abs'). */
+  /** Arc-length start in meters relative to anchor (or absolute if anchor === 'abs'). */
   offsetStartM: number;
-  /** Arc-length end in meters relative to startStation.s (or absolute if anchor === 'abs'). */
+  /** Arc-length end in meters relative to anchor (or absolute if anchor === 'abs'). */
   offsetEndM: number;
-  anchor: 'start' | 'end' | 'viaduct0' | 'abs';
+  anchor: LevelAnchor;
   limitMPH: number;
   reason: string;
 }
@@ -17,13 +19,13 @@ export interface LevelSpeedZoneDef {
 export interface LevelSignalDef {
   id: string;
   label: string;
-  anchor: 'start' | 'end' | 'viaduct0' | 'abs';
+  anchor: LevelAnchor;
   offsetM: number;
   aspect: SignalAspect;
 }
 
 export interface LevelEventDef {
-  id: 'deer' | 'piper';
+  id: 'deer' | 'piper' | 'snowdrift' | 'ghost' | 'aurora';
   s: number;
   description: string;
 }
@@ -31,6 +33,14 @@ export interface LevelEventDef {
 export interface LevelPromptDef {
   id: 'start' | 'limit' | 'whistle' | 'brake';
   text: string;
+}
+
+export interface RepByMedal {
+  gold: number;
+  silver: number;
+  bronze: number;
+  none: number;
+  fail: number;
 }
 
 export interface LevelDef {
@@ -56,6 +66,13 @@ export interface LevelDef {
     silver: number;
     gold: number;
   };
+  careerRunId?: 'school' | 'whisky' | 'doctor' | 'mail';
+  rewardBonus?: number;
+  repByMedal?: RepByMedal;
+  smoothWeight?: number;
+  punctualityWeight?: number;
+  waterRefillAtFinish?: boolean;
+  briefCallout?: string;
 }
 
 export type ScoreCategory = 'stopAccuracy' | 'punctuality' | 'comfort' | 'discipline';
@@ -67,13 +84,13 @@ export interface LevelScoreBreakdown {
   failReason?: string;
   total: number;
   medal: MedalId;
-  stopAccuracy: number;   // 0..40
+  stopAccuracy: number;   // 0..40 (or normalized)
   stopOffsetM: number;    // signed: + short, - past
-  punctuality: number;    // 0..20
+  punctuality: number;    // 0..20 (or normalized)
   timeDeltaSec: number;   // signed: + late, - early
-  comfort: number;        // 0..25
+  comfort: number;        // 0..25 (or normalized)
   comfortPct: number;     // 0..100
-  discipline: number;     // 0..15
+  discipline: number;     // 0..15 (or normalized)
   overspeedSec: number;
   spadCount: number;
   deerHit: boolean;
@@ -82,6 +99,8 @@ export interface LevelScoreBreakdown {
   overfireCount: number;
   weakestCategory: ScoreCategory;
   callumTip: string;
+  repDelta?: number;
+  poundsAwarded?: number;
 }
 
 export interface ResolvedSpeedZone {
