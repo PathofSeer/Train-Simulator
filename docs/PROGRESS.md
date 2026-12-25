@@ -1,34 +1,40 @@
 # Highland Steam 1936 — Progress Log
 
 ## Current Status
-- **Active phase:** Phase 2 — close the holes (**complete, awaiting approval to start Phase 3**)
-- **Next phase:** Phase 3 — regrade the route
+- **Active phase:** Phase 3 — regrade the route (**complete, awaiting approval to start Phase 4**)
+- **Next phase:** Phase 4 — one excellent level, "The Glenmore Stopper"
 
 ## Phase History
 
 ### Phase 0: safety net
-- Initialized Git repository on `main`, added `.gitignore` (`node_modules/`, `dist/`, `.DS_Store`, `*.log`), and committed the untouched project (`5112882`).
-- Verified `npm ci` and `npm run build` (`tsc && vite build`).
-- Installed `tsx` as a devDependency (`v4.23.16`); added `npm test` and `npm run sim`.
-- Built headless simulation harness [scripts/sim.ts](file:///home/antigravity/highland-steam-1936/scripts/sim.ts), smoke tests [tests/phase0.test.ts](file:///home/antigravity/highland-steam-1936/tests/phase0.test.ts) (3/3), baseline [docs/BASELINE.md](file:///home/antigravity/highland-steam-1936/docs/BASELINE.md), and [AGENTS.md](file:///home/antigravity/highland-steam-1936/AGENTS.md).
+- Commits `5112882`–`be71942`. Git + `.gitignore`, `npm ci`, `npm run build`, `tsx`, `npm test`, `npm run sim`, [scripts/sim.ts](file:///home/antigravity/highland-steam-1936/scripts/sim.ts), [tests/phase0.test.ts](file:///home/antigravity/highland-steam-1936/tests/phase0.test.ts) (3/3), [docs/BASELINE.md](file:///home/antigravity/highland-steam-1936/docs/BASELINE.md), [AGENTS.md](file:///home/antigravity/highland-steam-1936/AGENTS.md).
 
 ### Phase 1: honest physics
-- Fixed `1/60 s` physics accumulator (`3837c18`), dynamic mass inertia from `mods.massTons * 1000 * 1.08` (`3b4977f`), `heatGen` coeff `6.4 → 4.2` (`120756a`), honest gravity with climb-only `locoGradeResistMul` bonus (`6eeacb6`), Easy-mode gentle-start adhesion cap (`28e83b5`), and Phase 1 tests (`09571cf`, `11/11` passing).
-- Key result: boiler blow-off `99.2% → 0.0%`, `280 t` vs `360 t` `+28.4%` accel time and `+25.4%` stop distance / `+26.7%` stop time, Easy start slip `6.65 s / 14.37 s → 0.00 s / 0.00 s`.
+- Commits `3837c18`–`c4adc6c`. Fixed `1/60 s` accumulator, dynamic consist mass inertia, `heatGen` `6.4 → 4.2`, honest gravity + climb-only `locoGradeResistMul`, Easy-mode gentle start, [tests/phase1.test.ts](file:///home/antigravity/highland-steam-1936/tests/phase1.test.ts) (11/11).
 
 ### Phase 2: close the holes
-- **Developer tools & player settings** (`dc7ccc9`): Moved Graphics Quality, Audio Mute, and Master Volume into `Settings & Accessibility` (`⚙` modal); removed `#btn-dev-toggle` and `#dev-drawer` from DOM unless `?dev=1` is present.
-- **Depot effects & Easy set-back** (`6307b75`): Wired `brakesLvl` faster pipe release (`32 * (1 + brakesLvl * 0.22)` PSI/s), `superheaterLvl` high-speed steam efficiency, `boilerLvl` Easy-mode pressure headroom, `locoSpeedBonusMPH` top-speed scaling, and `easySetBack` reverse cutoff capped at `10 MPH`.
-- **Operations integrity** (`0079b31`): Added DOM-free [src/world/operationsLogic.ts](file:///home/antigravity/highland-steam-1936/src/world/operationsLogic.ts). Enforced pay eligibility (`!legTeleported && legDrivenM >= max(100, 0.6 * legDistanceM)`), signed overshoot readout (`"12 m past"`), missed station auto-advance past `400 m`, Easy-mode **Set Back (≤10 MPH)** UI toggle, and express `speedBonusMPH` on open-line limits (`>= 45 MPH`).
-- **Action-gated moments & deer penalty** (`8d4c506`): Removed all immediate `onDiscover()` calls from `triggerMoment()`; rewards fire strictly after whistling deer clear, clearing the snowdrift, waiting `>= 2.2 s` at the ghost signal, witnessing the aurora (`>= 0.75`), or passing the piper. Struck unscattered deer cost `-25` reputation with no discovery reward.
-- **Night Mail fix** (`86f2659`): Replaced `moments.triggerMoment('aurora', ...)` in `startCareerRun` with `moments.enableAurora()` so Night Mail starts cleanly at `Pinecrest Junction` without teleporting away.
-- **Depot description clarity** (`b6d8ad1`): Updated `Efficient Firebox` description to clarify it applies in Driver mode (Easy mode auto-fires).
-- **Tests** (`tests/phase2.test.ts`): Added 5 test suites covering pay eligibility, signed overshoot & missed station, Easy Set Back 10 MPH cap, all Depot upgrade/loco effects, and action-gated moments + deer penalty (`16/16` total passing).
+- Commits `dc7ccc9`–`964a88f`. Player settings modal (`⚙`) + `?dev=1` Inspect gate, leg-driven station pay (`≥60%`, reset on teleport), signed overshoot + Easy Set Back (`≤10 MPH`) + missed station (`>400 m`), action-gated moments + deer collision `-25` rep, Night Mail stays at Pinecrest Junction, Depot effects + firebox description clarification, `.brass-btn.hidden` CSS fix, [tests/phase2.test.ts](file:///home/antigravity/highland-steam-1936/tests/phase2.test.ts) (16/16).
+
+### Phase 3: regrade the route
+- **Control-point regrade & platform leveling** (`e54426c`): Edited `ctrl[]` heights in [src/world/routeData.ts](file:///home/antigravity/highland-steam-1936/src/world/routeData.ts) (keeping `spiralPts`, `ctrl[13]`, and `ctrl[27]` untouched), raised `Kestrel Falls` from `58.1 m` to `75.8 m` (updated signboard `elevText` to `'Elev. 249 ft'`), added smoothstep station platform leveling + 6 light smoothing passes.
+- **Exhaustive tests** (`1d3391e`): Added [tests/phase3.test.ts](file:///home/antigravity/highland-steam-1936/tests/phase3.test.ts) checking every route sample (`|grade| <= 3.5%`), every station platform sample (`|grade| <= 0.5%`), Kestrel Falls elevation (`74..78 m`), spiral tunnel preservation, and terrain clearance across all non-tunnel samples (`20/20` tests passing).
+- **Visual verification (`http://localhost:4173/?dev=1`):** Verified **Glenmore Stone Viaduct**, **Kestrel Gorge Viaduct**, **Kestrel Falls station**, and **Fishing Harbour** — zero buried or floating track.
+
+#### Before → After (`npm run sim`)
+| Metric | Phase 2 | Phase 3 | Target |
+| --- | ---: | ---: | --- |
+| Max uphill grade | +2.56% (spiral) | **+2.56%** (spiral untouched) | `<= 3.5%` |
+| Max downhill grade | -5.95% (`s=19250`) | **-3.40%** (`s=19572`) | `<= 3.5%` |
+| Braehead Halt (elev / max platform) | 14.1 m / 0.23% | 14.6 m / **0.06%** | `<= 0.5%` |
+| Glenmore Bridge (elev / max platform) | 60.0 m / 0.96% | 60.0 m / **0.02%** | `<= 0.5%` |
+| Pinecrest Junction (elev / max platform) | 165.4 m / 0.36% | 165.0 m / **0.05%** | `<= 0.5%` |
+| Kestrel Falls (elev / max platform) | 58.1 m / 5.94% | **75.8 m** / **0.10%** | `~76 m` / `<= 0.5%` |
+| Full-power Easy lap time | 873.9 s (14:33) | 870.7 s (14:30) | No stall |
+| Boiler blow-off share | 0.0% | **0.0%** | `< 15%` |
 
 ## Decisions & Notes
-- **Pay eligibility threshold:** `60%` forward driven distance (`>= 100 m`) with zero teleports; career run starts pass `{ isLegStart: true }` to `jumpToS`.
-- **Express speed bonus:** Applies only when base limit `>= 45 MPH` so station (`20`), viaduct/tunnel (`35`), and summit descent (`40`) limits stay safe.
+- **Kestrel Gorge Viaduct exit abutment:** Automated clearance check noted a pre-existing `45 m` gorge-ramp edge at `s=15001` (`terrainMath.ts` drops steeply into the gorge right behind the exit abutment). Screenshot confirmed the abutment connects flush into the rocky ridge with zero floating track; Phase 5 can soften the cliff shoulder if desired.
 - **Speed-zone mirroring in `scripts/sim.ts`:** Still mirrors `src/world/operations.ts` speed zones; will unify into shared level data in Phase 4.
 
 ## Next Step
-Plan and get approval for **Phase 3: regrade the route** (limit every gradient to `<= 3.5%`, station platforms `<= 0.5%`, raise Kestrel Falls from `~58 m` to `~76 m`, keep the spiral tunnel unchanged, and verify track clearance at harbour, Kestrel Falls, and both viaducts).
+Plan and get approval for **Phase 4: one excellent level, "The Glenmore Stopper"** (Braehead Halt to Glenmore Bridge, ~4.1 km, data-driven level definition in `src/game/levels/`, 5:00 booked time, scripted signals/speed limits, deer + piper events, gradient strip, braking boards, comfort meter, 100-point score & medals, Callum mentor, first-run prompts, timing-based Driver firing, instant Retry, autopilot & overshoot tests).
