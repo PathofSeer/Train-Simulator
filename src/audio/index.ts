@@ -271,6 +271,7 @@ export class SteamAudioEngine {
 
   public dispose(): void {
     document.removeEventListener('visibilitychange', this.handleVisibility);
+    this.bagpipes.dispose();
     this.acoustics?.dispose();
     this.whistle?.dispose();
     this.layers?.dispose();

@@ -8,7 +8,9 @@ export class HighlandBagpipes {
   private drones: OscillatorNode[] = [];
   private chanter: OscillatorNode | null = null;
   private active = false;
-  private timer: number | null = null;
+  private noteTimer: number | null = null;
+  private autoStopTimer: number | null = null;
+  private pendingCleanups = new Map<number, () => void>();
   private noteIdx = 0;
 
   // Classic Highland D-mixolydian / A-drone melody notes (Hz)
@@ -56,36 +58,71 @@ export class HighlandBagpipes {
     this.chanter = ch;
 
     this.noteIdx = 0;
-    this.timer = window.setInterval(() => {
+    this.noteTimer = window.setInterval(() => {
       if (!this.chanter || !this.ctx) return;
       this.noteIdx = (this.noteIdx + 1) % this.melody.length;
       this.chanter.frequency.setTargetAtTime(this.melody[this.noteIdx], this.ctx.currentTime, 0.04);
     }, 520);
 
-    window.setTimeout(() => this.stop(), durationSec * 1000);
+    this.autoStopTimer = window.setTimeout(() => {
+      this.autoStopTimer = null;
+      this.stop(false);
+    }, durationSec * 1000);
   }
 
-  public stop(): void {
+  public stop(immediate = false): void {
+    if (this.noteTimer !== null) {
+      window.clearInterval(this.noteTimer);
+      this.noteTimer = null;
+    }
+    if (this.autoStopTimer !== null) {
+      window.clearTimeout(this.autoStopTimer);
+      this.autoStopTimer = null;
+    }
+
+    if (immediate) {
+      for (const [id, cleanup] of this.pendingCleanups) {
+        window.clearTimeout(id);
+        cleanup();
+      }
+      this.pendingCleanups.clear();
+    }
+
     if (!this.active) return;
     this.active = false;
-    if (this.timer !== null) {
-      window.clearInterval(this.timer);
-      this.timer = null;
-    }
+
     const ctx = this.ctx;
     const g = this.masterGain;
-    if (ctx && g) {
-      g.gain.cancelScheduledValues(ctx.currentTime);
-      g.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.45);
-    }
     const drones = this.drones;
     const ch = this.chanter;
     this.drones = [];
     this.chanter = null;
-    window.setTimeout(() => {
+    this.masterGain = null;
+
+    const finalize = () => {
       drones.forEach((d) => { try { d.stop(); } catch { /* ignore */ } });
       try { ch?.stop(); } catch { /* ignore */ }
       try { g?.disconnect(); } catch { /* ignore */ }
+    };
+
+    if (immediate) {
+      finalize();
+      return;
+    }
+
+    if (ctx && g) {
+      g.gain.cancelScheduledValues(ctx.currentTime);
+      g.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.45);
+    }
+
+    const cleanupId = window.setTimeout(() => {
+      this.pendingCleanups.delete(cleanupId);
+      finalize();
     }, 1100);
+    this.pendingCleanups.set(cleanupId, finalize);
+  }
+
+  public dispose(): void {
+    this.stop(true);
   }
 }
