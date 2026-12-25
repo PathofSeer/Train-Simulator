@@ -2,12 +2,19 @@ import * as THREE from 'three';
 import type { WorldTextures } from '../world/textures';
 import type { RouteData } from '../world/routeData';
 import { wrapMod } from '../world/noise';
+import { StaticMeshBatcher, mergeNormalizedGeometries } from '../world/geometryMerge';
+
+interface AxleSlot {
+  vehicleIdx: number;
+  localY: number;
+  localZ: number;
+  wheelRadius: number;
+}
 
 interface ConsistVehicle {
   group: THREE.Group;
   frontOffsetM: number; // Offset behind loco origin (positive = further behind)
   rearOffsetM: number;
-  wheels: THREE.Mesh[];
   wheelRadius: number;
 }
 
@@ -18,8 +25,6 @@ export interface ArticulatedConsist {
   setNightAndSnow(lampFactor: number, snowCover: number): void;
   getPassengerWindowObject(): THREE.Object3D;
 }
-
-const WORLD_UP = new THREE.Vector3(0, 1, 0);
 
 function makeCoachNumberTex(text: string): THREE.CanvasTexture {
   const c = document.createElement('canvas');
@@ -41,18 +46,30 @@ function makeCoachNumberTex(text: string): THREE.CanvasTexture {
   return t;
 }
 
-function buildSimpleAxleSet(radius: number, xSpan: number, ironMat: THREE.Material, steelMat: THREE.Material): THREE.Group {
-  const ag = new THREE.Group();
-  const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, xSpan, 10), ironMat);
-  axle.rotation.z = Math.PI / 2;
-  ag.add(axle);
-  for (const sx of [-1, 1]) {
-    const w = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, 0.12, 16), steelMat);
-    w.rotation.z = Math.PI / 2;
-    w.position.x = sx * (xSpan * 0.48);
-    ag.add(w);
-  }
-  return ag;
+function buildAxleSetGeometries(
+  radius: number,
+  xSpan: number,
+  label: string
+): { axleGeo: THREE.BufferGeometry; wheelsGeo: THREE.BufferGeometry } {
+  const tmp = new THREE.Object3D();
+  const rawAxle = new THREE.CylinderGeometry(0.08, 0.08, xSpan, 10);
+  tmp.position.set(0, 0, 0);
+  tmp.rotation.set(0, 0, Math.PI / 2);
+  tmp.scale.set(1, 1, 1);
+  tmp.updateMatrix();
+  const axleGeo = mergeNormalizedGeometries([{ geometry: rawAxle, matrix: tmp.matrix.clone() }], `${label}_axle`);
+  rawAxle.dispose();
+
+  const rawWheel = new THREE.CylinderGeometry(radius, radius, 0.12, 16);
+  const entries = [-1, 1].map((sx) => {
+    tmp.position.set(sx * (xSpan * 0.48), 0, 0);
+    tmp.rotation.set(0, 0, Math.PI / 2);
+    tmp.updateMatrix();
+    return { geometry: rawWheel, matrix: tmp.matrix.clone() };
+  });
+  const wheelsGeo = mergeNormalizedGeometries(entries, `${label}_wheels`);
+  rawWheel.dispose();
+  return { axleGeo, wheelsGeo };
 }
 
 /**
@@ -60,7 +77,7 @@ function buildSimpleAxleSet(radius: number, xSpan: number, ironMat: THREE.Materi
  *  - Matching weathered 6-wheel coal tender (with dynamic coal pile height!)
  *  - 3 crimson-and-cream corridor passenger coaches
  *  - Rear brake / guard's van with tail lamp
- * Every vehicle tracks front & rear bogie points independently along the 20.44 km spline!
+ * Static vehicle meshes are merged by material; rotating axles use 4 world-space InstancedMeshes.
  */
 export function buildArticulatedConsist(textures: WorldTextures): ArticulatedConsist {
   const root = new THREE.Group();
@@ -90,7 +107,13 @@ export function buildArticulatedConsist(textures: WorldTextures): ArticulatedCon
   });
   const creamMat = new THREE.MeshStandardMaterial({ color: 0xeadcc0, roughness: 0.48, metalness: 0.08 });
   const roofMat = new THREE.MeshStandardMaterial({ color: 0x45474c, roughness: 0.84, metalness: 0.14 });
-  const windowMat = new THREE.MeshStandardMaterial({ color: 0x26394a, roughness: 0.14, metalness: 0.65, emissive: 0x3b2c12, emissiveIntensity: 0.35 });
+  const windowMat = new THREE.MeshStandardMaterial({
+    color: 0x26394a,
+    roughness: 0.14,
+    metalness: 0.65,
+    emissive: 0x3b2c12,
+    emissiveIntensity: 0.35,
+  });
   const coalMat = new THREE.MeshStandardMaterial({
     map: textures.coalPile.map,
     normalMap: textures.coalPile.normalMap,
@@ -101,11 +124,14 @@ export function buildArticulatedConsist(textures: WorldTextures): ArticulatedCon
   const bufferRed = new THREE.MeshStandardMaterial({ color: 0x8f2218, roughness: 0.48 });
 
   const vehicles: ConsistVehicle[] = [];
+  const tenderAxleSlots: AxleSlot[] = [];
+  const coachAxleSlots: AxleSlot[] = [];
 
   // ------------------------------------------------------------------
   // 1. Weathered 6-Wheel Coal Tender (coupled directly behind cab at +2.68 m)
   // ------------------------------------------------------------------
   const tenderG = new THREE.Group();
+  const tenderBatch = new StaticMeshBatcher();
   const tLen = 6.2;
   const tFrame = new THREE.Mesh(new THREE.BoxGeometry(2.58, 0.56, tLen), ironMat);
   tFrame.position.set(0, 0.92, 0);
@@ -113,38 +139,40 @@ export function buildArticulatedConsist(textures: WorldTextures): ArticulatedCon
   tBeam.position.set(0, 1.0, tLen * 0.5 + 0.08);
   const tBody = new THREE.Mesh(new THREE.BoxGeometry(2.54, 1.72, tLen - 0.18), greenMat);
   tBody.position.set(0, 2.02, 0);
-  // Flared side coaming rails
+  tenderBatch.addMesh(tFrame);
+  tenderBatch.addMesh(tBeam);
+  tenderBatch.addMesh(tBody);
+
   for (const sx of [-1, 1]) {
     const flare = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.36, tLen - 0.24), greenMat);
     flare.position.set(sx * 1.24, 3.00, 0);
     flare.rotation.z = -sx * 0.22;
-    tenderG.add(flare);
+    tenderBatch.addMesh(flare);
   }
   const tFrontPlate = new THREE.Mesh(new THREE.BoxGeometry(2.48, 0.65, 0.10), ironMat);
   tFrontPlate.position.set(0, 2.95, -tLen * 0.45);
+  tenderBatch.addMesh(tFrontPlate);
+
+  for (const bx of [-0.88, 0.88]) {
+    const buf = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.14, 0.32, 12), steelMat);
+    buf.rotation.x = Math.PI / 2;
+    buf.position.set(bx, 1.0, tLen * 0.5 + 0.28);
+    tenderBatch.addMesh(buf);
+  }
+  tenderBatch.flushInto(tenderG, 'tender_static');
+
   // Dynamic 3D coal bunker pile (scales height with coalPct!)
   const coalPileGeo = new THREE.DodecahedronGeometry(1.12, 1);
   const coalPileMesh = new THREE.Mesh(coalPileGeo, coalMat);
   coalPileMesh.scale.set(0.96, 0.48, 2.05);
   coalPileMesh.position.set(0, 3.02, -0.05);
-  tenderG.add(tFrame, tBeam, tBody, tFrontPlate, coalPileMesh);
+  tenderG.add(coalPileMesh);
 
-  const tWheels: THREE.Mesh[] = [];
   for (const tz of [-1.95, 0, 1.95]) {
-    const ax = buildSimpleAxleSet(0.54, 1.62, ironMat, steelMat);
-    ax.position.set(0, 0.54, tz);
-    tenderG.add(ax);
-    tWheels.push(ax as unknown as THREE.Mesh);
-  }
-  // Buffers at rear
-  for (const bx of [-0.88, 0.88]) {
-    const buf = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.14, 0.32, 12), steelMat);
-    buf.rotation.x = Math.PI / 2;
-    buf.position.set(bx, 1.0, tLen * 0.5 + 0.28);
-    tenderG.add(buf);
+    tenderAxleSlots.push({ vehicleIdx: 0, localY: 0.54, localZ: tz, wheelRadius: 0.54 });
   }
   root.add(tenderG);
-  vehicles.push({ group: tenderG, frontOffsetM: 4.5, rearOffsetM: 8.4, wheels: tWheels, wheelRadius: 0.54 });
+  vehicles.push({ group: tenderG, frontOffsetM: 4.5, rearOffsetM: 8.4, wheelRadius: 0.54 });
 
   // ------------------------------------------------------------------
   // 2. Three 1936 Crimson-and-Cream Corridor Coaches + Rear Brake/Guard's Van
@@ -157,92 +185,128 @@ export function buildArticulatedConsist(textures: WorldTextures): ArticulatedCon
   ];
 
   let cursor = 10.2;
-  for (const cfg of coachConfigs) {
+  for (let ci = 0; ci < coachConfigs.length; ci++) {
+    const cfg = coachConfigs[ci];
+    const vIdx = ci + 1;
     const cg = new THREE.Group();
+    const batch = new StaticMeshBatcher();
     const len = cfg.len;
+
     const chas = new THREE.Mesh(new THREE.BoxGeometry(2.64, 0.38, len), ironMat);
     chas.position.set(0, 1.06, 0);
-    // Lower crimson lake panelling
     const lower = new THREE.Mesh(new THREE.BoxGeometry(2.74, 1.18, len - 0.1), crimsonMat);
     lower.position.set(0, 1.84, 0);
-    // Upper cream window band
     const upper = new THREE.Mesh(new THREE.BoxGeometry(2.70, 0.96, len - 0.12), creamMat);
     upper.position.set(0, 2.90, 0);
-    // Curved grey canvas coach roof
     const rGeo = new THREE.CylinderGeometry(1.96, 1.96, len + 0.2, 16, 1, false, -0.78, 1.56);
     rGeo.rotateZ(Math.PI / 2);
     rGeo.rotateY(Math.PI / 2);
     const roof = new THREE.Mesh(rGeo, roofMat);
     roof.position.set(0, 1.96, 0);
-    // Roof torpedo ventilators
+    batch.addMesh(chas);
+    batch.addMesh(lower);
+    batch.addMesh(upper);
+    batch.addMesh(roof);
+
     for (let vz = -len * 0.36; vz <= len * 0.36; vz += 2.8) {
       const vent = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.20, 8), ironMat);
       vent.position.set(0, 3.96, vz);
-      cg.add(vent);
+      batch.addMesh(vent);
     }
-    // Corridor vestibule gangways at both ends
     for (const endZ of [-len * 0.5 - 0.2, len * 0.5 + 0.2]) {
       const vest = new THREE.Mesh(new THREE.BoxGeometry(1.18, 2.2, 0.45), ironMat);
       vest.position.set(0, 2.34, endZ);
-      cg.add(vest);
+      batch.addMesh(vest);
     }
-    // Coach side windows & nameboard
-    const numTex = makeCoachNumberTex(cfg.name);
+
+    const plateMat = new THREE.MeshBasicMaterial({ map: makeCoachNumberTex(cfg.name) });
     for (const sx of [-1, 1]) {
       const winCount = cfg.isBrakeVan ? 3 : 7;
       for (let wi = 0; wi < winCount; wi++) {
         const wz = -len * 0.38 + (wi / Math.max(1, winCount - 1)) * (len * 0.76);
         const win = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.64, 1.18), windowMat);
         win.position.set(sx * 1.36, 2.94, wz);
-        cg.add(win);
+        batch.addMesh(win);
       }
-      const plate = new THREE.Mesh(
-        new THREE.PlaneGeometry(2.6, 0.32),
-        new THREE.MeshBasicMaterial({ map: numTex })
-      );
+      const plate = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.32), plateMat);
       plate.position.set(sx * 1.385, 2.15, 0);
       plate.rotation.y = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
-      cg.add(plate);
+      batch.addMesh(plate);
     }
 
-    // Tail lamp on rear of Brake/Guard's Van!
+    const bogieSpan = len * 0.32;
+    for (const bz of [-bogieSpan, bogieSpan]) {
+      const bf = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.28, 2.4), ironMat);
+      bf.position.set(0, 0.66, bz);
+      batch.addMesh(bf);
+      for (const az of [-0.88, 0.88]) {
+        coachAxleSlots.push({ vehicleIdx: vIdx, localY: 0.46, localZ: bz + az, wheelRadius: 0.46 });
+      }
+    }
+
+    batch.flushInto(cg, `coach_${ci}`);
+
     if (cfg.isBrakeVan) {
       const tl = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 10), new THREE.MeshBasicMaterial({ color: 0xff3b30 }));
       tl.position.set(0, 1.65, len * 0.5 + 0.14);
       cg.add(tl);
     }
 
-    // Two 4-wheel bogies positioned at front and rear ends
-    const bogieWheels: THREE.Mesh[] = [];
-    const bogieSpan = len * 0.32;
-    for (const bz of [-bogieSpan, bogieSpan]) {
-      const bf = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.28, 2.4), ironMat);
-      bf.position.set(0, 0.66, bz);
-      cg.add(bf);
-      for (const az of [-0.88, 0.88]) {
-        const ax = buildSimpleAxleSet(0.46, 1.62, ironMat, steelMat);
-        ax.position.set(0, 0.46, bz + az);
-        cg.add(ax);
-        bogieWheels.push(ax as unknown as THREE.Mesh);
-      }
-    }
-
-    cg.add(chas, lower, upper, roof);
     root.add(cg);
-
     const frontOff = cursor + len * 0.18;
     const rearOff = cursor + len * 0.82;
-    vehicles.push({ group: cg, frontOffsetM: frontOff, rearOffsetM: rearOff, wheels: bogieWheels, wheelRadius: 0.46 });
+    vehicles.push({ group: cg, frontOffsetM: frontOff, rearOffsetM: rearOff, wheelRadius: 0.46 });
     cursor += len + 0.9;
   }
 
+  // 4 world-space InstancedMeshes for all 19 consist axles (frustumCulled = false!)
+  const tenderAxleGeos = buildAxleSetGeometries(0.54, 1.62, 'tender_axle');
+  const coachAxleGeos = buildAxleSetGeometries(0.46, 1.62, 'coach_axle');
+
+  const tAxleInst = new THREE.InstancedMesh(tenderAxleGeos.axleGeo, ironMat, tenderAxleSlots.length);
+  const tWheelInst = new THREE.InstancedMesh(tenderAxleGeos.wheelsGeo, steelMat, tenderAxleSlots.length);
+  const cAxleInst = new THREE.InstancedMesh(coachAxleGeos.axleGeo, ironMat, coachAxleSlots.length);
+  const cWheelInst = new THREE.InstancedMesh(coachAxleGeos.wheelsGeo, steelMat, coachAxleSlots.length);
+  tAxleInst.frustumCulled = false;
+  tWheelInst.frustumCulled = false;
+  cAxleInst.frustumCulled = false;
+  cWheelInst.frustumCulled = false;
+  root.add(tAxleInst, tWheelInst, cAxleInst, cWheelInst);
+
+  // Pre-allocated scratch math objects (zero per-frame GC)
   const basisMat = new THREE.Matrix4();
   const dir = new THREE.Vector3();
+  const negDir = new THREE.Vector3();
   const right = new THREE.Vector3();
   const up = new THREE.Vector3();
+  const xAxis = new THREE.Vector3(1, 0, 0);
+  const qSpin = new THREE.Quaternion();
+  const qFinal = new THREE.Quaternion();
+  const tmpPos = new THREE.Vector3();
+  const tmpScale = new THREE.Vector3(1, 1, 1);
+  const tmpMat = new THREE.Matrix4();
+
+  function updateAxleBatch(
+    slots: AxleSlot[],
+    axleInst: THREE.InstancedMesh,
+    wheelInst: THREE.InstancedMesh,
+    wheelTravelM: number
+  ): void {
+    for (let i = 0; i < slots.length; i++) {
+      const slot = slots[i];
+      const vg = vehicles[slot.vehicleIdx].group;
+      tmpPos.set(0, slot.localY, slot.localZ).applyQuaternion(vg.quaternion).add(vg.position);
+      qSpin.setFromAxisAngle(xAxis, wheelTravelM / slot.wheelRadius);
+      qFinal.multiplyQuaternions(vg.quaternion, qSpin);
+      tmpMat.compose(tmpPos, qFinal, tmpScale);
+      axleInst.setMatrixAt(i, tmpMat);
+      wheelInst.setMatrixAt(i, tmpMat);
+    }
+    axleInst.instanceMatrix.needsUpdate = true;
+    wheelInst.instanceMatrix.needsUpdate = true;
+  }
 
   function update(locoS: number, wheelTravelM: number, coalPct: number, route: RouteData): void {
-    // Dynamic coal bunker fullness in tender!
     const cFrac = Math.max(0.15, Math.min(1, coalPct / 100));
     coalPileMesh.scale.y = 0.18 + cFrac * 0.36;
     coalPileMesh.position.y = 2.74 + cFrac * 0.34;
@@ -254,21 +318,20 @@ export function buildArticulatedConsist(textures: WorldTextures): ArticulatedCon
       const pf = route.sampleAtS(sf);
       const pr = route.sampleAtS(sr);
 
-      // Position center halfway between front & rear bogies, aligned cleanly along chord & average banking!
       v.group.position.addVectors(pf.pos, pr.pos).multiplyScalar(0.5);
-      dir.subVectors(pf.pos, pr.pos).normalize(); // forward = -Z local
+      dir.subVectors(pf.pos, pr.pos).normalize();
       up.addVectors(pf.up, pr.up).normalize();
       right.crossVectors(dir, up).normalize();
       if (right.lengthSq() < 1e-4) right.set(1, 0, 0);
       up.crossVectors(right, dir).normalize();
-      void WORLD_UP;
 
-      basisMat.makeBasis(right, up, dir.clone().negate());
+      negDir.copy(dir).negate();
+      basisMat.makeBasis(right, up, negDir);
       v.group.quaternion.setFromRotationMatrix(basisMat);
-
-      const ang = wheelTravelM / v.wheelRadius;
-      for (const w of v.wheels) w.rotation.x = ang;
     }
+
+    updateAxleBatch(tenderAxleSlots, tAxleInst, tWheelInst, wheelTravelM);
+    updateAxleBatch(coachAxleSlots, cAxleInst, cWheelInst, wheelTravelM);
   }
 
   const baseRoof = new THREE.Color(0x45474c);
@@ -289,6 +352,6 @@ export function buildArticulatedConsist(textures: WorldTextures): ArticulatedCon
     coalPileMesh,
     update,
     setNightAndSnow,
-    getPassengerWindowObject: () => vehicles[1].group, // First crimson-and-cream corridor coach!
+    getPassengerWindowObject: () => vehicles[1].group,
   };
 }
