@@ -1064,10 +1064,11 @@ async function bootstrap(): Promise<void> {
         camera.position.copy(camPos);
         camera.lookAt(sp.pos.x, sp.pos.y + 2.4, sp.pos.z);
       } else {
-        // Three-quarter rear-right framing showing the whole locomotive, valve gear, tender & track ahead
-        const yaw = lookYaw + 0.72;
-        const orbitDist = 18.5;
-        const upOff = 5.4 - lookPitch * 12;
+        // Three-quarter rear-right framing showing the whole locomotive, valve gear, tender & track ahead;
+        // slightly higher and tucked at stations to clear the stone goods shed roof cleanly.
+        const yaw = lookYaw + (sp.isStation ? 0.44 : 0.72);
+        const orbitDist = sp.isStation ? 20.5 : 18.5;
+        const upOff = (sp.isStation ? 7.8 : 5.4) - lookPitch * 12;
         const targetPos = sp.pos.clone()
           .addScaledVector(sp.tan, 2.2)
           .addScaledVector(WORLD_UP, 2.4);

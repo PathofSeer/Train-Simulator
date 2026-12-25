@@ -109,6 +109,7 @@ html, body {
   align-items: flex-start;
   gap: 8px;
   pointer-events: none;
+  z-index: 35;
 }
 
 #top-left-cluster {
@@ -975,6 +976,12 @@ body.acc-larger-ui .brass-btn { font-size: 12px; padding: 6px 10px; }
   }
   #top-secondary-wrap.open { display: flex; }
   #top-secondary-wrap .brass-btn { width: 100%; justify-content: center; min-height: 30px; }
+}
+
+@media (max-width: 900px) {
+  #driver-controls { flex-direction: column; align-items: stretch; gap: 6px; }
+  .driver-sliders { min-width: 0; width: 100%; }
+  #driver-controls .action-btns { justify-content: flex-end; flex-wrap: wrap; }
 }
 
 
