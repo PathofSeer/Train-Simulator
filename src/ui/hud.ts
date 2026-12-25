@@ -70,6 +70,8 @@ export interface HudUpdateData {
   biomeLabel: string;
   totalLength: number;
   fps: number;
+  drawCalls?: number;
+  triangles?: number;
   cameraMode: CameraMode;
   level: LevelHudSnapshot | null;
   gradientAhead: GradientStripSample[];
@@ -223,6 +225,7 @@ export class DrivingHud {
   private btnDev: HTMLButtonElement;
   private devDrawer: HTMLElement;
   private elFps: HTMLElement;
+  private elDrawCalls: HTMLElement;
   private elDroneHint: HTMLElement;
   private scrubber: HTMLInputElement;
   private camBtns = new Map<CameraMode, HTMLButtonElement>();
@@ -379,6 +382,7 @@ export class DrivingHud {
           <span class="dev-lbl">Performance</span>
           <div style="display:flex;align-items:center;gap:6px;">
             <span id="fps-badge">-- FPS</span>
+            <span id="drawcall-badge" style="font-size:10px;color:#d6c394;white-space:nowrap;">DC --</span>
             <select id="quality-select" aria-label="Quality Tier">
               <option value="high">High (60 FPS)</option>
               <option value="medium">Medium (60 FPS)</option>
@@ -573,6 +577,7 @@ export class DrivingHud {
     this.btnDev = root.querySelector('#btn-dev-toggle')!;
     this.devDrawer = root.querySelector('#dev-drawer')!;
     this.elFps = root.querySelector('#fps-badge')!;
+    this.elDrawCalls = root.querySelector('#drawcall-badge')!;
     this.elDroneHint = root.querySelector('#drone-hint')!;
     this.scrubber = root.querySelector('#route-scrubber') as HTMLInputElement;
 
@@ -995,10 +1000,13 @@ export class DrivingHud {
     this.hudLimit.textContent = String(ops.speedLimitMPH);
     this.limitPlaque.classList.toggle('overspeed', ops.overspeeding);
 
-    // FPS badge inside Dev drawer
+    // FPS & draw-call badge inside Dev drawer
     if (this.devMode) {
       this.elFps.textContent = `${d.fps} FPS`;
       this.elFps.style.color = d.fps >= 45 ? '#8bf09e' : d.fps >= 24 ? '#f6d16d' : '#ff8c7a';
+      const dc = d.drawCalls ?? 0;
+      const trisK = ((d.triangles ?? 0) / 1000).toFixed(1);
+      this.elDrawCalls.textContent = `DC ${dc} • ${trisK}k`;
       if (!this.isScrubbing) this.scrubber.value = String(Math.round(p.s));
     }
 

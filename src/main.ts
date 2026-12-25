@@ -1193,6 +1193,8 @@ async function bootstrap(): Promise<void> {
       biomeLabel: BIOME_LABELS[sp.biome],
       totalLength: route.totalLength,
       fps: currentFps,
+      drawCalls: renderer.info.render.calls,
+      triangles: renderer.info.render.triangles,
       cameraMode,
       level: lastLevelSnap,
       gradientAhead: activeLevelRunner
@@ -1202,6 +1204,37 @@ async function bootstrap(): Promise<void> {
 
     renderer.render(scene, camera);
   }
+
+  // Lightweight inspection helper for deterministic before/after verification & draw-call reporting
+  (window as unknown as Record<string, unknown>).__steamDebug = {
+    getStats: () => ({
+      calls: renderer.info.render.calls,
+      triangles: renderer.info.render.triangles,
+      geometries: renderer.info.memory.geometries,
+      textures: renderer.info.memory.textures,
+      s: Math.round(physics.state.s * 10) / 10,
+      cameraMode,
+      fps: currentFps,
+      timePreset: atmosphere.state.timePreset,
+      exposure: renderer.toneMappingExposure,
+    }),
+    setView: (sPos: number, mode?: CameraMode, yaw = 0, pitch = 0) => {
+      physics.jumpToS(wrapMod(sPos, route.totalLength), true);
+      if (mode) setCameraMode(mode);
+      lookYaw = yaw;
+      lookPitch = pitch;
+    },
+    setTime: (preset: 'dawn' | 'golden' | 'dusk' | 'night') => {
+      atmosphere.setTimePreset(preset);
+    },
+    setWeather: (w: 'clear' | 'mist' | 'rain' | 'snow') => {
+      weather.setPreset(w);
+    },
+    setMode: (mode: 'easy' | 'driver') => {
+      controls.setMode(mode);
+    },
+    getStations: () => route.stations.map((st) => ({ id: st.id, s: st.s })),
+  };
 
   animate();
 }
