@@ -60,7 +60,11 @@ export class TrainControls {
 
   public setDroneInputLocked(locked: boolean): void {
     this.keyLocked = locked;
-    if (locked) this.heldKeys.clear();
+    if (locked) {
+      this.heldKeys.clear();
+      this.sanders = this.uiSandersOn;
+      this.whistle = this.uiWhistleHeld;
+    }
   }
 
   public setMode(mode: ControlMode): void {
@@ -114,6 +118,8 @@ export class TrainControls {
       this.onboardingComplete = true;
     }
 
+    let keyWhistle = false;
+    let keySanders = false;
     // Keyboard continuous adjustments (disabled while Drone WASD free-fly is active)
     if (!this.keyLocked) {
       const k = this.heldKeys;
@@ -150,18 +156,16 @@ export class TrainControls {
         if (k.has('KeyV')) this.damper = clamp(this.damper + dt * 0.6, 0, 1);
         if (k.has('KeyC')) this.damper = clamp(this.damper - dt * 0.6, 0, 1);
       }
-      if (k.has('KeyH')) {
-        if (!this.whistle) this.onWhistleStart?.();
-        this.whistle = true;
-      } else if (!this.uiWhistleHeld) {
-        this.whistle = false;
-      }
-      if (k.has('KeyX')) this.sanders = true;
-      else if (!this.uiSandersOn) this.sanders = false;
+      keyWhistle = k.has('KeyH');
+      keySanders = k.has('KeyX');
     }
 
-    // Gamepad API polling
-    this.pollGamepad(dt);
+    // Gamepad API polling (control mutations skipped while keyLocked)
+    const gpState = this.pollGamepad(dt);
+
+    // Combined pass so ui / keyboard / gamepad never fight or leave stuck toggles
+    this.setWhistle(this.uiWhistleHeld || keyWhistle || gpState.whistle);
+    this.sanders = this.uiSandersOn || keySanders || gpState.sanders;
 
     return {
       mode: this.mode,
@@ -184,15 +188,30 @@ export class TrainControls {
   public uiWhistleHeld = false;
   public uiSandersOn = false;
 
-  private pollGamepad(dt: number): void {
+  private pollGamepad(dt: number): { whistle: boolean; sanders: boolean } {
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
     const gp = pads.find((p) => p && p.connected);
     if (!gp) {
       if (this.gamepadConnected) this.gamepadConnected = false;
-      return;
+      return { whistle: false, sanders: false };
     }
     this.gamepadConnected = true;
     this.gamepadName = gp.id || 'Gamepad';
+
+    // Always advance edge-triggered history so unlocking or switching modes never fires stale edges
+    const edge = (idx: number): boolean => {
+      const pressed = !!gp.buttons[idx]?.pressed;
+      const was = !!this.prevGpButtons.get(idx);
+      this.prevGpButtons.set(idx, pressed);
+      return pressed && !was;
+    };
+    const edgeB = edge(1); // B (Injector toggle in Driver mode)
+    const edgeX = edge(2); // X (Shovel coal)
+    const edgeY = edge(3); // Y (Toggle Easy/Driver mode)
+
+    if (this.keyLocked) {
+      return { whistle: false, sanders: false };
+    }
 
     const dz = (v: number) => (Math.abs(v) < 0.14 ? 0 : v);
     const ly = -dz(gp.axes[1] || 0); // Push stick up = accelerate
@@ -211,22 +230,22 @@ export class TrainControls {
         if (ly > 0) this.emergencyBrake = false;
         this.regulator = clamp(this.regulator + ly * dt * 0.85, 0, 1);
       }
+      if (rt > 0.1) { this.emergencyBrake = false; this.regulator = clamp(this.regulator + rt * dt * 0.85, 0, 1); }
       if (lt > 0.1) this.brakeCmd = clamp(this.brakeCmd + lt * dt * 1.2, 0, 1);
-      if (gp.buttons[4]?.pressed) this.brakeCmd = clamp(this.brakeCmd - dt * 1.1, 0, 1);
+      if (gp.buttons[4]?.pressed) this.brakeCmd = clamp(this.brakeCmd - dt * 1.1, 0, 1); // LB release
+      if (gp.buttons[12]?.pressed) this.reverser = clamp(this.reverser + dt * 0.75, -0.75, 0.75); // D-pad Up
+      if (gp.buttons[13]?.pressed) this.reverser = clamp(this.reverser - dt * 0.75, -0.75, 0.75); // D-pad Down
+      if (gp.buttons[15]?.pressed) this.damper = clamp(this.damper + dt * 0.6, 0, 1); // D-pad Right
+      if (gp.buttons[14]?.pressed) this.damper = clamp(this.damper - dt * 0.6, 0, 1); // D-pad Left
+      if (edgeB) this.injector = !this.injector;
     }
 
-    // Edge-triggered buttons
-    const edge = (idx: number): boolean => {
-      const pressed = !!gp.buttons[idx]?.pressed;
-      const was = !!this.prevGpButtons.get(idx);
-      this.prevGpButtons.set(idx, pressed);
-      return pressed && !was;
+    if (edgeX) this.triggerShovelCoal();
+    if (edgeY) this.toggleMode();
+    return {
+      whistle: !!gp.buttons[0]?.pressed, // A
+      sanders: !!gp.buttons[5]?.pressed, // RB
     };
-    if (edge(2)) this.triggerShovelCoal(); // X
-    if (edge(3)) this.toggleMode();         // Y
-    if (gp.buttons[0]?.pressed) this.setWhistle(true); // A
-    else if (!this.uiWhistleHeld && !this.heldKeys.has('KeyH')) this.setWhistle(false);
-    if (gp.buttons[5]?.pressed) this.sanders = true;   // RB
   }
 
   private handleKeyDown = (e: KeyboardEvent): void => {
@@ -250,6 +269,7 @@ export class TrainControls {
   private clearHeld = (): void => {
     this.heldKeys.clear();
     if (!this.uiWhistleHeld) this.whistle = false;
+    if (!this.uiSandersOn) this.sanders = false;
   };
 
   private handleGamepadConnected = (e: GamepadEvent): void => {
