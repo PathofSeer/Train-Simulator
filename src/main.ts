@@ -26,8 +26,13 @@ import { LogbookModal } from './ui/logbook';
 import { DepotModal } from './ui/depot';
 import { RouteMapModal } from './ui/routeMap';
 import { AccessibilityModal } from './ui/accessibility';
+import { ResultsModal } from './ui/resultsModal';
 import { CallumFireman } from './career/fireman';
 import { HighlandMoments, type MomentId } from './career/moments';
+import { LevelRunner } from './game/runner';
+import { sampleGradientAhead } from './game/scoring';
+import { getLevelById } from './game/levels/glenmoreStopper';
+import type { LevelDef, LevelScoreBreakdown } from './game/levelTypes';
 import {
   UPGRADE_CATALOG,
   defaultCareerSave,
@@ -36,6 +41,7 @@ import {
   saveCareer,
   type CareerRunDef,
   type LocoSpec,
+  type MedalId,
   type UpgradeLevels,
 } from './career/runs';
 import { createAtmosphereSystem } from './world/atmosphere';
@@ -243,10 +249,18 @@ async function bootstrap(): Promise<void> {
     onShovelCoal: () => {
       audio.unlock();
       audio.playShovelCoal();
-      physics.shovelCoal(18);
+      const overfired = physics.shovelCoal(18);
       cab.triggerShovelAnimation();
       steam.triggerCoalSoot();
-      operations.showToast('Coal shovelled into firebox!', 'info', 2.2);
+      if (overfired) {
+        operations.showToast('Overfired! Green coal cools the bright fire — wait a few seconds.', 'warn', 3.4);
+        callum.sayImmediate('Easy on the shovel! Wait till the bed drops below 82% so you don’t smother the bright fire.', {
+          onSpeak: (t) => hud.showFiremanLine(t),
+          onShovel: () => {},
+        });
+      } else {
+        operations.showToast('Coal shovelled into firebox!', 'info', 2.2);
+      }
     },
     onModeChange: (mode) => {
       hud.setModeVisual(mode);
@@ -394,8 +408,51 @@ async function bootstrap(): Promise<void> {
     },
   });
 
+  const PROMPTS_KEY = 'highland_steam_1936_prompts_v1';
+  const loadSeenPrompts = (): string[] => {
+    try {
+      const raw = localStorage.getItem(PROMPTS_KEY);
+      const arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr : [];
+    } catch { return []; }
+  };
+  const seenPrompts = new Set<string>(loadSeenPrompts());
+  const persistPromptSeen = (id: string) => {
+    seenPrompts.add(id);
+    try { localStorage.setItem(PROMPTS_KEY, JSON.stringify([...seenPrompts])); } catch { /* ignore */ }
+  };
+
+  let activeLevelDef: LevelDef | null = null;
+  let activeLevelRunner: LevelRunner | null = null;
+  let lastLevelSnap: ReturnType<LevelRunner['step']> | null = null;
+
+  const MEDAL_RANK: Record<MedalId, number> = { none: 0, bronze: 1, silver: 2, gold: 3 };
+  function persistLevelResult(res: LevelScoreBreakdown): void {
+    const prevBest = careerSave.bestScores[res.levelId] ?? -1;
+    if (!res.failed && res.total > prevBest) {
+      careerSave.bestScores[res.levelId] = res.total;
+    }
+    const prevMedal = careerSave.medals[res.levelId] ?? 'none';
+    if (!res.failed && MEDAL_RANK[res.medal] > MEDAL_RANK[prevMedal]) {
+      careerSave.medals[res.levelId] = res.medal;
+    }
+    if (!res.failed) {
+      careerSave.logEntries.push(
+        `${activeLevelDef?.title ?? res.levelId}: ${res.total}/100 (${res.medal.toUpperCase()})`,
+      );
+    }
+    saveCareer(careerSave);
+  }
+
+  const resultsModal = new ResultsModal(document.body, {
+    onRetry: () => { retryLevel(); },
+    onLogbook: () => { logbook.setOpen(true, careerSave, operations.pounds); },
+    onFreeRoam: () => { exitLevelToFreeRoam(); },
+    onTogglePause: (p) => setAnyPause(p),
+  });
+
   const setAnyPause = (paused: boolean) => {
-    isPaused = paused || photoMode.isOpen || logbook.isOpen || depot.isOpen;
+    isPaused = paused || photoMode.isOpen || logbook.isOpen || depot.isOpen || resultsModal.isOpen;
   };
 
   function recordMomentDiscovery(id: MomentId, logEntry: string): void {
@@ -410,17 +467,82 @@ async function bootstrap(): Promise<void> {
   const momentCallbacks = {
     onSpeak: (line: string) => callum.sayImmediate(line, { onSpeak: (t) => hud.showFiremanLine(t), onShovel: () => controls.triggerShovelCoal() }),
     onDiscover: recordMomentDiscovery,
-    onPenalty: (_id: string, repLoss: number, message: string) => {
+    onPenalty: (id: string, repLoss: number, message: string) => {
       careerSave.reputation = Math.max(0, careerSave.reputation - repLoss);
       careerSave.logEntries.push(message);
       saveCareer(careerSave);
       operations.showToast(message, 'bad', 5.5);
+      if (id === 'deer_hit') activeLevelRunner?.recordDeerHit();
+    },
+    onDeerCleared: () => {
+      activeLevelRunner?.recordDeerCleared();
     },
     onTriggerBagpipes: () => audio.playBagpipes(),
     onCaption: (txt: string) => hud.showSoundCaption(txt),
   };
 
+  function startLevel(level: LevelDef): void {
+    activeLevelDef = level;
+    activeLevelRunner = new LevelRunner(level, route, seenPrompts);
+    lastLevelSnap = null;
+    resultsModal.setOpen(false);
+    activeRunMassTons = level.massTons;
+    atmosphere.setTimePreset(level.timePreset);
+    atmosphere.setSeason(level.season);
+    weather.setPreset(level.weather);
+    applyLocoAndUpgrades();
+
+    const endIdx = Math.max(0, route.stations.findIndex((x) => x.id === level.endStationId));
+    physics.resetForLevelStart(activeLevelRunner.startS);
+    physicsAccum = 0;
+    controls.easyLever = 0;
+    controls.easySetBack = false;
+    controls.regulator = 0;
+    controls.reverser = 0.6;
+    controls.brakeCmd = 0;
+    controls.damper = 0.55;
+    controls.injector = false;
+    controls.emergencyBrake = false;
+    controls.uiSandersOn = false;
+    controls.sanders = false;
+
+    operations.setScriptedLevel(
+      activeLevelRunner.signals.map((sg) => ({ id: sg.id, aspect: sg.aspect })),
+      activeLevelRunner.speedZones,
+      activeLevelRunner.endS,
+      level.brakingBoardOffsetsM,
+      endIdx,
+      activeLevelRunner.startS,
+    );
+    moments.configureForLevel(level.events.map((e) => ({ id: e.id, s: e.s })));
+    setCameraMode('cab');
+    const sp = route.sampleAtS(activeLevelRunner.startS);
+    terrain.update(sp.pos, 0, quality);
+    track.update(sp.pos);
+    vegetation.update(sp.pos);
+    operations.showToast(`${level.title} — Booked 5:00`, 'good', 4.0);
+    callum.sayImmediate(`Morning, driver! ${level.title} — 4.1 km up to Glenmore Bridge. Mind the deer and the 35 MPH viaduct!`, {
+      onSpeak: (t) => hud.showFiremanLine(t),
+      onShovel: () => controls.triggerShovelCoal(),
+    });
+    setAnyPause(false);
+  }
+
+  function retryLevel(): void {
+    if (activeLevelDef) startLevel(activeLevelDef);
+  }
+
+  function exitLevelToFreeRoam(): void {
+    activeLevelDef = null;
+    activeLevelRunner = null;
+    lastLevelSnap = null;
+    resultsModal.setOpen(false);
+    operations.clearScriptedLevel();
+    setAnyPause(false);
+  }
+
   function startCareerRun(run: CareerRunDef): void {
+    exitLevelToFreeRoam();
     activeRunMassTons = run.massTons;
     atmosphere.setTimePreset(run.timePreset);
     atmosphere.setSeason(run.season);
@@ -446,6 +568,7 @@ async function bootstrap(): Promise<void> {
 
   const logbook = new LogbookModal(document.body, {
     onStartRun: startCareerRun,
+    onStartLevel: startLevel,
     onTogglePause: setAnyPause,
   });
 
@@ -559,6 +682,7 @@ async function bootstrap(): Promise<void> {
           operations.showToast('Set Back engaged (reverse capped at 10 MPH). Push Power to back up.', 'info', 3.5);
         }
       },
+      onLevelRetry: () => { retryLevel(); },
       onRegulator: (v) => {
         if (v > 0) controls.emergencyBrake = false;
         controls.regulator = v;
@@ -607,6 +731,11 @@ async function bootstrap(): Promise<void> {
   hud.setVisualCaptions(accessibility.settings.visualCaptions);
   routeMap.setColorblind(accessibility.settings.colorblindSignals);
   applyLocoAndUpgrades();
+  const initialLevelId = new URLSearchParams(window.location.search).get('level');
+  if (initialLevelId) {
+    const lvl = getLevelById(initialLevelId);
+    if (lvl) startLevel(lvl);
+  }
 
   // Camera, Photo Mode, Logbook, Depot, Route Map & Drone keys
   window.addEventListener('keydown', (e) => {
@@ -799,7 +928,10 @@ async function bootstrap(): Promise<void> {
     const opsTel = operations.update(
       isPaused ? 0 : dt,
       physics,
-      () => { controls.triggerEmergencyBrake(true); },
+      () => {
+        controls.triggerEmergencyBrake(true);
+        activeLevelRunner?.recordSpad();
+      },
       () => { controls.easyLever = 0; controls.regulator = 0; controls.easySetBack = false; },
       () => { controls.easySetBack = false; }
     );
@@ -807,6 +939,21 @@ async function bootstrap(): Promise<void> {
       controls.easySetBack = false;
       controls.easyLever = 0;
       operations.showToast('Back at stop mark — Set Back disengaged.', 'info', 2.6);
+    }
+
+    if (activeLevelRunner && !isPaused) {
+      lastLevelSnap = activeLevelRunner.step(dt, physics.state, {
+        onCallumSay: (line) => callum.sayImmediate(line, {
+          onSpeak: (t) => hud.showFiremanLine(t),
+          onShovel: () => controls.triggerShovelCoal(),
+        }),
+        onPromptSeen: persistPromptSeen,
+        onFinish: (res) => {
+          persistLevelResult(res);
+          const best = careerSave.bestScores[res.levelId] ?? res.total;
+          resultsModal.show(activeLevelDef?.title ?? res.levelId, res, best);
+        },
+      });
     }
 
     if (!isPaused) {
@@ -1047,6 +1194,10 @@ async function bootstrap(): Promise<void> {
       totalLength: route.totalLength,
       fps: currentFps,
       cameraMode,
+      level: lastLevelSnap,
+      gradientAhead: activeLevelRunner
+        ? sampleGradientAhead(route, physics.state.s, activeLevelRunner.endS, 1500, 15)
+        : [],
     });
 
     renderer.render(scene, camera);
