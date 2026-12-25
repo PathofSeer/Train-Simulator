@@ -123,6 +123,7 @@ export class HighlandMoments {
   private auroraForced = false;
   private auroraLogged = false;
   private auroraLevel = 0;
+  private normalPlayMode = false;
 
   constructor(route: RouteData) {
     this.route = route;
@@ -196,6 +197,7 @@ export class HighlandMoments {
 
   /** Reset and place scripted level events cleanly on level start or Retry. */
   public configureForLevel(events: Array<{ id: MomentId; s: number }>): void {
+    this.normalPlayMode = false;
     this.deerActive = false;
     this.deerScattering = false;
     this.deerHit = false;
@@ -234,6 +236,32 @@ export class HighlandMoments {
         this.auroraForced = true;
       }
     }
+  }
+
+  /** Enable all 5 Highland moments to appear naturally during Free Roam play. */
+  public configureForNormalPlay(season?: string, weather?: string, timePreset?: string): void {
+    this.normalPlayMode = true;
+    this.deerActive = true;
+    this.deerScattering = false;
+    this.deerHit = false;
+    this.deerOffset = 0;
+    this.deerGroup.visible = true;
+    this.placeAtS(this.deerGroup, this.deerBaseS);
+
+    this.piperPlayed = false;
+
+    this.driftCleared = false;
+    const snowy = season === 'winter' || weather === 'snow';
+    this.driftActive = snowy;
+    this.driftGroup.visible = snowy;
+    this.placeAtS(this.driftGroup, this.driftS);
+
+    this.ghostLogged = false;
+    this.ghostWaitSec = 0;
+    const mistyOrDark = timePreset === 'dusk' || timePreset === 'night' || weather === 'mist';
+    this.ghostActive = mistyOrDark;
+    this.ghostGroup.visible = mistyOrDark;
+    this.placeAtS(this.ghostGroup, this.ghostS);
   }
 
   /** Enable the Northern Lights sky effect without teleporting or awarding discovery. */
@@ -297,8 +325,24 @@ export class HighlandMoments {
     whistleOn: boolean,
     timePreset: string,
     mistAmount: number,
-    cb: MomentsCallbacks
+    cb: MomentsCallbacks,
+    season = 'summer',
+    snowAmount = 0,
   ): MomentsState {
+    // Organic normal-play activations (never require ?dev=1 Inspect drawer!)
+    if (this.normalPlayMode) {
+      if (!this.ghostActive && !this.ghostLogged && (timePreset === 'dusk' || timePreset === 'night' || mistAmount > 0.25)) {
+        this.ghostActive = true;
+        this.ghostGroup.visible = true;
+        this.placeAtS(this.ghostGroup, this.ghostS);
+      }
+      if (!this.driftActive && !this.driftCleared && (season === 'winter' || snowAmount > 0.25)) {
+        this.driftActive = true;
+        this.driftGroup.visible = true;
+        this.placeAtS(this.driftGroup, this.driftS);
+      }
+    }
+
     // 1. Red Deer scatter behavior on whistle (and reputation penalty on collision!)
     if (this.deerActive) {
       const dist = this.deerBaseS - phys.s;

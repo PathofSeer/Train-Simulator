@@ -563,6 +563,7 @@ async function bootstrap(): Promise<void> {
     lastLevelSnap = null;
     resultsModal.setOpen(false);
     operations.clearScriptedLevel();
+    moments.configureForNormalPlay(atmosphere.state.season, weather.state.preset, atmosphere.state.timePreset);
     setAnyPause(false);
   }
 
@@ -772,6 +773,9 @@ async function bootstrap(): Promise<void> {
   if (initialLevelId) {
     const lvl = getFullLevelById(initialLevelId);
     if (lvl) startLevel(lvl);
+    else moments.configureForNormalPlay(atmosphere.state.season, weather.state.preset, atmosphere.state.timePreset);
+  } else {
+    moments.configureForNormalPlay(atmosphere.state.season, weather.state.preset, atmosphere.state.timePreset);
   }
 
   // Camera, Photo Mode, Logbook, Depot, Route Map & Drone keys
@@ -1013,7 +1017,9 @@ async function bootstrap(): Promise<void> {
       ctrl.whistle,
       atmosphere.state.timePreset,
       weather.state.mistAmount,
-      momentCallbacks
+      momentCallbacks,
+      atmosphere.state.season,
+      weather.state.snowAmount,
     );
     physics.mods.snowdriftDragN = mState.snowdriftDragN;
     atmosphere.setAuroraOpacity(mState.auroraTarget);
