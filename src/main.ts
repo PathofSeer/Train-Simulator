@@ -1042,18 +1042,18 @@ async function bootstrap(): Promise<void> {
       const swayX = Math.sin(physics.state.cabSwayPhase * 0.7) * swayAmt + slipShake;
       const swayY = Math.abs(Math.sin(physics.state.cabSwayPhase * 1.4)) * swayAmt * 0.6;
 
-      // Narrow mobile portrait shifts eye right (+0.78) so right brass spectacle frames forward track alongside gauges
+      // Driver leaning slightly out the right cab window for a crisp unobstructed view of the line ahead
       const isNarrowPortrait = camera.aspect < 0.85;
-      const eyeRight = isNarrowPortrait ? 0.78 : 0.38;
-      const eyeTan = isNarrowPortrait ? -2.28 : -1.98;
-      const yawBase = isNarrowPortrait ? -0.02 : 0.05;
+      const eyeRight = isNarrowPortrait ? 1.44 : 1.50;
+      const eyeTan = isNarrowPortrait ? -1.66 : -1.48;
+      const yawBase = isNarrowPortrait ? 0.02 : 0.03;
       const eye = sp.pos.clone()
         .addScaledVector(sp.right, eyeRight + swayX)
         .addScaledVector(sp.up, 2.86 + swayY)
         .addScaledVector(sp.tan, eyeTan);
       camera.position.copy(eye);
       const qBase = new THREE.Quaternion().setFromRotationMatrix(basisMat);
-      const qLook = new THREE.Quaternion().setFromEuler(new THREE.Euler(lookPitch - 0.09, lookYaw + yawBase, 0, 'YXZ'));
+      const qLook = new THREE.Quaternion().setFromEuler(new THREE.Euler(lookPitch - 0.045, lookYaw + yawBase, 0, 'YXZ'));
       camera.quaternion.copy(qBase).multiply(qLook);
     } else if (cameraMode === 'chase') {
       if (sp.inTunnel) {
@@ -1064,14 +1064,19 @@ async function bootstrap(): Promise<void> {
         camera.position.copy(camPos);
         camera.lookAt(sp.pos.x, sp.pos.y + 2.4, sp.pos.z);
       } else {
-        const orbitDist = 26;
-        const upOff = 8.6 - lookPitch * 16;
-        const camPos = sp.pos.clone()
-          .addScaledVector(sp.tan, -Math.cos(lookYaw) * orbitDist)
-          .addScaledVector(sp.flatRight, Math.sin(lookYaw) * orbitDist)
-          .addScaledVector(WORLD_UP, upOff);
+        // Three-quarter rear-right framing showing the whole locomotive, valve gear, tender & track ahead
+        const yaw = lookYaw + 0.72;
+        const orbitDist = 18.5;
+        const upOff = 5.4 - lookPitch * 12;
+        const targetPos = sp.pos.clone()
+          .addScaledVector(sp.tan, 2.2)
+          .addScaledVector(WORLD_UP, 2.4);
+        const camPos = targetPos.clone()
+          .addScaledVector(sp.tan, -Math.cos(yaw) * orbitDist)
+          .addScaledVector(sp.flatRight, Math.sin(yaw) * orbitDist)
+          .addScaledVector(WORLD_UP, upOff - 2.4);
         camera.position.copy(camPos);
-        camera.lookAt(sp.pos.x, sp.pos.y + 2.8, sp.pos.z);
+        camera.lookAt(targetPos);
       }
     } else if (cameraMode === 'trackside') {
       const anchor = route.sampleAtS(tracksideAnchorS);
@@ -1238,7 +1243,9 @@ async function bootstrap(): Promise<void> {
     if (qYaw !== null && !Number.isNaN(Number(qYaw))) lookYaw = Number(qYaw);
     if (qPitch !== null && !Number.isNaN(Number(qPitch))) lookPitch = Number(qPitch);
     window.setInterval(() => {
-      statsEl.textContent = JSON.stringify(readDebugStats());
+      const json = JSON.stringify(readDebugStats());
+      statsEl.setAttribute('data-stats', json);
+      statsEl.textContent = json;
     }, 300);
   }
 
