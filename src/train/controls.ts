@@ -26,6 +26,7 @@ export class TrainControls {
   public injector = false;
   public whistle = false;
   public emergencyBrake = false;
+  public easySetBack = false;
   public onboardingComplete = false;
   public gamepadConnected = false;
   public gamepadName = '';
@@ -87,6 +88,7 @@ export class TrainControls {
       this.easyLever = this.brakeCmd > 0.08 ? -this.brakeCmd : this.regulator;
     }
     this.mode = mode;
+    this.easySetBack = false;
     try { localStorage.setItem(MODE_STORAGE_KEY, mode); } catch { /* ignore */ }
     this.onModeChange?.(mode);
   }
@@ -178,6 +180,7 @@ export class TrainControls {
       injector: this.injector,
       whistle: this.whistle,
       emergencyBrake: this.emergencyBrake,
+      easySetBack: this.easySetBack,
       onboardingComplete: this.onboardingComplete,
       gamepadConnected: this.gamepadConnected,
       gamepadName: this.gamepadName,

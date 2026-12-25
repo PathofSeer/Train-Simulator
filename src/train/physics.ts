@@ -23,6 +23,8 @@ export interface PhysicsInput {
   whistle: boolean;
   /** Emergency brake active (from SPAD or emergency button) */
   emergencyBrake: boolean;
+  /** Easy mode reverse set-back after overshooting a station (capped at 10 MPH) */
+  easySetBack?: boolean;
 }
 
 export interface PhysicsModifiers {
@@ -35,6 +37,7 @@ export interface PhysicsModifiers {
   locoGradeResistMul: number;
   locoBrakeMul: number;
   locoEffMul: number;
+  locoSpeedBonusMPH?: number;
   snowdriftDragN: number;
 }
 
@@ -227,12 +230,15 @@ export class SteamPhysics {
         st.effRegulator = 0;
         st.effBrakeCmd = 0;
       }
-      // Auto-cutoff notches back smoothly with speed for effortless power & economy
-      st.effReverser = lerp(0.68, 0.30, clamp(absMPH / 45, 0, 1));
-      // Auto-fireman keeps coal, damper, and water safely in the sweet spot
+      // Auto-cutoff notches back smoothly with speed for effortless power & economy (reverse when Set Back is active)
+      st.effReverser = input.easySetBack
+        ? -0.55
+        : lerp(0.68, 0.30, clamp(absMPH / 45, 0, 1));
+      // Auto-fireman keeps coal, damper, and water safely in the sweet spot (scales with Larger Boiler headroom)
+      const easySafetyPsi = SAFETY_VALVE_PSI + this.mods.boilerLvl * 10;
       if (st.coalBed < 56) st.coalBed = clamp(st.coalBed + 22 * dt, 0, 100);
-      st.effDamper = st.boilerPSI < 176 ? 0.78 : st.boilerPSI > 190 ? 0.25 : 0.52;
-      st.effInjector = st.waterLevel < 68 || (st.boilerPSI > 190 && st.waterLevel < 88);
+      st.effDamper = st.boilerPSI < easySafetyPsi - 19 ? 0.78 : st.boilerPSI > easySafetyPsi - 5 ? 0.25 : 0.52;
+      st.effInjector = st.waterLevel < 68 || (st.boilerPSI > easySafetyPsi - 5 && st.waterLevel < 88);
     } else {
       st.effRegulator = clamp(input.regulator, 0, 1);
       st.effReverser = clamp(input.reverser, -0.75, 0.75);
@@ -265,10 +271,12 @@ export class SteamPhysics {
 
     // Water injector replenishes water (slightly draws boiler steam & cools slightly)
     const injectRate = st.effInjector && st.boilerPSI > 85 ? 2.4 : 0;
+    const superheatSteamMul = 1 - clamp(speedFactor * 0.75, 0, 1) * this.mods.superheaterLvl * 0.07;
     const steamDraw =
-      0.03 +
-      st.effRegulator * (0.28 + absCutoff * 0.72) * (0.35 + speedFactor * 0.95) *
-        (st.boilerPSI / WORKING_PSI) +
+      (0.03 +
+        st.effRegulator * (0.28 + absCutoff * 0.72) * (0.35 + speedFactor * 0.95) *
+          (st.boilerPSI / WORKING_PSI)) *
+        superheatSteamMul +
       (input.whistle ? 0.16 : 0) +
       (st.effInjector ? 0.08 : 0);
     st.steamFlow = steamDraw;
@@ -305,7 +313,7 @@ export class SteamPhysics {
       ? 165
       : targetPipePSI < st.brakePipePSI
         ? 44   // realistic apply bite (~1.4 s full service)
-        : 32;  // realistic gradual release (~2.0 s full release)
+        : 32 * (1 + this.mods.brakesLvl * 0.22); // faster gradual release with brakes upgrade
     if (st.brakePipePSI < targetPipePSI) {
       st.brakePipePSI = Math.min(targetPipePSI, st.brakePipePSI + pipeRate * dt);
     } else {
@@ -420,7 +428,9 @@ export class SteamPhysics {
       const effectiveMassKg = massKg * ROTATIONAL_FACTOR;
       const a = totalN / effectiveMassKg;
       const prevV = st.speedMs;
-      st.speedMs = clamp(st.speedMs + a * dt, -10.5, MAX_SPEED_MS);
+      const maxFwdMs = MAX_SPEED_MS + (this.mods.locoSpeedBonusMPH ?? 0) / MS_TO_MPH;
+      const maxRevMs = input.mode === 'easy' && input.easySetBack ? -10 / MS_TO_MPH : -10.5;
+      st.speedMs = clamp(st.speedMs + a * dt, maxRevMs, maxFwdMs);
       if (prevV !== 0 && Math.sign(st.speedMs) !== Math.sign(prevV) && Math.abs(brakeMagN) > Math.abs(netNoBrakeN) * 0.5) {
         st.speedMs = 0;
       }
