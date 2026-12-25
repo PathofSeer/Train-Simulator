@@ -1,0 +1,256 @@
+import type { RouteData } from '../world/routeData';
+import type { SteamPhysicsState } from '../train/physics';
+import { computeSignedStationOffset } from '../world/operationsLogic';
+import type {
+  LevelDef,
+  LevelScoreBreakdown,
+  ResolvedSignal,
+  ResolvedSpeedZone,
+} from './levelTypes';
+import {
+  ComfortTracker,
+  resolveLevelSignals,
+  resolveLevelSpeedZones,
+  scoreLevelRun,
+} from './scoring';
+
+export interface LevelHudSnapshot {
+  levelId: string;
+  title: string;
+  elapsedSec: number;
+  bookedTimeSec: number;
+  comfortPct: number;
+  signedDistToFinishM: number;
+  showApproachCountdown: boolean;
+  activePrompt: { id: string; text: string } | null;
+  shovelsUsed: number;
+  overfireCount: number;
+  finished: boolean;
+  result: LevelScoreBreakdown | null;
+}
+
+export interface LevelRunnerCallbacks {
+  onCallumSay(line: string): void;
+  onPromptSeen(promptId: string): void;
+  onFinish(result: LevelScoreBreakdown): void;
+}
+
+/**
+ * Pure headless state machine for running a data-driven LevelDef
+ * (works identically in browser and Node/tsx autopilot tests).
+ */
+export class LevelRunner {
+  public readonly level: LevelDef;
+  public readonly startS: number;
+  public readonly endS: number;
+  public readonly speedZones: ResolvedSpeedZone[];
+  public readonly signals: ResolvedSignal[];
+  public readonly comfort = new ComfortTracker();
+
+  public elapsedSec = 0;
+  public started = false;
+  public finished = false;
+  public result: LevelScoreBreakdown | null = null;
+  public overspeedSec = 0;
+  public spadCount = 0;
+  public deerHit = false;
+  public deerCleared = false;
+
+  private stopHoldSec = 0;
+  private calloutsDone = new Set<string>();
+  private seenPrompts: Set<string>;
+  private activePrompt: { id: string; text: string } | null = null;
+  private route: RouteData;
+  private endPlatformLen: number;
+
+  constructor(level: LevelDef, route: RouteData, seenPrompts: Iterable<string> = []) {
+    this.level = level;
+    this.route = route;
+    const startSt = route.stations.find((x) => x.id === level.startStationId) ?? route.stations[0];
+    const endSt = route.stations.find((x) => x.id === level.endStationId) ?? route.stations[1];
+    this.startS = startSt.s;
+    this.endS = endSt.s;
+    this.endPlatformLen = endSt.platformLen;
+    this.speedZones = resolveLevelSpeedZones(level, route);
+    this.signals = resolveLevelSignals(level, route);
+    this.seenPrompts = new Set(seenPrompts);
+  }
+
+  public getSpeedLimitMPH(s: number): number {
+    let limit = this.level.defaultLimitMPH;
+    for (const z of this.speedZones) {
+      if (s >= z.sStart && s <= z.sEnd && z.limitMPH < limit) {
+        limit = z.limitMPH;
+      }
+    }
+    return limit;
+  }
+
+  public reset(): void {
+    this.elapsedSec = 0;
+    this.started = false;
+    this.finished = false;
+    this.result = null;
+    this.overspeedSec = 0;
+    this.spadCount = 0;
+    this.deerHit = false;
+    this.deerCleared = false;
+    this.stopHoldSec = 0;
+    this.calloutsDone.clear();
+    this.activePrompt = null;
+    this.comfort.reset();
+  }
+
+  public recordSpad(): void {
+    if (!this.finished) this.spadCount += 1;
+  }
+
+  public recordDeerHit(): void {
+    if (!this.finished) this.deerHit = true;
+  }
+
+  public recordDeerCleared(): void {
+    if (!this.finished) this.deerCleared = true;
+  }
+
+  private callOnce(tag: string, line: string, cb: LevelRunnerCallbacks): void {
+    if (this.calloutsDone.has(tag)) return;
+    this.calloutsDone.add(tag);
+    cb.onCallumSay(line);
+  }
+
+  public step(
+    dt: number,
+    phys: SteamPhysicsState,
+    cb: LevelRunnerCallbacks,
+  ): LevelHudSnapshot {
+    const signedDist = computeSignedStationOffset(phys.s, this.endS, this.route.totalLength);
+    const limitMPH = this.getSpeedLimitMPH(phys.s);
+    const deerEvt = this.level.events.find((e) => e.id === 'deer');
+    const distToDeer = deerEvt ? computeSignedStationOffset(phys.s, deerEvt.s, this.route.totalLength) : Infinity;
+
+    if (!this.finished) {
+      if (!this.started && (phys.distanceDrivenM > 0.5 || phys.absSpeedMPH > 0.4)) {
+        this.started = true;
+      }
+      if (this.started) {
+        this.elapsedSec += dt;
+      }
+
+      this.comfort.step(dt, phys.accelMs2, phys.absSpeedMPH);
+
+      if (phys.absSpeedMPH > limitMPH + 3) {
+        this.overspeedSec += dt;
+      }
+
+      // First-run contextual prompts (short, only when relevant, marked seen once cleared)
+      this.activePrompt = null;
+      const promptMap = new Map(this.level.prompts.map((p) => [p.id, p]));
+      const pick = (id: 'start' | 'whistle' | 'limit' | 'brake') => {
+        if (this.seenPrompts.has(id)) return;
+        const p = promptMap.get(id);
+        if (p) this.activePrompt = p;
+      };
+      if (!this.started && phys.absSpeedMPH < 1.2) {
+        pick('start');
+      } else if (this.started && !this.seenPrompts.has('start')) {
+        this.seenPrompts.add('start');
+        cb.onPromptSeen('start');
+      }
+
+      if (!this.activePrompt && deerEvt && !this.deerCleared && !this.deerHit && distToDeer > 10 && distToDeer < 260) {
+        pick('whistle');
+      } else if ((this.deerCleared || this.deerHit || distToDeer < -30) && !this.seenPrompts.has('whistle')) {
+        this.seenPrompts.add('whistle');
+        cb.onPromptSeen('whistle');
+      }
+
+      const viaductStart = this.route.viaducts[0].sStart;
+      const distToViaduct = computeSignedStationOffset(phys.s, viaductStart, this.route.totalLength);
+      if (!this.activePrompt && distToViaduct > -40 && distToViaduct < 360) {
+        pick('limit');
+      } else if (distToViaduct < -200 && !this.seenPrompts.has('limit')) {
+        this.seenPrompts.add('limit');
+        cb.onPromptSeen('limit');
+      }
+
+      if (!this.activePrompt && signedDist > 120 && signedDist <= 460) {
+        pick('brake');
+      } else if (signedDist <= 40 && !this.seenPrompts.has('brake')) {
+        this.seenPrompts.add('brake');
+        cb.onPromptSeen('brake');
+      }
+
+      // Callum approach mentor callouts
+      if (this.started && signedDist < 1050 && signedDist > 800) {
+        this.callOnce('app_1000', "One kilometre to Glenmore Bridge, driver—mind the yellow board ahead.", cb);
+      }
+      if (this.started && signedDist <= 420 && signedDist > 260) {
+        this.callOnce('app_400', "400 m board! Ease the air on smoothly and feather off before stopping.", cb);
+      }
+      if (this.started && distToViaduct > 40 && distToViaduct < 260) {
+        this.callOnce('viaduct', "Glenmore viaduct coming up—hold her steady at 35 MPH across the arches.", cb);
+      }
+
+      // Overshoot fail condition (> 400 m past Glenmore Bridge)
+      if (this.started && signedDist < -400 && signedDist > -1200) {
+        this.finished = true;
+        this.result = scoreLevelRun({
+          level: this.level,
+          failed: true,
+          failReason: `Overshot ${this.level.endStationId === 'glenmore_bridge' ? 'Glenmore Bridge' : 'destination'} (>400 m past)`,
+          stopOffsetM: signedDist,
+          elapsedSec: this.elapsedSec,
+          comfortPct: this.comfort.scorePct,
+          overspeedSec: this.overspeedSec,
+          spadCount: this.spadCount,
+          deerHit: this.deerHit,
+          shovelsUsed: phys.shovelCount,
+          overfireCount: phys.overfireCount,
+        });
+        cb.onCallumSay(this.result.callumTip);
+        cb.onFinish(this.result);
+      } else if (
+        this.started &&
+        Math.abs(signedDist) <= Math.max(45, this.endPlatformLen * 0.56) &&
+        phys.absSpeedMPH < 0.85
+      ) {
+        this.stopHoldSec += dt;
+        if (this.stopHoldSec >= 1.5) {
+          this.finished = true;
+          this.result = scoreLevelRun({
+            level: this.level,
+            failed: false,
+            stopOffsetM: signedDist,
+            elapsedSec: this.elapsedSec,
+            comfortPct: this.comfort.scorePct,
+            overspeedSec: this.overspeedSec,
+            spadCount: this.spadCount,
+            deerHit: this.deerHit,
+            shovelsUsed: phys.shovelCount,
+            overfireCount: phys.overfireCount,
+          });
+          cb.onCallumSay(this.result.callumTip);
+          cb.onFinish(this.result);
+        }
+      } else {
+        this.stopHoldSec = Math.max(0, this.stopHoldSec - dt);
+      }
+    }
+
+    return {
+      levelId: this.level.id,
+      title: this.level.title,
+      elapsedSec: this.elapsedSec,
+      bookedTimeSec: this.level.bookedTimeSec,
+      comfortPct: Math.round(this.comfort.scorePct),
+      signedDistToFinishM: signedDist,
+      showApproachCountdown: this.started && signedDist <= 500,
+      activePrompt: this.activePrompt,
+      shovelsUsed: phys.shovelCount,
+      overfireCount: phys.overfireCount,
+      finished: this.finished,
+      result: this.result,
+    };
+  }
+}
