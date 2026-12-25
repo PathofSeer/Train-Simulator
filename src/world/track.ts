@@ -296,9 +296,11 @@ export function buildTrackSystem(route: RouteData, textures: WorldTextures): Tra
     sleeperSectors.push({ cx: (sx + 0.5) * SECTOR, cz: (sz + 0.5) * SECTOR, mesh: inst });
   }
 
-  // Station passing loops / sidings & points at all 4 stations!
+  // Station passing loops / sidings & points (skip halts/water stops with no siding)
   for (const st of route.stations) {
-    buildOffsetTrack(route, st.s, st.sidingLen, st.sidingSide, 4.15, railMat, ballastMat, sleeperMat, group);
+    if (st.sidingLen > 10) {
+      buildOffsetTrack(route, st.s, st.sidingLen, st.sidingSide, 4.15, railMat, ballastMat, sleeperMat, group);
+    }
   }
 
   const SLEEPER_DRAW_DIST = 980;
