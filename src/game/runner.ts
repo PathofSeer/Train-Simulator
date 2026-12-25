@@ -196,8 +196,25 @@ export class LevelRunner {
         this.callOnce('slow_zone', `${slowZone.reason} coming up—hold her steady at ${slowZone.limitMPH} MPH.`, cb);
       }
 
-      // Overshoot fail condition (> 400 m past destination)
-      if (this.started && signedDist < -400 && signedDist > -1200) {
+      // Fusible plug fail condition (crown sheet ran dry with hot fire)
+      if (phys.fusiblePlugBlown) {
+        this.finished = true;
+        this.result = scoreLevelRun({
+          level: this.level,
+          failed: true,
+          failReason: 'Fusible plug melted — boiler crown sheet ran dry!',
+          stopOffsetM: signedDist,
+          elapsedSec: this.elapsedSec,
+          comfortPct: this.comfort.scorePct,
+          overspeedSec: this.overspeedSec,
+          spadCount: this.spadCount,
+          deerHit: this.deerHit,
+          shovelsUsed: phys.shovelCount,
+          overfireCount: phys.overfireCount,
+        });
+        cb.onCallumSay(this.result.callumTip);
+        cb.onFinish(this.result);
+      } else if (this.started && signedDist < -400 && signedDist > -1200) {
         this.finished = true;
         this.result = scoreLevelRun({
           level: this.level,

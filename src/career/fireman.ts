@@ -67,7 +67,9 @@ export class CallumFireman {
     }
 
     // Opinionated real-time commentary!
-    if (st.criticalWater) {
+    if (st.fusiblePlugBlown) {
+      this.say('fusible_plug', "Fusible plug's gone! Steam's doused the fire—she's finished for this run, driver!", 25, cb);
+    } else if (st.criticalWater) {
       this.say('crit_water', "Mind the sight glass, man! Crown sheet's nearly bare—open the injector!", 12, cb);
     } else if (st.lowWaterWarn) {
       this.say('low_water', "Water's dipping low—best crack the injector before the glen steepens.", 18, cb);

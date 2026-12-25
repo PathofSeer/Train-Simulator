@@ -629,10 +629,10 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
     draw3DGauge(gBrake, phys.brakePipePSI);
     draw3DGauge(gSpeed, phys.absSpeedMPH);
 
-    const wFrac = clamp(phys.waterLevel / 100, 0.04, 1);
+    const wFrac = clamp(phys.waterGlassPct / 100, 0.04, 1);
     wgWater.scale.y = wFrac;
     wgWater.position.y = 2.45 + wFrac * 0.17;
-    wgWaterMat.color.setHex(phys.lowWaterWarn ? 0xff6b45 : 0x5cc9ff);
+    wgWaterMat.color.setHex(phys.lowWaterWarn || phys.waterGlassPct < 25 ? 0xff6b45 : 0x5cc9ff);
   }
 
   function setWoodAndNameplate(woodHex: number, title: string, sub: string): void {

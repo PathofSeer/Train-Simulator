@@ -679,7 +679,13 @@ export class DrivingHud implements Disposable {
     }
 
     this.onboardingHint.classList.toggle('hidden', Boolean(lvl) || d.onboardingComplete || p.absSpeedMPH >= 1.2);
-    if (p.slipActive) {
+    if (p.fusiblePlugBlown) {
+      this.slipBanner.classList.remove('hidden');
+      setText(
+        this.slipBanner,
+        'FUSIBLE PLUG BLOWN — Boiler crown sheet ran dry!',
+      );
+    } else if (p.slipActive) {
       this.slipBanner.classList.remove('hidden');
       setText(
         this.slipBanner,

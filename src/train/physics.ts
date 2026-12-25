@@ -1,4 +1,4 @@
-import { clamp, lerp } from '../world/noise';
+import { clamp, lerp, smoothstep } from '../world/noise';
 import type { RouteSample } from '../world/routeData';
 
 export type ControlMode = 'easy' | 'driver';
@@ -70,6 +70,9 @@ export interface SteamPhysicsState {
   fireboxTempF: number;     // 200..1150 °F
   coalBed: number;          // 0..100%
   waterLevel: number;       // 0..100% (low warn < 25%, critical < 10%)
+  waterGlassPct: number;    // grade-affected sight glass reading (0..100%)
+  dryCrownSec: number;      // continuous seconds with exposed crown sheet
+  fusiblePlugBlown: boolean;// true once fusible plug melts from dry hot boiler
   lowWaterWarn: boolean;
   criticalWater: boolean;
   steamFlow: number;        // normalized 0..1.5
@@ -103,7 +106,8 @@ export interface SteamPhysicsState {
 const ROTATIONAL_FACTOR = 1.08;       // Rotating wheels, rods, and bogie inertia
 const LOCO_ADHESIVE_KG = 118_000;     // Adhesive weight (4-6-0 / 2-8-0 Highland traction class)
 const GRAVITY = 9.81;
-const MAX_SPEED_MS = 30.0;            // ~67 MPH upper mechanical envelope
+const MAX_SPEED_MS = 30.0;            // ~67 MPH stock level-track valve envelope
+const MECHANICAL_SAFETY_MS = 42.0;    // ~94 MPH runaway ceiling on steep descents
 const WORKING_PSI = 185;
 const SAFETY_VALVE_PSI = 195;
 const MAX_BRAKE_PIPE_PSI = 90;
@@ -153,6 +157,9 @@ export class SteamPhysics {
       fireboxTempF: 840,
       coalBed: 76,
       waterLevel: 78,
+      waterGlassPct: 78,
+      dryCrownSec: 0,
+      fusiblePlugBlown: false,
       lowWaterWarn: false,
       criticalWater: false,
       steamFlow: 0.04,
@@ -225,6 +232,9 @@ export class SteamPhysics {
     st.fireboxTempF = 880;
     st.coalBed = 76;
     st.waterLevel = 78;
+    st.waterGlassPct = 78;
+    st.dryCrownSec = 0;
+    st.fusiblePlugBlown = false;
     st.lowWaterWarn = false;
     st.criticalWater = false;
     st.steamFlow = 0.04;
@@ -270,6 +280,8 @@ export class SteamPhysics {
       this.state.brakeCylinderPSI = 0;
       this.state.mainReservoirPSI = 110;
       this.state.lowAirWarn = false;
+      this.state.dryCrownSec = 0;
+      this.state.fusiblePlugBlown = false;
       this.resetSmoothStopTracker();
     }
   }
@@ -358,28 +370,47 @@ export class SteamPhysics {
       (st.effInjector ? 0.08 : 0);
     st.steamFlow = steamDraw;
 
-    // Boil-off water consumption vs injector replenishment
+    // Boil-off water consumption vs injector replenishment + grade-affected sight glass
     const waterEvap = (steamDraw * 0.92 + (st.safetyValveActive ? 0.45 : 0));
     st.waterLevel = clamp(st.waterLevel + (injectRate - waterEvap) * dt, 0, 100);
+    const gradeSloshPct = clamp(sample.grade * 260, -10, 10);
+    st.waterGlassPct = clamp(st.waterLevel + gradeSloshPct, 0, 100);
     st.lowWaterWarn = st.waterLevel < 25;
     st.criticalWater = st.waterLevel < 10;
+
+    // Fusible plug: exposed rear crown sheet (< 5% in sight glass) with hot fire (> 600°F)
+    if (!st.fusiblePlugBlown && st.waterGlassPct < 5 && st.fireboxTempF > 600) {
+      st.dryCrownSec += dt;
+      if (st.dryCrownSec >= 8) {
+        st.fusiblePlugBlown = true;
+      }
+    } else if (!st.fusiblePlugBlown) {
+      st.dryCrownSec = Math.max(0, st.dryCrownSec - dt * 2);
+    }
 
     // Steam pressure generation minus consumption & safety valve blow-off (Larger Boiler raises threshold!)
     const safetyPsi = SAFETY_VALVE_PSI + this.mods.boilerLvl * 10;
     const overfireMul = st.overfirePenaltySec > 0 ? 0.78 : 1.0;
-    const heatGen = Math.max(0, (st.fireboxTempF - 380) / 560) * 4.2 * (1 + this.mods.boilerLvl * 0.12) * overfireMul;
-    const dryPenalty = st.criticalWater ? 0.22 : st.lowWaterWarn ? 0.72 : 1.0;
-    const injCool = st.effInjector ? 1.1 : 0;
-    const pressureCons = steamDraw * 4.9 + injCool;
-    st.boilerPSI += (heatGen * dryPenalty - pressureCons) * dt;
-
-    if (st.boilerPSI >= safetyPsi) {
-      st.safetyValveActive = true;
-    } else if (st.boilerPSI <= safetyPsi - 2.5) {
+    if (st.fusiblePlugBlown) {
+      st.coalBed = 0;
+      st.fireboxTempF = lerp(st.fireboxTempF, 260, Math.min(1, dt * 1.8));
+      st.boilerPSI -= 14 * dt;
       st.safetyValveActive = false;
-    }
-    if (st.safetyValveActive) {
-      st.boilerPSI -= Math.max(0, st.boilerPSI - safetyPsi) * 1.4 * dt + 1.8 * dt;
+    } else {
+      const heatGen = Math.max(0, (st.fireboxTempF - 380) / 560) * 4.2 * (1 + this.mods.boilerLvl * 0.12) * overfireMul;
+      const dryPenalty = st.criticalWater ? 0.22 : st.lowWaterWarn ? 0.72 : 1.0;
+      const injCool = st.effInjector ? 1.1 : 0;
+      const pressureCons = steamDraw * 4.9 + injCool;
+      st.boilerPSI += (heatGen * dryPenalty - pressureCons) * dt;
+
+      if (st.boilerPSI >= safetyPsi) {
+        st.safetyValveActive = true;
+      } else if (st.boilerPSI <= safetyPsi - 2.5) {
+        st.safetyValveActive = false;
+      }
+      if (st.safetyValveActive) {
+        st.boilerPSI -= Math.max(0, st.boilerPSI - safetyPsi) * 1.4 * dt + 1.8 * dt;
+      }
     }
     st.boilerPSI = clamp(st.boilerPSI, 45, safetyPsi + 20);
 
@@ -448,12 +479,14 @@ export class SteamPhysics {
     const pFactor = clamp((st.boilerPSI - 45) / (WORKING_PSI - 45), 0, 1.15);
     const cutoffFactor = clamp(Math.pow(absCutoff / 0.75, 0.78), 0, 1);
 
-    // Starting TE (~210 kN at full PSI + full cutoff, tapers smoothly with piston velocity)
+    // Starting TE (~210 kN at full PSI + full cutoff, tapers smoothly with piston velocity & valve back-pressure)
     const speedTaper = 1 / (1 + Math.pow(absV / 17.5, 1.35) * (0.45 + absCutoff * 0.65));
+    const envelopeMs = MAX_SPEED_MS + (this.mods.locoSpeedBonusMPH ?? 0) / MS_TO_MPH;
+    const valveTaper = 1 - smoothstep(envelopeMs - 3.2, envelopeMs, absV);
     // Low-cutoff efficiency boost at higher speeds
     const highSpeedBonus = absCutoff < 0.45 && absV > 8 ? 1.12 : 1.0;
     let rawTractiveN =
-      st.effRegulator * cutoffFactor * pFactor * speedTaper * highSpeedBonus * 218_000;
+      st.effRegulator * cutoffFactor * pFactor * speedTaper * highSpeedBonus * valveTaper * 218_000;
 
     // Climb-only tractive & adhesion bonus (keeps gravity honest uphill and downhill)
     const climbFactor = clamp(sample.grade / 0.015, 0, 1);
@@ -469,13 +502,13 @@ export class SteamPhysics {
     // Easy-mode gentle start: keep tractive effort below adhesion on dry/mist rail
     const gentleWeather = railWetness <= 0.25 && snowCover <= 0.05;
     if (input.mode === 'easy' && gentleWeather && st.effRegulator > 0) {
-      const tePerUnitReg = cutoffFactor * pFactor * speedTaper * highSpeedBonus * 218_000 * Math.max(1, teScale);
+      const tePerUnitReg = cutoffFactor * pFactor * speedTaper * highSpeedBonus * valveTaper * 218_000 * Math.max(1, teScale);
       if (tePerUnitReg > 0) {
         const safeReg = (adhLimitN * 0.90) / tePerUnitReg;
         if (st.effRegulator > safeReg) {
           st.effRegulator = clamp(safeReg, 0, 1);
           rawTractiveN =
-            st.effRegulator * cutoffFactor * pFactor * speedTaper * highSpeedBonus * 218_000;
+            st.effRegulator * cutoffFactor * pFactor * speedTaper * highSpeedBonus * valveTaper * 218_000;
         }
       }
     }
@@ -532,9 +565,8 @@ export class SteamPhysics {
       const effectiveMassKg = massKg * ROTATIONAL_FACTOR;
       const a = totalN / effectiveMassKg;
       const prevV = st.speedMs;
-      const maxFwdMs = MAX_SPEED_MS + (this.mods.locoSpeedBonusMPH ?? 0) / MS_TO_MPH;
       const maxRevMs = input.mode === 'easy' && input.easySetBack ? -10 / MS_TO_MPH : -10.5;
-      st.speedMs = clamp(st.speedMs + a * dt, maxRevMs, maxFwdMs);
+      st.speedMs = clamp(st.speedMs + a * dt, maxRevMs, MECHANICAL_SAFETY_MS);
       if (prevV !== 0 && Math.sign(st.speedMs) !== Math.sign(prevV) && Math.abs(brakeMagN) > Math.abs(netNoBrakeN) * 0.5) {
         st.speedMs = 0;
       }

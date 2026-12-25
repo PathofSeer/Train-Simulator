@@ -107,6 +107,9 @@ function buildCallumTip(
   input: ScoreRunInput,
 ): string {
   if (input.failed) {
+    if (input.failReason && /fusible plug/i.test(input.failReason)) {
+      return "Your crown sheet ran dry and melted the fusible plug! Keep an eye on the sight glass and crack the injector early.";
+    }
     return "You sailed right past the platform! Start easing the air on at the 400 m board next run.";
   }
   if (weakest === 'stopAccuracy') {
