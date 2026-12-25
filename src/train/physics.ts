@@ -91,6 +91,12 @@ export interface SteamPhysicsState {
   cabSwayPhase: number;
   wheelAngleRad: number;
   wheelTravelM: number;
+
+  // Driver-mode firing timing & overfire tracking
+  shovelCount: number;
+  overfireCount: number;
+  timeSinceShovelSec: number;
+  overfirePenaltySec: number;
 }
 
 const ROTATIONAL_FACTOR = 1.08;       // Rotating wheels, rods, and bogie inertia
@@ -165,13 +171,77 @@ export class SteamPhysics {
       cabSwayPhase: 0,
       wheelAngleRad: 0,
       wheelTravelM: 0,
+
+      shovelCount: 0,
+      overfireCount: 0,
+      timeSinceShovelSec: 12,
+      overfirePenaltySec: 0,
     };
   }
 
-  public shovelCoal(amount = 18): void {
-    this.state.coalBed = clamp(this.state.coalBed + amount, 0, 100);
-    // Fresh coal briefly cools the bright top surface before roaring hotter
-    this.state.fireboxTempF = Math.max(260, this.state.fireboxTempF - 14);
+  /**
+   * Shovel coal into the firebox. Well-timed firing (coal < 82% and >= 6 s since last shovel)
+   * gives a light -10°F dip; overfiring smothers the bright fire (-48°F + brief heatGen penalty).
+   * Returns true if the shovel triggered overfiring.
+   */
+  public shovelCoal(amount = 18): boolean {
+    const st = this.state;
+    const isOverfire = st.coalBed >= 82 || st.timeSinceShovelSec < 6;
+    st.coalBed = clamp(st.coalBed + amount, 0, 100);
+    st.shovelCount += 1;
+    st.timeSinceShovelSec = 0;
+    if (isOverfire) {
+      st.overfireCount += 1;
+      st.fireboxTempF = Math.max(260, st.fireboxTempF - 48);
+      st.overfirePenaltySec = 8.0;
+    } else {
+      st.fireboxTempF = Math.max(260, st.fireboxTempF - 10);
+    }
+    return isOverfire;
+  }
+
+  /** Clean deterministic state reset for launching or retrying a level. */
+  public resetForLevelStart(startS: number): void {
+    const st = this.state;
+    st.s = startS;
+    st.speedMs = 0;
+    st.speedMPH = 0;
+    st.absSpeedMPH = 0;
+    st.accelMs2 = 0;
+    st.decelPeakMs2 = 0;
+    st.joltScore = 100;
+    st.distanceDrivenM = 0;
+    st.tractiveForceKN = 0;
+    st.gradeForceKN = 0;
+    st.dragForceKN = 0;
+    st.brakeForceKN = 0;
+    st.wheelSlip = 0;
+    st.slipActive = false;
+    st.sandLevel = 100;
+    st.boilerPSI = 185;
+    st.safetyValveActive = false;
+    st.fireboxTempF = 880;
+    st.coalBed = 76;
+    st.waterLevel = 78;
+    st.lowWaterWarn = false;
+    st.criticalWater = false;
+    st.steamFlow = 0.04;
+    st.cylinderCutoff = 0.55;
+    st.brakePipePSI = MAX_BRAKE_PIPE_PSI;
+    st.brakeCylinderPSI = 0;
+    st.effRegulator = 0;
+    st.effReverser = 0.55;
+    st.effBrakeCmd = 0;
+    st.effDamper = 0.55;
+    st.effInjector = false;
+    st.cabSwayPhase = 0;
+    st.wheelAngleRad = 0;
+    st.wheelTravelM = 0;
+    st.shovelCount = 0;
+    st.overfireCount = 0;
+    st.timeSinceShovelSec = 12;
+    st.overfirePenaltySec = 0;
+    this.lastAccelMs2 = 0;
   }
 
   public refillSupplies(): void {
@@ -260,9 +330,11 @@ export class SteamPhysics {
     const speedFactor = clamp(absV / 14, 0, 1.35);
     const draftBoost = 0.4 + st.effDamper * 0.9 + st.effRegulator * speedFactor * 0.85;
 
-    // Coal burn rate rises with damper and steam draft (reduced by Efficient Firebox & loco efficiency)
+    // Coal burn rate rises with damper and steam draft (tuned so ~5 min run needs <=14 timed shovels)
+    st.timeSinceShovelSec += dt;
+    st.overfirePenaltySec = Math.max(0, st.overfirePenaltySec - dt);
     const fireboxMul = Math.max(0.55, 1 - this.mods.fireboxLvl * 0.14) / Math.max(0.75, this.mods.locoEffMul);
-    const burnRate = (0.32 + draftBoost * 0.58) * (st.coalBed > 2 ? 1 : 0.15) * fireboxMul;
+    const burnRate = (0.22 + draftBoost * 0.39) * (st.coalBed > 2 ? 1 : 0.15) * fireboxMul;
     st.coalBed = clamp(st.coalBed - burnRate * dt, 0, 100);
 
     // Target firebox temperature driven by coal bed + air draft
@@ -289,7 +361,8 @@ export class SteamPhysics {
 
     // Steam pressure generation minus consumption & safety valve blow-off (Larger Boiler raises threshold!)
     const safetyPsi = SAFETY_VALVE_PSI + this.mods.boilerLvl * 10;
-    const heatGen = Math.max(0, (st.fireboxTempF - 380) / 560) * 4.2 * (1 + this.mods.boilerLvl * 0.12);
+    const overfireMul = st.overfirePenaltySec > 0 ? 0.78 : 1.0;
+    const heatGen = Math.max(0, (st.fireboxTempF - 380) / 560) * 4.2 * (1 + this.mods.boilerLvl * 0.12) * overfireMul;
     const dryPenalty = st.criticalWater ? 0.22 : st.lowWaterWarn ? 0.72 : 1.0;
     const injCool = st.effInjector ? 1.1 : 0;
     const pressureCons = steamDraw * 4.9 + injCool;
