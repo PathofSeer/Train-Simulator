@@ -90,9 +90,7 @@ export interface SteamPhysicsState {
   wheelTravelM: number;
 }
 
-const CONSIST_MASS_KG = 300_000;      // 300-ton 1936 Highland passenger consist
 const ROTATIONAL_FACTOR = 1.08;       // Rotating wheels, rods, and bogie inertia
-const EFFECTIVE_MASS_KG = CONSIST_MASS_KG * ROTATIONAL_FACTOR;
 const LOCO_ADHESIVE_KG = 118_000;     // Adhesive weight (4-6-0 / 2-8-0 Highland traction class)
 const GRAVITY = 9.81;
 const MAX_SPEED_MS = 30.0;            // ~67 MPH upper mechanical envelope
@@ -401,7 +399,8 @@ export class SteamPhysics {
         brakeSignedN = -Math.sign(netNoBrakeN) * Math.min(brakeMagN, Math.abs(netNoBrakeN));
       }
       const totalN = netNoBrakeN + brakeSignedN;
-      const a = totalN / EFFECTIVE_MASS_KG;
+      const effectiveMassKg = massKg * ROTATIONAL_FACTOR;
+      const a = totalN / effectiveMassKg;
       const prevV = st.speedMs;
       st.speedMs = clamp(st.speedMs + a * dt, -10.5, MAX_SPEED_MS);
       if (prevV !== 0 && Math.sign(st.speedMs) !== Math.sign(prevV) && Math.abs(brakeMagN) > Math.abs(netNoBrakeN) * 0.5) {
