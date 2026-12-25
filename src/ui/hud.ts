@@ -272,6 +272,7 @@ export class DrivingHud {
   private mFlange!: HTMLElement;
   private mWhistle!: HTMLElement;
   private mAux!: HTMLElement;
+  private devMode: boolean;
   private isDraggingAudioSlider = false;
 
   constructor(
@@ -281,9 +282,11 @@ export class DrivingHud {
     initialQuality: QualityTierId,
     initialMode: ControlMode,
     isMobile: boolean,
+    devMode: boolean,
     callbacks: HudCallbacks
   ) {
     this.root = root;
+    this.devMode = devMode;
     this.callbacks = callbacks;
 
     root.innerHTML = `
@@ -319,10 +322,10 @@ export class DrivingHud {
           <button id="btn-logbook" class="brass-btn compact" type="button" data-tip="1936 Driver's Logbook & Career Runs (L)">Log</button>
           <button id="btn-depot" class="brass-btn compact" type="button" data-tip="Locomotive Depot — Upgrades & Heritage Engines (D)">Depot</button>
           <button id="btn-map" class="brass-btn compact" type="button" data-tip="Interactive 20 km Route Map (M)">Map</button>
-          <button id="btn-access" class="brass-btn compact" type="button" data-tip="Accessibility, Captions & AI Fireman Callum">⚙</button>
+          <button id="btn-access" class="brass-btn compact" type="button" data-tip="Settings: Graphics Quality, Audio Volume/Mute, Accessibility & AI Fireman">⚙</button>
           <button id="btn-cam-cycle" class="brass-btn compact" type="button" data-tip="Cycle Camera (1–5)">Cam</button>
           <button id="btn-photo" class="brass-btn compact" type="button" data-tip="Photo Mode & 1936 Vintage Postcard (P)">📷</button>
-          <button id="btn-dev-toggle" class="brass-btn compact" type="button" data-tip="Inspect drawer: Cameras, Sky, Weather, Moments & Audio">Inspect</button>
+          <button id="btn-dev-toggle" class="brass-btn compact${devMode ? '' : ' hidden'}" type="button" data-tip="Inspect drawer: Cameras, Sky, Weather, Moments & Audio">Inspect</button>
           <button id="btn-fullscreen" class="brass-btn compact" type="button" data-tip="Toggle Fullscreen">⛶</button>
         </div>
       </div>
@@ -596,6 +599,10 @@ export class DrivingHud {
 
     this.bindEvents(bookmarks, initialQuality);
     this.setModeVisual(initialMode);
+    if (!devMode) {
+      this.btnDev.remove();
+      this.devDrawer.remove();
+    }
   }
 
   private bindPointerHold(btn: HTMLButtonElement, onChange: (down: boolean) => void): void {
@@ -947,9 +954,11 @@ export class DrivingHud {
     this.limitPlaque.classList.toggle('overspeed', ops.overspeeding);
 
     // FPS badge inside Dev drawer
-    this.elFps.textContent = `${d.fps} FPS`;
-    this.elFps.style.color = d.fps >= 45 ? '#8bf09e' : d.fps >= 24 ? '#f6d16d' : '#ff8c7a';
-    if (!this.isScrubbing) this.scrubber.value = String(Math.round(p.s));
+    if (this.devMode) {
+      this.elFps.textContent = `${d.fps} FPS`;
+      this.elFps.style.color = d.fps >= 45 ? '#8bf09e' : d.fps >= 24 ? '#f6d16d' : '#ff8c7a';
+      if (!this.isScrubbing) this.scrubber.value = String(Math.round(p.s));
+    }
 
     // Banners
     this.onboardingHint.classList.toggle('hidden', d.onboardingComplete || p.absSpeedMPH >= 1.2);
@@ -1023,24 +1032,26 @@ export class DrivingHud {
     this.btnInjector.classList.toggle('active', d.injector);
     this.btnEmergency.classList.toggle('active', d.emergencyBrake);
 
-    // Live Audio Mixer & Acoustic Telemetry
-    const aud = d.audio;
-    this.elAudioZone.textContent = aud.zone;
-    this.elAudioZone.className = aud.zone;
-    this.elAudioState.textContent = `${aud.contextState} · ${aud.samplesLoaded}/${aud.samplesTotal}`;
-    this.elAudioState.style.color = aud.contextState === 'running' ? '#8bf09e' : '#f6d16d';
-    this.btnMute.classList.toggle('active', d.audioMixer.muted);
-    this.btnMute.textContent = d.audioMixer.muted ? 'Muted' : 'Mute';
-    if (!this.isDraggingAudioSlider) {
-      this.slAudMaster.value = String(d.audioMixer.master.toFixed(2));
-      this.slAudSteam.value = String(d.audioMixer.steam.toFixed(2));
-      this.slAudWhistle.value = String(d.audioMixer.whistle.toFixed(2));
-      this.slAudEnv.value = String(d.audioMixer.env.toFixed(2));
+    // Live Audio Mixer & Acoustic Telemetry (inside Dev drawer)
+    if (this.devMode) {
+      const aud = d.audio;
+      this.elAudioZone.textContent = aud.zone;
+      this.elAudioZone.className = aud.zone;
+      this.elAudioState.textContent = `${aud.contextState} · ${aud.samplesLoaded}/${aud.samplesTotal}`;
+      this.elAudioState.style.color = aud.contextState === 'running' ? '#8bf09e' : '#f6d16d';
+      this.btnMute.classList.toggle('active', d.audioMixer.muted);
+      this.btnMute.textContent = d.audioMixer.muted ? 'Muted' : 'Mute';
+      if (!this.isDraggingAudioSlider) {
+        this.slAudMaster.value = String(d.audioMixer.master.toFixed(2));
+        this.slAudSteam.value = String(d.audioMixer.steam.toFixed(2));
+        this.slAudWhistle.value = String(d.audioMixer.whistle.toFixed(2));
+        this.slAudEnv.value = String(d.audioMixer.env.toFixed(2));
+      }
+      this.mChuff.style.width = `${Math.round(Math.min(1, aud.chuff) * 100)}%`;
+      this.mRail.style.width = `${Math.round(Math.min(1, aud.railJoints) * 100)}%`;
+      this.mFlange.style.width = `${Math.round(Math.min(1, aud.flange) * 100)}%`;
+      this.mWhistle.style.width = `${Math.round(Math.min(1, aud.whistleEcho) * 100)}%`;
+      this.mAux.style.width = `${Math.round(Math.min(1, aud.fireboxAux) * 100)}%`;
     }
-    this.mChuff.style.width = `${Math.round(Math.min(1, aud.chuff) * 100)}%`;
-    this.mRail.style.width = `${Math.round(Math.min(1, aud.railJoints) * 100)}%`;
-    this.mFlange.style.width = `${Math.round(Math.min(1, aud.flange) * 100)}%`;
-    this.mWhistle.style.width = `${Math.round(Math.min(1, aud.whistleEcho) * 100)}%`;
-    this.mAux.style.width = `${Math.round(Math.min(1, aud.fireboxAux) * 100)}%`;
   }
 }

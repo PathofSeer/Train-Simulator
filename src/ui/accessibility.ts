@@ -1,4 +1,6 @@
 import type { FiremanMode } from '../career/fireman';
+import type { QualityTierId } from '../config/quality';
+import type { AudioMixerSettings } from '../audio/index';
 
 export interface AccessibilitySettings {
   highContrast: boolean;
@@ -23,18 +25,33 @@ export class AccessibilityModal {
   };
 
   private root: HTMLElement;
+  private qualitySel: HTMLSelectElement;
+  private muteChk: HTMLInputElement;
+  private masterSlider: HTMLInputElement;
+  private masterVal: HTMLElement;
   private onChange: (s: AccessibilitySettings) => void;
+  private onQualityChange: (tier: QualityTierId) => void;
+  private onAudioMixer: (patch: Partial<AudioMixerSettings>) => void;
   private onResetCareer: () => void;
+  private onBeforeOpen?: () => void;
 
   constructor(
     container: HTMLElement,
     opts: {
+      initialQuality: QualityTierId;
+      initialMixer: AudioMixerSettings;
       onChange: (s: AccessibilitySettings) => void;
+      onQualityChange: (tier: QualityTierId) => void;
+      onAudioMixer: (patch: Partial<AudioMixerSettings>) => void;
       onResetCareer: () => void;
+      onBeforeOpen?: () => void;
     }
   ) {
     this.onChange = opts.onChange;
+    this.onQualityChange = opts.onQualityChange;
+    this.onAudioMixer = opts.onAudioMixer;
     this.onResetCareer = opts.onResetCareer;
+    this.onBeforeOpen = opts.onBeforeOpen;
     this.load();
 
     this.root = document.createElement('div');
@@ -44,13 +61,30 @@ export class AccessibilityModal {
       <div class="modal-card panel" style="max-width:460px;">
         <div class="modal-head">
           <div>
-            <div class="modal-eyebrow">Comfort & Options</div>
-            <h2 class="modal-title">Accessibility & Crew</h2>
+            <div class="modal-eyebrow">Comfort, Audio & Display</div>
+            <h2 class="modal-title">Settings & Accessibility</h2>
           </div>
           <button id="acc-close" class="brass-btn compact" type="button">Close</button>
         </div>
         <div class="modal-scroll" style="display:flex;flex-direction:column;gap:8px;">
-          <label class="acc-row"><span>High-Contrast HUD</span><input id="acc-hc" type="checkbox" /></label>
+          <div class="acc-row">
+            <span>Graphics Quality</span>
+            <select id="acc-quality" aria-label="Graphics Quality">
+              <option value="high">High (60 FPS)</option>
+              <option value="medium">Medium (60 FPS)</option>
+              <option value="low">Low (Battery)</option>
+              <option value="mobile">Mobile (30 FPS)</option>
+            </select>
+          </div>
+          <label class="acc-row"><span>Mute Audio</span><input id="acc-mute" type="checkbox" /></label>
+          <label class="acc-row" style="gap:10px;">
+            <span>Master Volume</span>
+            <span style="display:flex;align-items:center;gap:8px;">
+              <input id="acc-master" type="range" min="0" max="1" step="0.02" style="width:130px;" />
+              <span id="acc-master-val" style="min-width:34px;text-align:right;">78%</span>
+            </span>
+          </label>
+          <label class="acc-row" style="border-top:1px solid rgba(197,151,62,0.28);padding-top:8px;"><span>High-Contrast HUD</span><input id="acc-hc" type="checkbox" /></label>
           <label class="acc-row"><span>Reduced Motion / Cab Sway</span><input id="acc-rm" type="checkbox" /></label>
           <label class="acc-row"><span>Larger UI / Touch Controls</span><input id="acc-lg" type="checkbox" /></label>
           <label class="acc-row"><span>Visual Sound Captions</span><input id="acc-cap" type="checkbox" /></label>
@@ -70,6 +104,24 @@ export class AccessibilityModal {
       </div>
     `;
     container.appendChild(this.root);
+
+    this.qualitySel = this.root.querySelector('#acc-quality') as HTMLSelectElement;
+    this.muteChk = this.root.querySelector('#acc-mute') as HTMLInputElement;
+    this.masterSlider = this.root.querySelector('#acc-master') as HTMLInputElement;
+    this.masterVal = this.root.querySelector('#acc-master-val')!;
+    this.syncControls(opts.initialMixer, opts.initialQuality);
+
+    this.qualitySel.addEventListener('change', () => {
+      this.onQualityChange(this.qualitySel.value as QualityTierId);
+    });
+    this.muteChk.addEventListener('change', () => {
+      this.onAudioMixer({ muted: this.muteChk.checked });
+    });
+    this.masterSlider.addEventListener('input', () => {
+      const vol = Number(this.masterSlider.value);
+      this.masterVal.textContent = `${Math.round(vol * 100)}%`;
+      this.onAudioMixer({ master: vol });
+    });
 
     this.root.querySelector('#acc-close')!.addEventListener('click', () => this.setOpen(false));
     this.root.addEventListener('click', (e) => { if (e.target === this.root) this.setOpen(false); });
@@ -108,6 +160,13 @@ export class AccessibilityModal {
     this.applyClasses();
   }
 
+  public syncControls(mixer: AudioMixerSettings, quality: QualityTierId): void {
+    this.qualitySel.value = quality;
+    this.muteChk.checked = mixer.muted;
+    this.masterSlider.value = String(mixer.master.toFixed(2));
+    this.masterVal.textContent = `${Math.round(mixer.master * 100)}%`;
+  }
+
   private load(): void {
     try {
       const raw = localStorage.getItem(ACC_KEY);
@@ -125,6 +184,7 @@ export class AccessibilityModal {
   }
 
   public setOpen(open: boolean): void {
+    if (open) this.onBeforeOpen?.();
     this.isOpen = open;
     this.root.classList.toggle('hidden', !open);
   }

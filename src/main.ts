@@ -470,13 +470,25 @@ async function bootstrap(): Promise<void> {
 
   const routeMap = new RouteMapModal(document.body, route);
 
+  const devMode = new URLSearchParams(window.location.search).get('dev') === '1';
+
   const accessibility = new AccessibilityModal(document.body, {
+    initialQuality: qualityId,
+    initialMixer: audio.mixer,
     onChange: (s) => {
       reducedMotion = s.reducedMotion;
       callum.mode = s.firemanMode;
       hud.setColorblindSignals(s.colorblindSignals);
       hud.setVisualCaptions(s.visualCaptions);
       routeMap.setColorblind(s.colorblindSignals);
+    },
+    onQualityChange: applyQuality,
+    onAudioMixer: (patch) => {
+      audio.unlock();
+      audio.setMixer(patch);
+    },
+    onBeforeOpen: () => {
+      accessibility.syncControls(audio.mixer, qualityId);
     },
     onResetCareer: () => {
       careerSave = defaultCareerSave();
@@ -493,6 +505,7 @@ async function bootstrap(): Promise<void> {
     qualityId,
     controls.mode,
     isMobile,
+    devMode,
     {
       onCameraChange: setCameraMode,
       onCameraCycle: cycleCamera,
