@@ -82,7 +82,7 @@ async function bootstrap(): Promise<void> {
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.06;
+  renderer.toneMappingExposure = 0.95;
   renderer.shadowMap.enabled = qualityId === 'high' || qualityId === 'medium';
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 

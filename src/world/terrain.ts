@@ -135,7 +135,8 @@ function createTerrainBiomeMaterial(textures: WorldTextures, sunDir: THREE.Vecto
 
         float ndl = max(dot(n, normalize(uSunDir)), 0.0);
         vec3 hemi = mix(uHemiGround, uHemiSky, n.y * 0.5 + 0.5);
-        vec3 lit = albedo * (hemi * 1.12 + uSunColor * ndl * 1.25);
+        vec3 liftedAlbedo = albedo + vec3(0.035, 0.042, 0.024) * (1.0 - snowMask);
+        vec3 lit = liftedAlbedo * (hemi * 1.32 + uSunColor * ndl * 1.06);
 
         // Exponential aerial perspective fog matching scene.fog
         float fogFactor = clamp(1.0 - exp(-uFogDensity * uFogDensity * vFogDepth * vFogDepth), 0.0, 1.0);

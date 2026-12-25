@@ -67,35 +67,35 @@ const KEYFRAMES: LightingKeyframe[] = [
   },
   // Dawn Mist (1936 default!)
   {
-    hour: 6.45, top: 0x2d4e78, mid: 0x8c8fa8, horizon: 0xe6baa0,
-    sun: 0xffd2a1, sunInt: 1.55, sunElev: 0.24, sunAz: -0.78,
-    hemiSky: 0xadc2dc, hemiGnd: 0x5c4c42, hemiInt: 1.05, fillInt: 0.62,
-    fog: 0xd6c4ba, fogMul: 1.38, waterDeep: 0x1c3d4f, waterSky: 0xdab8a6,
-    lamp: 0.48, exposure: 1.08, shafts: 0.55, stars: 0.08,
+    hour: 6.45, top: 0x355c8b, mid: 0x989fb6, horizon: 0xe8c4aa,
+    sun: 0xffd5a6, sunInt: 1.48, sunElev: 0.24, sunAz: -0.78,
+    hemiSky: 0xbad0e8, hemiGnd: 0x7d7664, hemiInt: 1.32, fillInt: 0.72,
+    fog: 0xd6c7be, fogMul: 1.28, waterDeep: 0x224659, waterSky: 0xdebda8,
+    lamp: 0.48, exposure: 0.95, shafts: 0.36, stars: 0.06,
   },
   // Midday / Bright Highland morning
   {
     hour: 12.0, top: 0x2f6397, mid: 0x7ea7c9, horizon: 0xcad6df,
-    sun: 0xfff0d6, sunInt: 1.80, sunElev: 0.72, sunAz: -0.45,
-    hemiSky: 0xbddcf2, hemiGnd: 0x6b5c46, hemiInt: 1.15, fillInt: 0.76,
-    fog: 0xc9d4dc, fogMul: 0.92, waterDeep: 0x1a4457, waterSky: 0x99bdd6,
-    lamp: 0.0, exposure: 1.04, shafts: 0.08, stars: 0.0,
+    sun: 0xfff0d6, sunInt: 1.68, sunElev: 0.72, sunAz: -0.45,
+    hemiSky: 0xbddcf2, hemiGnd: 0x827864, hemiInt: 1.30, fillInt: 0.80,
+    fog: 0xc9d4dc, fogMul: 0.90, waterDeep: 0x1e4c61, waterSky: 0x99bdd6,
+    lamp: 0.0, exposure: 0.96, shafts: 0.06, stars: 0.0,
   },
   // Golden Hour
   {
-    hour: 17.6, top: 0x2c4b75, mid: 0x9c8276, horizon: 0xf2b578,
-    sun: 0xffc67d, sunInt: 1.92, sunElev: 0.22, sunAz: 0.72,
-    hemiSky: 0xc2ab9a, hemiGnd: 0x59422e, hemiInt: 0.98, fillInt: 0.58,
-    fog: 0xd9b796, fogMul: 1.18, waterDeep: 0x1e3847, waterSky: 0xe3b184,
-    lamp: 0.28, exposure: 1.08, shafts: 0.62, stars: 0.0,
+    hour: 17.6, top: 0x30527f, mid: 0xa48c7e, horizon: 0xf0bc86,
+    sun: 0xffc988, sunInt: 1.65, sunElev: 0.22, sunAz: 0.72,
+    hemiSky: 0xc9b4a4, hemiGnd: 0x7a6652, hemiInt: 1.24, fillInt: 0.68,
+    fog: 0xdabca0, fogMul: 1.12, waterDeep: 0x234052, waterSky: 0xe3b58c,
+    lamp: 0.28, exposure: 0.94, shafts: 0.38, stars: 0.0,
   },
   // Dusk (deep violet-amber twilight)
   {
-    hour: 19.8, top: 0x161b3a, mid: 0x45355e, horizon: 0xc7745c,
-    sun: 0xff8a5b, sunInt: 0.78, sunElev: 0.08, sunAz: 1.05,
-    hemiSky: 0x4b4673, hemiGnd: 0x291e24, hemiInt: 0.64, fillInt: 0.34,
-    fog: 0x3b314a, fogMul: 1.24, waterDeep: 0x0e1d2e, waterSky: 0x5c4261,
-    lamp: 0.92, exposure: 1.05, shafts: 0.16, stars: 0.65,
+    hour: 19.8, top: 0x192042, mid: 0x4b3b66, horizon: 0xc77b64,
+    sun: 0xff9266, sunInt: 0.78, sunElev: 0.08, sunAz: 1.05,
+    hemiSky: 0x565282, hemiGnd: 0x43353e, hemiInt: 0.82, fillInt: 0.42,
+    fog: 0x433954, fogMul: 1.18, waterDeep: 0x122336, waterSky: 0x624869,
+    lamp: 0.92, exposure: 0.98, shafts: 0.10, stars: 0.65,
   },
   // Wrap to Starry Night
   {
@@ -190,11 +190,12 @@ export function createAtmosphereSystem(
         vec3 col = mix(uHorizonColor, uMidColor, smoothstep(0.0, 0.26, h));
         col = mix(col, uTopColor, smoothstep(0.22, 0.86, h));
 
-        // Low-sun atmospheric glow & crisp disc
+        // Soft low-sun atmospheric glow & controlled crisp disc (avoids white clipping)
         float sunAmt = max(dot(d, normalize(uSunDir)), 0.0);
-        col += uSunColor * pow(sunAmt, 8.0) * 0.28;
-        col += uSunColor * pow(sunAmt, 24.0) * 0.28;
-        col += vec3(1.0, 0.96, 0.88) * pow(sunAmt, 220.0) * 1.15;
+        col += uSunColor * pow(sunAmt, 7.0) * 0.16;
+        col += uSunColor * pow(sunAmt, 24.0) * 0.12;
+        float sunDisc = smoothstep(0.9965, 0.9996, sunAmt);
+        col += mix(uSunColor, vec3(1.0, 0.97, 0.90), 0.45) * sunDisc * 0.56;
 
         // Crisp procedural starfield at dusk & starry night
         if (uStarOpacity > 0.01 && d.y > 0.05) {
@@ -307,20 +308,20 @@ export function createAtmosphereSystem(
     season: 'summer',
     autoCycle: false,
     sunDir: new THREE.Vector3(0.55, 0.24, -0.78).normalize(),
-    sunColor: new THREE.Color(0xffd2a1),
-    sunIntensity: 1.55,
-    hemiSky: new THREE.Color(0xadc2dc),
-    hemiGround: new THREE.Color(0x5c4c42),
-    hemiIntensity: 1.05,
-    fillIntensity: 0.62,
-    fogColor: new THREE.Color(0xd6c4ba),
+    sunColor: new THREE.Color(0xffd5a6),
+    sunIntensity: 1.48,
+    hemiSky: new THREE.Color(0xbad0e8),
+    hemiGround: new THREE.Color(0x7d7664),
+    hemiIntensity: 1.32,
+    fillIntensity: 0.72,
+    fogColor: new THREE.Color(0xd6c7be),
     fogDensityBase: 0.00052,
-    waterDeep: new THREE.Color(0x1c3d4f),
-    waterSky: new THREE.Color(0xdab8a6),
-    waterSun: new THREE.Color(0xffd2a1),
+    waterDeep: new THREE.Color(0x224659),
+    waterSky: new THREE.Color(0xdebda8),
+    waterSun: new THREE.Color(0xffd5a6),
     lampFactor: 0.48,
     headlampFactor: 0.48,
-    exposure: 1.08,
+    exposure: 0.95,
     seasonGrassTint: new THREE.Color(0xffffff),
     seasonPeatTint: new THREE.Color(0xffffff),
     seasonFoliageTint: new THREE.Color(0xffffff),
@@ -440,7 +441,7 @@ export function createAtmosphereSystem(
       sunShafts.position.copy(cameraPos).addScaledVector(state.sunDir, 680);
       sunShafts.lookAt(cameraPos);
       shaftMat.uniforms.uColor.value.copy(state.sunColor);
-      shaftMat.uniforms.uOpacity.value = shaftVis * 0.22;
+      shaftMat.uniforms.uOpacity.value = shaftVis * 0.10;
     }
 
     return state;
