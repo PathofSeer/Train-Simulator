@@ -1,0 +1,99 @@
+import type { MedalId } from '../career/runs';
+import type { SeasonId, TimeOfDayPreset } from '../world/atmosphere';
+import type { WeatherPreset } from '../world/weather';
+import type { SignalAspect } from '../world/operations';
+
+export interface LevelSpeedZoneDef {
+  id: string;
+  /** Arc-length start in meters relative to startStation.s (or absolute if anchor === 'abs'). */
+  offsetStartM: number;
+  /** Arc-length end in meters relative to startStation.s (or absolute if anchor === 'abs'). */
+  offsetEndM: number;
+  anchor: 'start' | 'end' | 'viaduct0' | 'abs';
+  limitMPH: number;
+  reason: string;
+}
+
+export interface LevelSignalDef {
+  id: string;
+  label: string;
+  anchor: 'start' | 'end' | 'viaduct0' | 'abs';
+  offsetM: number;
+  aspect: SignalAspect;
+}
+
+export interface LevelEventDef {
+  id: 'deer' | 'piper';
+  s: number;
+  description: string;
+}
+
+export interface LevelPromptDef {
+  id: 'start' | 'limit' | 'whistle' | 'brake';
+  text: string;
+}
+
+export interface LevelDef {
+  id: string;
+  title: string;
+  subtitle: string;
+  briefing: string;
+  startStationId: string;
+  endStationId: string;
+  timePreset: TimeOfDayPreset;
+  season: SeasonId;
+  weather: WeatherPreset;
+  massTons: number;
+  bookedTimeSec: number;
+  defaultLimitMPH: number;
+  brakingBoardOffsetsM: number[];
+  speedZones: LevelSpeedZoneDef[];
+  signals: LevelSignalDef[];
+  events: LevelEventDef[];
+  prompts: LevelPromptDef[];
+  medals: {
+    bronze: number;
+    silver: number;
+    gold: number;
+  };
+}
+
+export type ScoreCategory = 'stopAccuracy' | 'punctuality' | 'comfort' | 'discipline';
+
+export interface LevelScoreBreakdown {
+  levelId: string;
+  completed: boolean;
+  failed: boolean;
+  failReason?: string;
+  total: number;
+  medal: MedalId;
+  stopAccuracy: number;   // 0..40
+  stopOffsetM: number;    // signed: + short, - past
+  punctuality: number;    // 0..20
+  timeDeltaSec: number;   // signed: + late, - early
+  comfort: number;        // 0..25
+  comfortPct: number;     // 0..100
+  discipline: number;     // 0..15
+  overspeedSec: number;
+  spadCount: number;
+  deerHit: boolean;
+  elapsedSec: number;
+  shovelsUsed: number;
+  overfireCount: number;
+  weakestCategory: ScoreCategory;
+  callumTip: string;
+}
+
+export interface ResolvedSpeedZone {
+  sStart: number;
+  sEnd: number;
+  limitMPH: number;
+  reason: string;
+}
+
+export interface ResolvedSignal {
+  id: string;
+  label: string;
+  s: number;
+  aspect: SignalAspect;
+}
