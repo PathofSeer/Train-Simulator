@@ -8,6 +8,7 @@ import {
   isLegPayEligible,
   isMissedStation,
 } from './operationsLogic';
+import { ComfortTracker } from '../game/scoring';
 
 export type SignalAspect = 'green' | 'yellow' | 'red';
 
@@ -165,6 +166,7 @@ export class RailwayOperations {
   private baseSpeedZones: SpeedZone[] = [];
   private baseSignalAspects = new Map<string, SignalAspect>();
   private brakingBoardsGroup = new THREE.Group();
+  private comfort = new ComfortTracker();
 
   constructor(route: RouteData) {
     this.route = route;
@@ -248,6 +250,7 @@ export class RailwayOperations {
     this.prevS = startS;
     this.resetCountdownForTarget(false);
     this.overspeedTimer = 0;
+    this.comfort.reset();
   }
 
   public clearScriptedLevel(): void {
@@ -261,6 +264,7 @@ export class RailwayOperations {
       sig.spadTriggered = false;
       this.applySignalVisual(sig);
     }
+    this.comfort.reset();
   }
 
   private loadSave(): void {
@@ -558,6 +562,7 @@ export class RailwayOperations {
   public setTargetStationByIndex(idx: number, currentS: number, fromTeleport = false): void {
     this.targetStationIdx = ((idx % this.route.stations.length) + this.route.stations.length) % this.route.stations.length;
     this.prevS = currentS;
+    this.comfort.reset();
     this.resetCountdownForTarget(fromTeleport);
   }
 
@@ -717,6 +722,9 @@ export class RailwayOperations {
     if (physics.state.distanceDrivenM > 1) {
       this.countdownSec = Math.max(-999, this.countdownSec - dt);
     }
+    if (!this.scriptedMode && dt > 0) {
+      this.comfort.step(dt, physics.state.accelMs2, speedMPH);
+    }
 
     let boardingActive = false;
     if (!this.scriptedMode && inStopZone && speedMPH < 0.85) {
@@ -725,11 +733,10 @@ export class RailwayOperations {
       if (this.boardingTimer >= 4.0) {
         const payEligible = isLegPayEligible(this.legTeleported, this.legDrivenM, this.legDistanceM);
         if (payEligible) {
-          // Compute rich 1936 passenger comfort & punctuality score!
+          // Compute rich 1936 passenger comfort & punctuality score (unified ComfortTracker model)
           const accuracyPts = Math.round(Math.max(0, 1 - Math.abs(signedOffsetM) / (targetSt.platformLen * 0.55)) * 35);
           const punctualPts = this.countdownSec >= 0 ? 35 : Math.max(5, Math.round(35 + this.countdownSec * 0.35));
-          const smoothPenalty = Math.max(0, (physics.state.decelPeakMs2 - 0.65) * 45);
-          const smoothPct = Math.round(Math.max(20, Math.min(100, physics.state.joltScore - smoothPenalty)));
+          const smoothPct = Math.round(Math.max(20, Math.min(100, this.comfort.scorePct)));
           const smoothPts = Math.round(smoothPct * 0.35);
           const cleanBonus = this.stopViolations === 0 ? 25 : 0;
           const payout = 35 + accuracyPts + punctualPts + smoothPts + cleanBonus;
@@ -751,6 +758,7 @@ export class RailwayOperations {
           physics.state.waterLevel = Math.max(physics.state.waterLevel, 96);
         }
         physics.resetSmoothStopTracker();
+        this.comfort.reset();
         this.targetStationIdx = (this.targetStationIdx + 1) % this.route.stations.length;
         this.prevS = s;
         this.resetCountdownForTarget(false);

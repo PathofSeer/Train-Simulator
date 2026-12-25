@@ -48,8 +48,7 @@ export interface SteamPhysicsState {
   speedMPH: number;         // absolute or signed? signed * 2.23694
   absSpeedMPH: number;
   accelMs2: number;
-  decelPeakMs2: number;     // peak braking decel since last stop (smooth-stop scoring)
-  joltScore: number;        // 0..100 comfort rating from gentle braking/acceleration
+  decelPeakMs2: number;     // peak braking decel since last stop (Callum heavy-brake callout)
   distanceDrivenM: number;
 
   // Forces (kN)
@@ -125,8 +124,6 @@ export class SteamPhysics {
     locoEffMul: 1.0,
     snowdriftDragN: 0,
   };
-  private lastAccelMs2 = 0;
-
   constructor(startS: number, modsOverride?: Partial<PhysicsModifiers>) {
     if (modsOverride) this.mods = { ...this.mods, ...modsOverride };
     this.state = {
@@ -136,7 +133,6 @@ export class SteamPhysics {
       absSpeedMPH: 0,
       accelMs2: 0,
       decelPeakMs2: 0,
-      joltScore: 100,
       distanceDrivenM: 0,
 
       tractiveForceKN: 0,
@@ -212,7 +208,6 @@ export class SteamPhysics {
     st.absSpeedMPH = 0;
     st.accelMs2 = 0;
     st.decelPeakMs2 = 0;
-    st.joltScore = 100;
     st.distanceDrivenM = 0;
     st.tractiveForceKN = 0;
     st.gradeForceKN = 0;
@@ -244,7 +239,6 @@ export class SteamPhysics {
     st.overfireCount = 0;
     st.timeSinceShovelSec = 12;
     st.overfirePenaltySec = 0;
-    this.lastAccelMs2 = 0;
   }
 
   public refillSupplies(): void {
@@ -255,7 +249,6 @@ export class SteamPhysics {
 
   public resetSmoothStopTracker(): void {
     this.state.decelPeakMs2 = 0;
-    this.state.joltScore = 100;
   }
 
   public jumpToS(newS: number, zeroSpeed = true): void {
@@ -374,9 +367,11 @@ export class SteamPhysics {
 
     if (st.boilerPSI >= safetyPsi) {
       st.safetyValveActive = true;
-      st.boilerPSI -= (st.boilerPSI - safetyPsi) * 1.4 * dt + 1.8 * dt;
-    } else {
-      st.safetyValveActive = st.boilerPSI > safetyPsi - 2;
+    } else if (st.boilerPSI <= safetyPsi - 2.5) {
+      st.safetyValveActive = false;
+    }
+    if (st.safetyValveActive) {
+      st.boilerPSI -= Math.max(0, st.boilerPSI - safetyPsi) * 1.4 * dt + 1.8 * dt;
     }
     st.boilerPSI = clamp(st.boilerPSI, 45, safetyPsi + 20);
 
@@ -455,9 +450,10 @@ export class SteamPhysics {
       }
     }
 
-    // Wheelslip check: high torque exceeding rail grip at low speed or damp grades!
-    if (rawTractiveN > adhLimitN * 0.96 && st.effRegulator > 0.25 && absV < 14) {
-      const excess = clamp((rawTractiveN - adhLimitN * 0.92) / (adhLimitN * 0.45), 0, 1);
+    // Wheelslip check: high torque (scaled by loco & superheater!) exceeding rail grip at low speed or damp grades
+    const scaledTractiveN = rawTractiveN * teScale;
+    if (scaledTractiveN > adhLimitN * 0.96 && st.effRegulator > 0.25 && absV < 14) {
+      const excess = clamp((scaledTractiveN - adhLimitN * 0.92) / (adhLimitN * 0.45), 0, 1);
       st.wheelSlip = clamp(lerp(st.wheelSlip, 0.35 + excess * 0.65, dt * 6), 0, 1);
       st.slipActive = true;
     } else {
@@ -467,7 +463,7 @@ export class SteamPhysics {
 
     // Effective tractive force drops significantly during active wheelslip until eased/sanded
     const slipPenalty = st.slipActive ? lerp(1.0, 0.42, st.wheelSlip) : 1.0;
-    const appliedTractiveN = dirSign * Math.min(rawTractiveN * teScale, adhLimitN * 1.06) * slipPenalty;
+    const appliedTractiveN = dirSign * Math.min(scaledTractiveN, adhLimitN * 1.06) * slipPenalty;
 
     // Gradient gravity force (+ uphill resists forward motion; Larger Boiler adds +6t/lvl water mass)
     const massKg = (this.mods.massTons + this.mods.boilerLvl * 6) * 1000;
@@ -515,15 +511,11 @@ export class SteamPhysics {
       st.accelMs2 = (st.speedMs - prevV) / dt;
     }
 
-    // Track peak braking deceleration & jerk/jolt comfort for smooth-stop scoring
+    // Track peak braking deceleration for Callum's heavy-brake callout
     if (st.speedMs > 0.25 && st.accelMs2 < -0.05) {
       const decel = -st.accelMs2;
       if (decel > st.decelPeakMs2) st.decelPeakMs2 = decel;
-      const jerk = Math.abs(st.accelMs2 - this.lastAccelMs2) / dt;
-      if (jerk > 1.8) st.joltScore = clamp(st.joltScore - jerk * dt * 1.4, 25, 100);
-      if (input.emergencyBrake) st.joltScore = clamp(st.joltScore - 18 * dt, 20, 100);
     }
-    this.lastAccelMs2 = st.accelMs2;
 
     // Advance along closed 20.44 km route loop
     const deltaS = st.speedMs * dt;
