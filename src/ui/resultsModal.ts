@@ -1,0 +1,129 @@
+import type { LevelScoreBreakdown } from '../game/levelTypes';
+
+function fmtSignedSec(sec: number): string {
+  const s = Math.round(sec);
+  if (Math.abs(s) <= 1) return 'On time';
+  return s > 0 ? `+${s} s late` : `${s} s early`;
+}
+
+function fmtSignedM(m: number): string {
+  const r = Math.round(m);
+  if (r === 0) return 'Dead on mark';
+  return r > 0 ? `${r} m short` : `${-r} m past`;
+}
+
+export class ResultsModal {
+  public isOpen = false;
+  private root: HTMLElement;
+  private bodyEl: HTMLElement;
+  private titleEl: HTMLElement;
+  private badgeEl: HTMLElement;
+  private onRetry: () => void;
+  private onLogbook: () => void;
+  private onFreeRoam: () => void;
+  private onTogglePause: (paused: boolean) => void;
+
+  constructor(
+    container: HTMLElement,
+    opts: {
+      onRetry: () => void;
+      onLogbook: () => void;
+      onFreeRoam: () => void;
+      onTogglePause: (paused: boolean) => void;
+    }
+  ) {
+    this.onRetry = opts.onRetry;
+    this.onLogbook = opts.onLogbook;
+    this.onFreeRoam = opts.onFreeRoam;
+    this.onTogglePause = opts.onTogglePause;
+
+    this.root = document.createElement('div');
+    this.root.id = 'results-modal';
+    this.root.className = 'brass-modal hidden';
+    this.root.innerHTML = `
+      <div class="modal-card panel" style="max-width:480px;">
+        <div class="modal-head">
+          <div>
+            <div class="modal-eyebrow">Run Complete</div>
+            <h2 id="res-title" class="modal-title">The Glenmore Stopper</h2>
+          </div>
+          <span id="res-badge" class="modal-badge">0 / 100</span>
+        </div>
+        <div id="res-body" class="modal-scroll"></div>
+        <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;padding-top:4px;border-top:1px solid rgba(197,151,62,0.3);">
+          <button id="res-free" class="brass-btn" type="button">Free Roam</button>
+          <button id="res-log" class="brass-btn" type="button">Logbook</button>
+          <button id="res-retry" class="brass-btn active" type="button">Retry</button>
+        </div>
+      </div>
+    `;
+    container.appendChild(this.root);
+    this.bodyEl = this.root.querySelector('#res-body')!;
+    this.titleEl = this.root.querySelector('#res-title')!;
+    this.badgeEl = this.root.querySelector('#res-badge')!;
+
+    this.root.querySelector('#res-retry')!.addEventListener('click', () => {
+      this.setOpen(false);
+      this.onRetry();
+    });
+    this.root.querySelector('#res-log')!.addEventListener('click', () => {
+      this.setOpen(false);
+      this.onLogbook();
+    });
+    this.root.querySelector('#res-free')!.addEventListener('click', () => {
+      this.setOpen(false);
+      this.onFreeRoam();
+    });
+  }
+
+  public show(title: string, r: LevelScoreBreakdown, bestScore: number): void {
+    this.titleEl.textContent = title;
+    const medalTxt = r.failed ? 'FAILED' : r.medal === 'none' ? 'NO MEDAL' : r.medal.toUpperCase();
+    this.badgeEl.textContent = r.failed ? 'FAILED' : `${r.total} / 100`;
+
+    const partRow = (label: string, val: number, max: number, detail: string, isWeak: boolean) => {
+      const pct = Math.max(0, Math.min(100, Math.round((val / max) * 100)));
+      return `
+        <div class="res-part${isWeak ? ' weak' : ''}">
+          <div class="res-part-top">
+            <span><strong>${label}</strong> <small style="color:#d8c394;">${detail}</small></span>
+            <span><strong>${val}</strong> / ${max}</span>
+          </div>
+          <div class="vital-track"><div class="vital-fill${isWeak ? ' low' : ''}" style="width:${pct}%"></div></div>
+        </div>
+      `;
+    };
+
+    const failBanner = r.failed
+      ? `<div class="res-fail">${r.failReason ?? 'Run failed — overshot station.'}</div>`
+      : '';
+    const fireNote = r.shovelsUsed > 0
+      ? `<div class="res-meta">Shovels used: ${r.shovelsUsed}${r.overfireCount > 0 ? ` (${r.overfireCount} overfire)` : ''}</div>`
+      : '';
+
+    this.bodyEl.innerHTML = `
+      ${failBanner}
+      <div class="res-summary">
+        <span class="medal-tag ${r.medal}">${medalTxt}</span>
+        <span class="res-best">Best: ${bestScore} / 100</span>
+      </div>
+      <div class="res-parts">
+        ${partRow('Stop Accuracy', r.stopAccuracy, 40, fmtSignedM(r.stopOffsetM), r.weakestCategory === 'stopAccuracy')}
+        ${partRow('Punctuality', r.punctuality, 20, fmtSignedSec(r.timeDeltaSec), r.weakestCategory === 'punctuality')}
+        ${partRow('Comfort', r.comfort, 25, `${r.comfortPct}% smooth`, r.weakestCategory === 'comfort')}
+        ${partRow('Line Discipline', r.discipline, 15, `${r.spadCount ? `${r.spadCount} SPAD` : ''}${r.deerHit ? ' Deer hit' : ''}${r.overspeedSec > 0.5 ? ` ${Math.round(r.overspeedSec)}s over` : (!r.spadCount && !r.deerHit ? 'Clean' : '')}`.trim(), r.weakestCategory === 'discipline')}
+      </div>
+      ${fireNote}
+      <div class="res-tip"><span class="callum-name">Callum:</span> ${r.callumTip}</div>
+    `;
+
+    this.setOpen(true);
+  }
+
+  public setOpen(open: boolean): void {
+    if (this.isOpen === open) return;
+    this.isOpen = open;
+    this.root.classList.toggle('hidden', !open);
+    this.onTogglePause(open);
+  }
+}

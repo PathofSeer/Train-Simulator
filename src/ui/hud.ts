@@ -7,6 +7,8 @@ import type { SeasonId, TimeOfDayPreset } from '../world/atmosphere';
 import type { WeatherPreset } from '../world/weather';
 import type { MomentId } from '../career/moments';
 import { formatSignedStationDistance } from '../world/operationsLogic';
+import type { LevelHudSnapshot } from '../game/runner';
+import type { GradientStripSample } from '../game/scoring';
 
 export type CameraMode = 'cab' | 'chase' | 'trackside' | 'drone' | 'passenger';
 
@@ -30,6 +32,7 @@ export interface HudCallbacks {
   onModeToggle(): void;
   onEasyLever(val: number): void;
   onSetBackToggle(): void;
+  onLevelRetry(): void;
   onRegulator(val: number): void;
   onReverser(val: number): void;
   onBrake(val: number): void;
@@ -68,6 +71,8 @@ export interface HudUpdateData {
   totalLength: number;
   fps: number;
   cameraMode: CameraMode;
+  level: LevelHudSnapshot | null;
+  gradientAhead: GradientStripSample[];
 }
 
 interface BrassGaugeHandle {
@@ -255,6 +260,13 @@ export class DrivingHud {
   private btnSandersEasy: HTMLButtonElement;
   private btnSandersDrv: HTMLButtonElement;
   private btnSetBack: HTMLButtonElement;
+  private btnLevelRetry!: HTMLButtonElement;
+  private levelStrip!: HTMLElement;
+  private gradStripSvg!: SVGSVGElement;
+  private comfortFill!: HTMLElement;
+  private comfortLbl!: HTMLElement;
+  private approachBanner!: HTMLElement;
+  private promptBanner!: HTMLElement;
   private btnInjector: HTMLButtonElement;
   private btnEmergency: HTMLButtonElement;
   private btnWhistleEasy: HTMLButtonElement;
@@ -323,6 +335,7 @@ export class DrivingHud {
 
         <div id="top-right-bar">
           <button id="btn-mode-toggle" class="brass-btn active" type="button" data-tip="Toggle Easy Mode (single lever) and Driver Mode (full steam controls)">Easy Mode</button>
+          <button id="btn-level-retry" class="brass-btn compact hidden" type="button" data-tip="Restart current level cleanly">Retry</button>
           <button id="btn-logbook" class="brass-btn compact" type="button" data-tip="1936 Driver's Logbook & Career Runs (L)">Log</button>
           <button id="btn-depot" class="brass-btn compact" type="button" data-tip="Locomotive Depot — Upgrades & Heritage Engines (D)">Depot</button>
           <button id="btn-map" class="brass-btn compact" type="button" data-tip="Interactive 20 km Route Map (M)">Map</button>
@@ -335,6 +348,18 @@ export class DrivingHud {
       </div>
 
       <div id="banner-stack">
+        <div id="level-hud-strip" class="panel hidden">
+          <div class="grad-strip-wrap" data-tip="Upcoming gradient over the next 1.5 km">
+            <span class="lvl-mini-lbl">Next 1.5 km</span>
+            <svg id="grad-strip-svg" viewBox="0 0 150 28" aria-label="Upcoming gradient strip"></svg>
+          </div>
+          <div class="comfort-wrap" data-tip="Passenger comfort — ease brakes smoothly before stopping">
+            <div class="vital-lbl"><span>Comfort</span><span id="comfort-lbl">100%</span></div>
+            <div class="vital-track"><div id="comfort-fill" class="vital-fill"></div></div>
+          </div>
+        </div>
+        <div id="approach-banner" class="hud-banner approach hidden"></div>
+        <div id="prompt-banner" class="hud-banner prompt hidden"></div>
         <div id="onboarding-hint" class="hud-banner">Push lever forward to depart</div>
         <div id="slip-banner" class="hud-banner warn hidden">WHEELSLIP! Ease power or engage Sanders</div>
         <div id="toast-banner" class="hud-banner hidden"></div>
@@ -584,6 +609,13 @@ export class DrivingHud {
     this.btnSandersEasy = root.querySelector('#btn-sand-easy')!;
     this.btnSandersDrv = root.querySelector('#btn-sand-drv')!;
     this.btnSetBack = root.querySelector('#btn-setback')!;
+    this.btnLevelRetry = root.querySelector('#btn-level-retry')!;
+    this.levelStrip = root.querySelector('#level-hud-strip')!;
+    this.gradStripSvg = root.querySelector('#grad-strip-svg')!;
+    this.comfortFill = root.querySelector('#comfort-fill')!;
+    this.comfortLbl = root.querySelector('#comfort-lbl')!;
+    this.approachBanner = root.querySelector('#approach-banner')!;
+    this.promptBanner = root.querySelector('#prompt-banner')!;
     this.btnInjector = root.querySelector('#btn-injector')!;
     this.btnEmergency = root.querySelector('#btn-estop')!;
     this.btnWhistleEasy = root.querySelector('#btn-whistle-easy')!;
@@ -816,6 +848,10 @@ export class DrivingHud {
     this.btnSandersEasy.addEventListener('click', toggleSand);
     this.btnSandersDrv.addEventListener('click', toggleSand);
     this.btnSetBack.addEventListener('click', () => this.callbacks.onSetBackToggle());
+    this.btnLevelRetry.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.callbacks.onLevelRetry();
+    });
     this.btnInjector.addEventListener('click', () => this.callbacks.onInjectorToggle());
     this.root.querySelector('#btn-coal')!.addEventListener('click', () => this.callbacks.onCoal());
     this.btnEmergency.addEventListener('click', () => this.callbacks.onEmergency());
@@ -966,8 +1002,64 @@ export class DrivingHud {
       if (!this.isScrubbing) this.scrubber.value = String(Math.round(p.s));
     }
 
+    // Phase 4 Level HUD widgets (gradient strip, comfort meter, 500m signed countdown, first-run prompts)
+    const lvl = d.level;
+    this.btnLevelRetry.classList.toggle('hidden', !lvl);
+    this.levelStrip.classList.toggle('hidden', !lvl);
+    if (lvl) {
+      this.comfortLbl.textContent = `${lvl.comfortPct}%`;
+      this.comfortFill.style.width = `${lvl.comfortPct}%`;
+      this.comfortFill.classList.toggle('low', lvl.comfortPct < 60);
+
+      // Build compact 15-bar 1.5 km gradient strip SVG
+      const bars = d.gradientAhead;
+      const bw = 150 / Math.max(1, bars.length);
+      let svgHtml = '<line x1="0" y1="14" x2="150" y2="14" stroke="rgba(243,210,133,0.35)" stroke-width="0.8"/>';
+      for (let i = 0; i < bars.length; i++) {
+        const g = bars[i].gradePct;
+        const mag = Math.min(12, Math.max(1.8, Math.abs(g) * 4.5));
+        const x = (i * bw + 0.6).toFixed(1);
+        const w = Math.max(1, bw - 1.2).toFixed(1);
+        const y = (g >= 0 ? 14 - mag : 14).toFixed(1);
+        const fill = bars[i].isStop
+          ? '#5eff87'
+          : bars[i].onBridge
+            ? '#7fd8ff'
+            : Math.abs(g) >= 2.2
+              ? '#e05a47'
+              : g > 0.35
+                ? '#e6b84d'
+                : '#72b86a';
+        svgHtml += `<rect x="${x}" y="${y}" width="${w}" height="${mag.toFixed(1)}" rx="1" fill="${fill}"/>`;
+      }
+      this.gradStripSvg.innerHTML = svgHtml;
+
+      // Signed approach countdown from 500 m out
+      if (lvl.showApproachCountdown && !lvl.finished) {
+        const off = lvl.signedDistToFinishM;
+        this.approachBanner.classList.remove('hidden');
+        this.approachBanner.classList.toggle('past', off < -0.5);
+        this.approachBanner.textContent = off < -0.5
+          ? `${Math.round(-off)} m PAST STOP`
+          : `${Math.round(Math.max(0, off))} m to STOP`;
+      } else {
+        this.approachBanner.classList.add('hidden');
+      }
+
+      // First-run contextual prompt
+      if (lvl.activePrompt && !lvl.finished) {
+        this.promptBanner.classList.remove('hidden');
+        this.promptBanner.textContent = lvl.activePrompt.text;
+      } else {
+        this.promptBanner.classList.add('hidden');
+      }
+    } else {
+      this.approachBanner.classList.add('hidden');
+      this.promptBanner.classList.add('hidden');
+    }
+
     // Banners
-    this.onboardingHint.classList.toggle('hidden', d.onboardingComplete || p.absSpeedMPH >= 1.2);
+    this.onboardingHint.classList.toggle('hidden', Boolean(lvl) || d.onboardingComplete || p.absSpeedMPH >= 1.2);
     if (p.slipActive) {
       this.slipBanner.classList.remove('hidden');
       this.slipBanner.textContent = d.sanders
