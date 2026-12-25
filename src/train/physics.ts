@@ -342,7 +342,7 @@ export class SteamPhysics {
     const speedTaper = 1 / (1 + Math.pow(absV / 17.5, 1.35) * (0.45 + absCutoff * 0.65));
     // Low-cutoff efficiency boost at higher speeds
     const highSpeedBonus = absCutoff < 0.45 && absV > 8 ? 1.12 : 1.0;
-    const rawTractiveN =
+    let rawTractiveN =
       st.effRegulator * cutoffFactor * pFactor * speedTaper * highSpeedBonus * 218_000;
 
     // Climb-only tractive & adhesion bonus (keeps gravity honest uphill and downhill)
@@ -354,6 +354,20 @@ export class SteamPhysics {
     // Adhesion limit (kN)
     const adhLimitN = LOCO_ADHESIVE_KG * GRAVITY * st.railAdhesion * climbBonusMul;
     st.adhesionLimitKN = adhLimitN / 1000;
+
+    // Easy-mode gentle start: keep tractive effort below adhesion on dry/mist rail
+    const gentleWeather = railWetness <= 0.25 && snowCover <= 0.05;
+    if (input.mode === 'easy' && gentleWeather && st.effRegulator > 0) {
+      const tePerUnitReg = cutoffFactor * pFactor * speedTaper * highSpeedBonus * 218_000 * Math.max(1, teScale);
+      if (tePerUnitReg > 0) {
+        const safeReg = (adhLimitN * 0.90) / tePerUnitReg;
+        if (st.effRegulator > safeReg) {
+          st.effRegulator = clamp(safeReg, 0, 1);
+          rawTractiveN =
+            st.effRegulator * cutoffFactor * pFactor * speedTaper * highSpeedBonus * 218_000;
+        }
+      }
+    }
 
     // Wheelslip check: high torque exceeding rail grip at low speed or damp grades!
     if (rawTractiveN > adhLimitN * 0.96 && st.effRegulator > 0.25 && absV < 14) {
