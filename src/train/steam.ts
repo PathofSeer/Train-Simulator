@@ -4,17 +4,16 @@ import type { SteamPhysicsState } from './physics';
 import type { LocomotiveRig } from './locomotive';
 
 interface SteamParticle {
-  sprite: THREE.Sprite;
-  mat: THREE.SpriteMaterial;
   active: boolean;
   age: number;
   maxAge: number;
+  pos: THREE.Vector3;
   vel: THREE.Vector3;
   startScale: number;
   endScale: number;
   startOpacity: number;
   isTunnelSteam: boolean;
-  baseColor: THREE.Color;
+  color: THREE.Color; // linear RGB
 }
 
 const POOL_SIZE_BY_TIER: Record<QualityTierId, number> = {
@@ -24,16 +23,24 @@ const POOL_SIZE_BY_TIER: Record<QualityTierId, number> = {
   mobile: 46,
 };
 
+const HARD_MAX = 150;
+
 /**
- * Pooled, zero-allocation billowing steam & smoke particle system:
+ * Single-draw-call instanced billboard steam & smoke particle system (zero per-frame allocations):
+ *  - Uses camera-facing InstancedMesh quads (never THREE.Points, avoiding gl_PointSize clipping)
  *  - Chimney chuffs locked to wheel quarter-revolutions (4 per driver turn!)
  *  - Dark soot plume briefly after coal stoking
  *  - Dedicated crisp white jets for Whistle, Safety Valve (>195 PSI), and Cylinder Cocks
- *  - Open-air crosswind drift on viaducts/moors
- *  - Tunnel steam trapping & swirl along the crown inside Ben Kestrel Spiral Tunnel!
+ *  - Open-air crosswind drift on viaducts/moors & tunnel crown trapping inside Ben Kestrel
  */
 export class SteamParticleSystem {
   public group: THREE.Group;
+  private mesh: THREE.InstancedMesh;
+  private posScaleAttr: THREE.InstancedBufferAttribute;
+  private colorAlphaAttr: THREE.InstancedBufferAttribute;
+  private posScaleArr: Float32Array;
+  private colorAlphaArr: Float32Array;
+
   private pool: SteamParticle[] = [];
   private maxActive: number;
   private lastQuarterIdx = 0;
@@ -51,37 +58,79 @@ export class SteamParticleSystem {
     this.group.name = 'steam_particle_pool';
     this.maxActive = POOL_SIZE_BY_TIER[qualityId];
 
-    // Pre-allocate max possible pool (150) once with zero runtime allocations
-    const hardMax = 150;
-    for (let i = 0; i < hardMax; i++) {
-      const mat = new THREE.SpriteMaterial({
-        map: smokeTex,
-        transparent: true,
-        opacity: 0,
-        depthWrite: false,
-        color: 0xf4f2ee,
-      });
-      const sprite = new THREE.Sprite(mat);
-      sprite.visible = false;
-      this.group.add(sprite);
+    const geo = new THREE.PlaneGeometry(1, 1);
+    this.posScaleArr = new Float32Array(HARD_MAX * 4);
+    this.colorAlphaArr = new Float32Array(HARD_MAX * 4);
+    this.posScaleAttr = new THREE.InstancedBufferAttribute(this.posScaleArr, 4);
+    this.posScaleAttr.setUsage(THREE.DynamicDrawUsage);
+    this.colorAlphaAttr = new THREE.InstancedBufferAttribute(this.colorAlphaArr, 4);
+    this.colorAlphaAttr.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('aPosScale', this.posScaleAttr);
+    geo.setAttribute('aColorAlpha', this.colorAlphaAttr);
+
+    const mat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: {
+        uMap: { value: smokeTex },
+      },
+      vertexShader: /* glsl */ `
+        attribute vec4 aPosScale;
+        attribute vec4 aColorAlpha;
+        varying vec2 vUv;
+        varying vec4 vColorAlpha;
+        void main() {
+          vUv = uv;
+          vColorAlpha = aColorAlpha;
+          float sc = aColorAlpha.a > 0.002 ? aPosScale.w : 0.0;
+          vec3 camRight = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
+          vec3 camUp    = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
+          vec3 wp = aPosScale.xyz + (camRight * position.x + camUp * position.y) * sc;
+          gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D uMap;
+        varying vec2 vUv;
+        varying vec4 vColorAlpha;
+        void main() {
+          if (vColorAlpha.a <= 0.002) discard;
+          vec4 tex = texture2D(uMap, vUv);
+          float alpha = tex.a * vColorAlpha.a;
+          if (alpha <= 0.004) discard;
+          gl_FragColor = vec4(tex.rgb * vColorAlpha.rgb, alpha);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `,
+    });
+
+    this.mesh = new THREE.InstancedMesh(geo, mat, HARD_MAX);
+    this.mesh.frustumCulled = false;
+    this.mesh.count = this.maxActive;
+    const identity = new THREE.Matrix4();
+    for (let i = 0; i < HARD_MAX; i++) {
+      this.mesh.setMatrixAt(i, identity);
       this.pool.push({
-        sprite,
-        mat,
         active: false,
         age: 0,
         maxAge: 2,
+        pos: new THREE.Vector3(),
         vel: new THREE.Vector3(),
         startScale: 0.6,
         endScale: 3.5,
         startOpacity: 0.5,
         isTunnelSteam: false,
-        baseColor: new THREE.Color(0xf4f2ee),
+        color: new THREE.Color(0xf4f2ee),
       });
     }
+    this.mesh.instanceMatrix.needsUpdate = true;
+    this.group.add(this.mesh);
   }
 
   public setQuality(qualityId: QualityTierId): void {
     this.maxActive = POOL_SIZE_BY_TIER[qualityId];
+    this.mesh.count = this.maxActive;
   }
 
   public triggerCoalSoot(): void {
@@ -100,8 +149,9 @@ export class SteamParticleSystem {
     colorHex: number,
     inTunnel: boolean
   ): void {
-    const p = this.pool[this.cursor];
-    this.cursor = (this.cursor + 1) % this.maxActive;
+    const idx = this.cursor;
+    const p = this.pool[idx];
+    this.cursor = (idx + 1) % this.maxActive;
     p.active = true;
     p.age = 0;
     p.maxAge = maxAge;
@@ -109,13 +159,19 @@ export class SteamParticleSystem {
     p.endScale = endScale;
     p.startOpacity = opacity;
     p.isTunnelSteam = inTunnel;
-    p.baseColor.setHex(colorHex);
-    p.mat.color.setHex(colorHex);
-    p.mat.opacity = opacity;
+    p.color.setHex(colorHex); // converted to linear working color space by Three.js
     p.vel.set(vx, vy, vz);
-    p.sprite.position.copy(worldPos);
-    p.sprite.scale.setScalar(startScale);
-    p.sprite.visible = true;
+    p.pos.copy(worldPos);
+
+    const o = idx * 4;
+    this.posScaleArr[o] = worldPos.x;
+    this.posScaleArr[o + 1] = worldPos.y;
+    this.posScaleArr[o + 2] = worldPos.z;
+    this.posScaleArr[o + 3] = startScale;
+    this.colorAlphaArr[o] = p.color.r;
+    this.colorAlphaArr[o + 1] = p.color.g;
+    this.colorAlphaArr[o + 2] = p.color.b;
+    this.colorAlphaArr[o + 3] = opacity;
   }
 
   public update(
@@ -241,46 +297,56 @@ export class SteamParticleSystem {
       }
     }
 
-    // Advance all active pooled sprites
+    // Advance all active pooled particles in-place into dynamic GPU attributes
     const crownY = trackY + 6.1;
-    for (let i = 0; i < this.pool.length; i++) {
+    let dirty = false;
+    for (let i = 0; i < HARD_MAX; i++) {
       const p = this.pool[i];
       if (!p.active) continue;
+      dirty = true;
+      const o = i * 4;
       if (i >= this.maxActive) {
         p.active = false;
-        p.sprite.visible = false;
+        this.colorAlphaArr[o + 3] = 0;
         continue;
       }
       p.age += dt;
       if (p.age >= p.maxAge) {
         p.active = false;
-        p.sprite.visible = false;
+        this.colorAlphaArr[o + 3] = 0;
         continue;
       }
       const t = p.age / p.maxAge;
 
       if (p.isTunnelSteam) {
-        // Trap exhaust under Ben Kestrel tunnel crown & swirl back past cab windows!
-        p.sprite.position.addScaledVector(p.vel, dt);
-        if (p.sprite.position.y > crownY) {
-          p.sprite.position.y = crownY;
+        p.pos.addScaledVector(p.vel, dt);
+        if (p.pos.y > crownY) {
+          p.pos.y = crownY;
           p.vel.y = -0.35 - Math.random() * 0.35;
           p.vel.x += (Math.random() - 0.5) * 3.2;
           p.vel.z += (Math.random() - 0.5) * 3.2;
         }
         p.vel.multiplyScalar(Math.max(0, 1 - dt * 0.45));
       } else {
-        // Open-air crosswind drift & buoyant cooling rise
         p.vel.x += (this.tmpWind.x - p.vel.x) * dt * 0.55;
         p.vel.z += (this.tmpWind.z - p.vel.z) * dt * 0.55;
         p.vel.y *= Math.max(0, 1 - dt * 0.48);
-        p.sprite.position.addScaledVector(p.vel, dt);
+        p.pos.addScaledVector(p.vel, dt);
       }
 
       const sc = p.startScale + (p.endScale - p.startScale) * Math.pow(t, 0.72);
-      p.sprite.scale.setScalar(sc);
       const fade = t < 0.14 ? t / 0.14 : Math.pow(1 - (t - 0.14) / 0.86, 1.35);
-      p.mat.opacity = p.startOpacity * fade;
+
+      this.posScaleArr[o] = p.pos.x;
+      this.posScaleArr[o + 1] = p.pos.y;
+      this.posScaleArr[o + 2] = p.pos.z;
+      this.posScaleArr[o + 3] = sc;
+      this.colorAlphaArr[o + 3] = p.startOpacity * fade;
+    }
+
+    if (dirty) {
+      this.posScaleAttr.needsUpdate = true;
+      this.colorAlphaAttr.needsUpdate = true;
     }
   }
 }
