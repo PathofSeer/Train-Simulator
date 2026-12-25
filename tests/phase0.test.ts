@@ -27,7 +27,7 @@ function easyInput(easyLever: number): PhysicsInput {
 test('route builds a valid finite closed ~20.4 km loop', () => {
   const route = buildRoute();
   assert.ok(route.totalLength > 20_000 && route.totalLength < 21_000, `unexpected length ${route.totalLength}`);
-  assert.equal(route.stations.length, 4);
+  assert.equal(route.stations.length, 5);
   assert.equal(route.viaducts.length, 2);
   assert.ok(route.samples.length > 4000);
 
@@ -74,7 +74,7 @@ test('SteamPhysics accelerates, holds at rest, and resets cleanly on jumpToS', (
 test('sim harness reports finite deterministic baseline metrics', () => {
   const route = buildRoute();
   const audit = auditRoute(route);
-  assert.equal(audit.stations.length, 4);
+  assert.equal(audit.stations.length, 5);
   assert.ok(audit.maxAbsGradePct > 0);
 
   const b1 = measureBrakingDistance(40, 'service', 300);

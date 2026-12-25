@@ -127,7 +127,8 @@ export class SteamPhysics {
   };
   private lastAccelMs2 = 0;
 
-  constructor(startS: number) {
+  constructor(startS: number, modsOverride?: Partial<PhysicsModifiers>) {
+    if (modsOverride) this.mods = { ...this.mods, ...modsOverride };
     this.state = {
       s: startS,
       speedMs: 0,

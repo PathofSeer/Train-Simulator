@@ -380,15 +380,15 @@ export class HighlandMoments {
       const d = Math.abs(phys.s - this.driftS);
       if (d < 14) {
         this.state.snowdriftDragN = 210_000;
-        if (phys.s > this.driftS + 10) {
-          this.driftCleared = true;
-          this.driftGroup.visible = false;
-          this.state.snowdriftDragN = 0;
-          cb.onSpeak("Clean through the drift! What a grand old engine.");
-          cb.onDiscover('snowdrift', 'Pushed through the winter snowdrift near the Snowy Summit.');
-        }
       } else {
         this.state.snowdriftDragN = 0;
+      }
+      if (phys.s > this.driftS + 10 && phys.s < this.driftS + 60) {
+        this.driftCleared = true;
+        this.driftGroup.visible = false;
+        this.state.snowdriftDragN = 0;
+        cb.onSpeak("Clean through the drift! What a grand old engine.");
+        cb.onDiscover('snowdrift', 'Pushed through the winter snowdrift near the Snowy Summit.');
       }
     } else {
       this.state.snowdriftDragN = 0;
