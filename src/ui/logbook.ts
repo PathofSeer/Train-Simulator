@@ -1,0 +1,98 @@
+import { CAREER_RUNS, type CareerRunDef, type CareerSave } from '../career/runs';
+
+export class LogbookModal {
+  public isOpen = false;
+  private root: HTMLElement;
+  private bodyEl: HTMLElement;
+  private repEl: HTMLElement;
+  private onStartRun: (run: CareerRunDef) => void;
+  private onTogglePause: (paused: boolean) => void;
+
+  constructor(
+    container: HTMLElement,
+    opts: {
+      onStartRun: (run: CareerRunDef) => void;
+      onTogglePause: (paused: boolean) => void;
+    }
+  ) {
+    this.onStartRun = opts.onStartRun;
+    this.onTogglePause = opts.onTogglePause;
+
+    this.root = document.createElement('div');
+    this.root.id = 'logbook-modal';
+    this.root.className = 'brass-modal hidden';
+    this.root.innerHTML = `
+      <div class="modal-card panel">
+        <div class="modal-head">
+          <div>
+            <div class="modal-eyebrow">Caledonian Heritage Line • 1936</div>
+            <h2 class="modal-title">Driver's Logbook</h2>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span id="lb-rep" class="modal-badge">Rep 50</span>
+            <button id="lb-close" class="brass-btn compact" type="button">Close</button>
+          </div>
+        </div>
+        <div id="lb-body" class="modal-scroll"></div>
+      </div>
+    `;
+    container.appendChild(this.root);
+    this.bodyEl = this.root.querySelector('#lb-body')!;
+    this.repEl = this.root.querySelector('#lb-rep')!;
+    this.root.querySelector('#lb-close')!.addEventListener('click', () => this.setOpen(false));
+    this.root.addEventListener('click', (e) => {
+      if (e.target === this.root) this.setOpen(false);
+    });
+  }
+
+  public render(save: CareerSave, pounds: number): void {
+    this.repEl.textContent = `Rep ${Math.round(save.reputation)} • £${pounds}`;
+    const runsHtml = CAREER_RUNS.map((r) => {
+      const m = save.medals[r.id];
+      const medalBadge = m && m !== 'none' ? `<span class="medal-tag ${m}">${m.toUpperCase()}</span>` : '';
+      return `
+        <div class="log-run-card">
+          <div class="log-run-top">
+            <div>
+              <strong>${r.title}</strong> ${medalBadge}
+              <div class="log-run-sub">${r.subtitle} • ${r.massTons}t</div>
+            </div>
+            <button class="brass-btn active" data-run="${r.id}" type="button">${r.id === 'free' ? 'Drive' : 'Start Run'}</button>
+          </div>
+          <p class="log-run-desc">${r.briefing}</p>
+        </div>
+      `;
+    }).join('');
+
+    const entriesHtml = save.logEntries.slice(-8).reverse()
+      .map((e) => `<li>${e}</li>`).join('');
+
+    this.bodyEl.innerHTML = `
+      <div class="modal-section-lbl">1936 Timetable & Career Runs</div>
+      <div class="log-runs-grid">${runsHtml}</div>
+      <div class="modal-section-lbl" style="margin-top:10px;">Recorded Highland Moments & Mysteries (${save.discoveredMoments.length}/5)</div>
+      <ul class="log-entries">${entriesHtml}</ul>
+    `;
+
+    this.bodyEl.querySelectorAll<HTMLButtonElement>('[data-run]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const run = CAREER_RUNS.find((x) => x.id === btn.dataset.run);
+        if (!run) return;
+        this.setOpen(false);
+        this.onStartRun(run);
+      });
+    });
+  }
+
+  public setOpen(open: boolean, save?: CareerSave, pounds = 100): void {
+    if (this.isOpen === open) return;
+    this.isOpen = open;
+    this.root.classList.toggle('hidden', !open);
+    if (open && save) this.render(save, pounds);
+    this.onTogglePause(open);
+  }
+
+  public toggle(save: CareerSave, pounds: number): void {
+    this.setOpen(!this.isOpen, save, pounds);
+  }
+}

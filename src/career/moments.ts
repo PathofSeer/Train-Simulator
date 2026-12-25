@@ -1,0 +1,321 @@
+import * as THREE from 'three';
+import type { RouteData } from '../world/routeData';
+import type { SteamPhysicsState } from '../train/physics';
+import { clamp, lerp } from '../world/noise';
+
+export type MomentId = 'deer' | 'snowdrift' | 'aurora' | 'ghost' | 'piper';
+
+export interface MomentsCallbacks {
+  onSpeak(line: string): void;
+  onDiscover(id: MomentId, logEntry: string): void;
+  onTriggerBagpipes(): void;
+  onCaption(text: string): void;
+}
+
+export interface MomentsState {
+  auroraTarget: number;     // 0..1 fed to atmosphere.setAuroraOpacity
+  snowdriftDragN: number;   // Extra drag when pushing through summit snowdrift
+  activeLabel: string | null;
+}
+
+function buildStylizedDeer(isStag: boolean): THREE.Group {
+  const g = new THREE.Group();
+  const coat = new THREE.MeshStandardMaterial({ color: 0x7c4a28, roughness: 0.9 });
+  const antler = new THREE.MeshStandardMaterial({ color: 0x3b2a1a, roughness: 0.85 });
+
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.52, 1.25), coat);
+  body.position.y = 1.05;
+  const neck = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.62, 0.28), coat);
+  neck.position.set(0, 1.48, -0.52);
+  neck.rotation.x = -0.35;
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.26, 0.42), coat);
+  head.position.set(0, 1.76, -0.72);
+  g.add(body, neck, head);
+
+  for (const [lx, lz] of [[-0.18, -0.45], [0.18, -0.45], [-0.18, 0.45], [0.18, 0.45]]) {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.92, 0.11), coat);
+    leg.position.set(lx, 0.46, lz);
+    g.add(leg);
+  }
+  if (isStag) {
+    for (const sx of [-1, 1]) {
+      const a1 = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, 0.58, 5), antler);
+      a1.position.set(sx * 0.18, 2.08, -0.68);
+      a1.rotation.z = sx * -0.42;
+      a1.rotation.x = -0.25;
+      const a2 = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.34, 4), antler);
+      a2.position.set(sx * 0.32, 2.18, -0.74);
+      a2.rotation.z = sx * -0.8;
+      g.add(a1, a2);
+    }
+  }
+  return g;
+}
+
+function buildHighlandPiper(): THREE.Group {
+  const g = new THREE.Group();
+  const kilt = new THREE.MeshStandardMaterial({ color: 0x1b4d2e, roughness: 0.9 });
+  const jacket = new THREE.MeshStandardMaterial({ color: 0x1f2630, roughness: 0.85 });
+  const skin = new THREE.MeshStandardMaterial({ color: 0xe3b896, roughness: 0.8 });
+  const wood = new THREE.MeshStandardMaterial({ color: 0x3b2210, roughness: 0.7 });
+
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.75, 0.34), jacket);
+  body.position.y = 1.18;
+  const k = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.38, 0.52, 8), kilt);
+  k.position.y = 0.65;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), skin);
+  head.position.y = 1.72;
+  const bonnet = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.18, 0.12, 8), jacket);
+  bonnet.position.y = 1.88;
+  // Bagpipe drones fanning over left shoulder
+  for (let i = 0; i < 3; i++) {
+    const drone = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.02, 0.92 + i * 0.14, 6), wood);
+    drone.position.set(-0.24 - i * 0.06, 1.85, 0.14);
+    drone.rotation.z = 0.25 + i * 0.12;
+    drone.rotation.x = 0.25;
+    g.add(drone);
+  }
+  g.add(body, k, head, bonnet);
+  return g;
+}
+
+/**
+ * Manages the 5 unforgettable Scripted Highland Moments along the 20.44 km line:
+ *  1. Red Deer Herd at Dusk (blow whistle to scatter safely!)
+ *  2. Snowdrift Breakthrough (heavy summit drag — keep boiler pressure up!)
+ *  3. Northern Lights Over the Summit (shimmering green-and-violet Aurora Borealis)
+ *  4. Foggy-Night Ghost Signal (1919 spectral pale-blue semaphore mystery)
+ *  5. Sunrise Viaduct Piper (lone Highland piper + bagpipes below Glenmore Viaduct)
+ */
+export class HighlandMoments {
+  public readonly group = new THREE.Group();
+  public readonly state: MomentsState = {
+    auroraTarget: 0,
+    snowdriftDragN: 0,
+    activeLabel: null,
+  };
+
+  private route: RouteData;
+  private deerGroup = new THREE.Group();
+  private deerBaseS = 2480;
+  private deerOffset = 0;
+  private deerScattering = false;
+  private deerActive = false;
+
+  private driftGroup = new THREE.Group();
+  private driftS = 16250;
+  private driftActive = false;
+  private driftCleared = false;
+
+  private ghostGroup = new THREE.Group();
+  private ghostS = 9650;
+  private ghostActive = false;
+  private ghostWaitSec = 0;
+  private ghostLogged = false;
+
+  private piperGroup = new THREE.Group();
+  private piperS = 4080;
+  private piperPlayed = false;
+
+  private auroraForced = false;
+  private auroraLevel = 0;
+
+  constructor(route: RouteData) {
+    this.route = route;
+    this.group.name = 'scripted_highland_moments';
+
+    // 1. Red Deer Herd (stag + 2 hinds)
+    const stag = buildStylizedDeer(true);
+    const hind1 = buildStylizedDeer(false);
+    hind1.position.set(1.9, 0, 1.4);
+    hind1.scale.setScalar(0.86);
+    const hind2 = buildStylizedDeer(false);
+    hind2.position.set(-1.6, 0, 2.2);
+    hind2.scale.setScalar(0.82);
+    this.deerGroup.add(stag, hind1, hind2);
+    this.deerGroup.visible = false;
+    this.group.add(this.deerGroup);
+
+    // 2. Summit Snowdrift bank across rails
+    const snowMat = new THREE.MeshStandardMaterial({
+      color: 0xeaf2fa,
+      emissive: 0xc2d4e6,
+      emissiveIntensity: 0.25,
+      roughness: 0.9,
+    });
+    for (let i = 0; i < 6; i++) {
+      const mound = new THREE.Mesh(new THREE.DodecahedronGeometry(1.65 + (i % 2) * 0.4, 1), snowMat);
+      mound.scale.set(2.2, 0.72, 2.6);
+      mound.position.set((i % 2 === 0 ? -0.6 : 0.7), 0.35, -5.0 + i * 2.1);
+      this.driftGroup.add(mound);
+    }
+    this.driftGroup.visible = false;
+    this.group.add(this.driftGroup);
+
+    // 3. Spectral pale-blue 1919 Ghost Signal (Peat Moor)
+    const ghostMat = new THREE.MeshBasicMaterial({
+      color: 0x7fd8ff,
+      transparent: true,
+      opacity: 0.72,
+    });
+    const gPost = new THREE.Mesh(new THREE.BoxGeometry(0.24, 5.2, 0.24), ghostMat);
+    gPost.position.set(2.8, 2.6, 0);
+    const gArm = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.34, 0.14), ghostMat);
+    gArm.position.set(1.9, 4.4, 0);
+    const gLamp = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 12), new THREE.MeshBasicMaterial({ color: 0xaef0ff }));
+    gLamp.position.set(2.8, 4.4, 0.22);
+    this.ghostGroup.add(gPost, gArm, gLamp);
+    this.ghostGroup.visible = false;
+    this.group.add(this.ghostGroup);
+
+    // 4. Lone Highland Piper on rocky bank below Glenmore Stone Viaduct
+    const piper = buildHighlandPiper();
+    piper.scale.setScalar(1.35);
+    const pSp = route.sampleAtS(this.piperS);
+    this.piperGroup.position.copy(pSp.pos)
+      .addScaledVector(pSp.flatRight, 14.5)
+      .addScaledVector(new THREE.Vector3(0, 1, 0), -8.5);
+    this.piperGroup.lookAt(pSp.pos);
+    this.piperGroup.add(piper);
+    this.group.add(this.piperGroup);
+
+    this.placeAtS(this.driftGroup, this.driftS);
+    this.placeAtS(this.ghostGroup, this.ghostS);
+  }
+
+  private placeAtS(obj: THREE.Object3D, s: number): void {
+    const sp = this.route.sampleAtS(s);
+    obj.position.copy(sp.pos);
+    const m = new THREE.Matrix4().makeBasis(sp.flatRight, new THREE.Vector3(0, 1, 0), sp.tan.clone().negate());
+    obj.quaternion.setFromRotationMatrix(m);
+  }
+
+  public triggerMoment(
+    id: MomentId,
+    jumpToS: (s: number) => void,
+    setAtmWeather: (time: 'dawn' | 'golden' | 'dusk' | 'night', season: 'spring' | 'summer' | 'autumn' | 'winter', wx: 'clear' | 'mist' | 'rain' | 'snow') => void,
+    cb: MomentsCallbacks
+  ): void {
+    if (id === 'deer') {
+      setAtmWeather('dusk', 'autumn', 'mist');
+      this.deerActive = true;
+      this.deerScattering = false;
+      this.deerOffset = 0;
+      this.deerGroup.visible = true;
+      this.placeAtS(this.deerGroup, this.deerBaseS);
+      jumpToS(this.deerBaseS - 55);
+      this.state.activeLabel = 'Red Deer Herd at Dusk';
+      cb.onSpeak("Stag on the line ahead! Give her a crisp blast of the whistle to scatter 'em!");
+      cb.onDiscover('deer', 'Spotted the Red Deer herd at dusk — cleared the line safely.');
+    } else if (id === 'snowdrift') {
+      setAtmWeather('dawn', 'winter', 'snow');
+      this.driftActive = true;
+      this.driftCleared = false;
+      this.driftGroup.visible = true;
+      jumpToS(this.driftS - 45);
+      this.state.activeLabel = 'Snowdrift Breakthrough';
+      cb.onSpeak("Heavy drift piled across the summit cut! Regulator wide, sanders on, keep the steam up!");
+      cb.onDiscover('snowdrift', 'Pushed through the winter snowdrift near the Snowy Summit.');
+    } else if (id === 'aurora') {
+      setAtmWeather('night', 'winter', 'clear');
+      this.auroraForced = true;
+      jumpToS(16400);
+      this.state.activeLabel = 'Northern Lights Over the Summit';
+      cb.onSpeak("Aye, look up north over the Cairn Pass... the Merry Dancers are out tonight.");
+      cb.onDiscover('aurora', 'Witnessed the Northern Lights arching over the Snowy Summit Pass.');
+    } else if (id === 'ghost') {
+      setAtmWeather('night', 'autumn', 'mist');
+      this.ghostActive = true;
+      this.ghostWaitSec = 0;
+      this.ghostGroup.visible = true;
+      jumpToS(this.ghostS - 48);
+      this.state.activeLabel = 'Foggy-Night Ghost Signal';
+      cb.onSpeak("Hold fast, driver—that pale-blue board wasn't on the 1936 chart... stop and mind it!");
+      cb.onDiscover('ghost', '1919 Mystery: The spectral blue Peat Moor signal saved the mail train.');
+    } else if (id === 'piper') {
+      setAtmWeather('dawn', 'summer', 'mist');
+      this.piperPlayed = true;
+      jumpToS(this.piperS - 55);
+      this.state.activeLabel = 'Sunrise Viaduct Piper';
+      cb.onTriggerBagpipes();
+      cb.onCaption('[Highland Bagpipes]');
+      cb.onSpeak("Listen through the dawn mist—a lone piper down by Glenmore's arches!");
+      cb.onDiscover('piper', 'Heard the lone Highland piper below Glenmore Stone Viaduct at sunrise.');
+    }
+  }
+
+  public update(
+    dt: number,
+    phys: SteamPhysicsState,
+    whistleOn: boolean,
+    timePreset: string,
+    mistAmount: number,
+    cb: MomentsCallbacks
+  ): MomentsState {
+    // 1. Red Deer scatter behavior on whistle!
+    if (this.deerActive) {
+      const dist = this.deerBaseS - phys.s;
+      if (dist > -20 && dist < 130 && whistleOn && !this.deerScattering) {
+        this.deerScattering = true;
+        cb.onSpeak("Grand blow on the chime! Off they bound into the heather.");
+      }
+      if (this.deerScattering) {
+        this.deerOffset += dt * 9.5;
+        const sp = this.route.sampleAtS(this.deerBaseS);
+        this.deerGroup.position.copy(sp.pos).addScaledVector(sp.flatRight, this.deerOffset);
+        if (this.deerOffset > 28) {
+          this.deerActive = false;
+          this.deerGroup.visible = false;
+        }
+      }
+    }
+
+    // 2. Snowdrift drag near summit cutting
+    if (this.driftActive && !this.driftCleared) {
+      const d = Math.abs(phys.s - this.driftS);
+      if (d < 14) {
+        this.state.snowdriftDragN = 210_000;
+        if (phys.s > this.driftS + 10) {
+          this.driftCleared = true;
+          this.driftGroup.visible = false;
+          this.state.snowdriftDragN = 0;
+          cb.onSpeak("Clean through the drift! What a grand old engine.");
+        }
+      } else {
+        this.state.snowdriftDragN = 0;
+      }
+    } else {
+      this.state.snowdriftDragN = 0;
+    }
+
+    // 3. Northern Lights over the Snowy Summit (15.5–17.5 km at night OR manually triggered)
+    const naturalAurora = timePreset === 'night' && phys.s > 15200 && phys.s < 17800;
+    const targetA = this.auroraForced || naturalAurora ? 1.0 : 0.0;
+    this.auroraLevel = lerp(this.auroraLevel, targetA, Math.min(1, dt * 1.4));
+    this.state.auroraTarget = clamp(this.auroraLevel, 0, 1);
+    if (this.auroraForced && timePreset !== 'night') this.auroraForced = false;
+
+    // 4. Foggy-Night Ghost Signal respectful stop check
+    if (this.ghostActive && !this.ghostLogged) {
+      const d = this.ghostS - phys.s;
+      if (d > -10 && d < 65 && phys.absSpeedMPH < 1.2) {
+        this.ghostWaitSec += dt;
+        if (this.ghostWaitSec >= 2.2) {
+          this.ghostLogged = true;
+          this.ghostGroup.visible = false;
+          cb.onSpeak("She's faded into the peat mist. Best jot that 1919 tale in the Logbook!");
+        }
+      }
+    }
+
+    // 5. Natural Glenmore Viaduct Sunrise Piper trigger
+    if (!this.piperPlayed && timePreset === 'dawn' && mistAmount > 0.3 && Math.abs(phys.s - this.piperS) < 95) {
+      this.piperPlayed = true;
+      cb.onTriggerBagpipes();
+      cb.onCaption('[Highland Bagpipes]');
+      cb.onDiscover('piper', 'Heard the lone Highland piper below Glenmore Stone Viaduct at sunrise.');
+    }
+
+    return this.state;
+  }
+}

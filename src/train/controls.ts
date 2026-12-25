@@ -1,0 +1,263 @@
+import { clamp } from '../world/noise';
+import type { ControlMode, PhysicsInput } from './physics';
+
+export interface ControlsSnapshot extends PhysicsInput {
+  onboardingComplete: boolean;
+  gamepadConnected: boolean;
+  gamepadName: string;
+}
+
+const MODE_STORAGE_KEY = 'highland_steam_1936_mode_v1';
+
+/**
+ * Unified input controller supporting:
+ *  - Easy Mode (single Power / Coast / Brake lever + auto-fireman)
+ *  - Driver Mode (independent Regulator, Reverser/Cutoff, Brake, Sanders, Coal, Damper, Injector, Whistle)
+ *  - Keyboard, Mouse, Multi-Touch (via individual pointerId in HUD), and Gamepad API
+ */
+export class TrainControls {
+  public mode: ControlMode;
+  public easyLever = 0;      // -1 .. +1
+  public regulator = 0;      // 0 .. 1
+  public reverser = 0.6;     // -0.75 .. +0.75
+  public brakeCmd = 0;       // 0 .. 1
+  public sanders = false;
+  public damper = 0.55;      // 0 .. 1
+  public injector = false;
+  public whistle = false;
+  public emergencyBrake = false;
+  public onboardingComplete = false;
+  public gamepadConnected = false;
+  public gamepadName = '';
+
+  private heldKeys = new Set<string>();
+  private keyLocked = false;
+  private onShovelCoal: () => void;
+  private onModeChange?: (mode: ControlMode) => void;
+  private onWhistleStart?: () => void;
+  private prevGpButtons = new Map<number, boolean>();
+
+  constructor(opts: {
+    onShovelCoal: () => void;
+    onModeChange?: (mode: ControlMode) => void;
+    onWhistleStart?: () => void;
+  }) {
+    this.onShovelCoal = opts.onShovelCoal;
+    this.onModeChange = opts.onModeChange;
+    this.onWhistleStart = opts.onWhistleStart;
+
+    let saved: string | null = null;
+    try { saved = localStorage.getItem(MODE_STORAGE_KEY); } catch { /* ignore */ }
+    this.mode = saved === 'driver' ? 'driver' : 'easy';
+
+    window.addEventListener('keydown', this.handleKeyDown);
+    window.addEventListener('keyup', this.handleKeyUp);
+    window.addEventListener('blur', this.clearHeld);
+    window.addEventListener('gamepadconnected', (e) => {
+      this.gamepadConnected = true;
+      this.gamepadName = e.gamepad.id || 'Gamepad';
+    });
+    window.addEventListener('gamepaddisconnected', () => {
+      this.gamepadConnected = false;
+      this.gamepadName = '';
+    });
+  }
+
+  public setDroneInputLocked(locked: boolean): void {
+    this.keyLocked = locked;
+    if (locked) this.heldKeys.clear();
+  }
+
+  public setMode(mode: ControlMode): void {
+    if (this.mode === mode) return;
+    // Carry over current throttle/brake feel smoothly when switching modes!
+    if (mode === 'driver') {
+      if (this.easyLever > 0.04) {
+        this.regulator = clamp((this.easyLever - 0.04) / 0.96, 0, 1);
+        this.brakeCmd = 0;
+      } else if (this.easyLever < -0.04) {
+        this.regulator = 0;
+        this.brakeCmd = clamp((-this.easyLever - 0.04) / 0.96, 0, 1);
+      } else {
+        this.regulator = 0;
+        this.brakeCmd = 0;
+      }
+      if (this.reverser < 0.1 && this.reverser > -0.1) this.reverser = 0.6;
+    } else {
+      this.easyLever = this.brakeCmd > 0.08 ? -this.brakeCmd : this.regulator;
+    }
+    this.mode = mode;
+    try { localStorage.setItem(MODE_STORAGE_KEY, mode); } catch { /* ignore */ }
+    this.onModeChange?.(mode);
+  }
+
+  public toggleMode(): void {
+    this.setMode(this.mode === 'easy' ? 'driver' : 'easy');
+  }
+
+  public triggerShovelCoal(): void {
+    this.onShovelCoal();
+  }
+
+  public triggerEmergencyBrake(active: boolean): void {
+    this.emergencyBrake = active;
+    if (active) {
+      this.regulator = 0;
+      this.easyLever = -1;
+      this.brakeCmd = 1;
+    }
+  }
+
+  public setWhistle(active: boolean): void {
+    if (active && !this.whistle) this.onWhistleStart?.();
+    this.whistle = active;
+  }
+
+  public update(dt: number, absSpeedMPH: number): ControlsSnapshot {
+    if (absSpeedMPH >= 1.2 && !this.onboardingComplete) {
+      this.onboardingComplete = true;
+    }
+
+    // Keyboard continuous adjustments (disabled while Drone WASD free-fly is active)
+    if (!this.keyLocked) {
+      const k = this.heldKeys;
+      if (this.mode === 'easy') {
+        if (k.has('KeyW') || k.has('ArrowUp')) {
+          this.emergencyBrake = false;
+          this.easyLever = clamp(this.easyLever + dt * 0.95, -1, 1);
+        }
+        if (k.has('KeyS') || k.has('ArrowDown')) {
+          this.easyLever = clamp(this.easyLever - dt * 0.95, -1, 1);
+        }
+        if (k.has('Space')) {
+          this.easyLever = clamp(this.easyLever - dt * 1.4, -1, 0);
+        }
+        if (k.has('KeyB')) {
+          this.emergencyBrake = false;
+          this.easyLever = Math.max(0, this.easyLever);
+        }
+      } else {
+        if (k.has('KeyW') || k.has('ArrowUp')) {
+          this.emergencyBrake = false;
+          this.regulator = clamp(this.regulator + dt * 0.72, 0, 1);
+        }
+        if (k.has('KeyS') || k.has('ArrowDown')) {
+          this.regulator = clamp(this.regulator - dt * 0.72, 0, 1);
+        }
+        if (k.has('KeyR')) this.reverser = clamp(this.reverser + dt * 0.75, -0.75, 0.75);
+        if (k.has('KeyT')) this.reverser = clamp(this.reverser - dt * 0.75, -0.75, 0.75);
+        if (k.has('Space')) this.brakeCmd = clamp(this.brakeCmd + dt * 1.15, 0, 1);
+        if (k.has('KeyB')) {
+          this.emergencyBrake = false;
+          this.brakeCmd = clamp(this.brakeCmd - dt * 1.15, 0, 1);
+        }
+        if (k.has('KeyV')) this.damper = clamp(this.damper + dt * 0.6, 0, 1);
+        if (k.has('KeyC')) this.damper = clamp(this.damper - dt * 0.6, 0, 1);
+      }
+      if (k.has('KeyH')) {
+        if (!this.whistle) this.onWhistleStart?.();
+        this.whistle = true;
+      } else if (!this.uiWhistleHeld) {
+        this.whistle = false;
+      }
+      if (k.has('KeyX')) this.sanders = true;
+      else if (!this.uiSandersOn) this.sanders = false;
+    }
+
+    // Gamepad API polling
+    this.pollGamepad(dt);
+
+    return {
+      mode: this.mode,
+      easyLever: this.easyLever,
+      regulator: this.regulator,
+      reverser: this.reverser,
+      brakeCmd: this.brakeCmd,
+      sanders: this.sanders,
+      damper: this.damper,
+      injector: this.injector,
+      whistle: this.whistle,
+      emergencyBrake: this.emergencyBrake,
+      onboardingComplete: this.onboardingComplete,
+      gamepadConnected: this.gamepadConnected,
+      gamepadName: this.gamepadName,
+    };
+  }
+
+  public uiWhistleHeld = false;
+  public uiSandersOn = false;
+
+  private pollGamepad(dt: number): void {
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    const gp = pads.find((p) => p && p.connected);
+    if (!gp) {
+      if (this.gamepadConnected) this.gamepadConnected = false;
+      return;
+    }
+    this.gamepadConnected = true;
+    this.gamepadName = gp.id || 'Gamepad';
+
+    const dz = (v: number) => (Math.abs(v) < 0.14 ? 0 : v);
+    const ly = -dz(gp.axes[1] || 0); // Push stick up = accelerate
+    const rt = gp.buttons[7]?.value || 0;
+    const lt = gp.buttons[6]?.value || 0;
+
+    if (this.mode === 'easy') {
+      if (ly !== 0) {
+        if (ly > 0) this.emergencyBrake = false;
+        this.easyLever = clamp(this.easyLever + ly * dt * 1.1, -1, 1);
+      }
+      if (rt > 0.1) { this.emergencyBrake = false; this.easyLever = clamp(this.easyLever + rt * dt * 0.9, -1, 1); }
+      if (lt > 0.1) { this.easyLever = clamp(this.easyLever - lt * dt * 1.2, -1, 1); }
+    } else {
+      if (ly !== 0) {
+        if (ly > 0) this.emergencyBrake = false;
+        this.regulator = clamp(this.regulator + ly * dt * 0.85, 0, 1);
+      }
+      if (lt > 0.1) this.brakeCmd = clamp(this.brakeCmd + lt * dt * 1.2, 0, 1);
+      if (gp.buttons[4]?.pressed) this.brakeCmd = clamp(this.brakeCmd - dt * 1.1, 0, 1);
+    }
+
+    // Edge-triggered buttons
+    const edge = (idx: number): boolean => {
+      const pressed = !!gp.buttons[idx]?.pressed;
+      const was = !!this.prevGpButtons.get(idx);
+      this.prevGpButtons.set(idx, pressed);
+      return pressed && !was;
+    };
+    if (edge(2)) this.triggerShovelCoal(); // X
+    if (edge(3)) this.toggleMode();         // Y
+    if (gp.buttons[0]?.pressed) this.setWhistle(true); // A
+    else if (!this.uiWhistleHeld && !this.heldKeys.has('KeyH')) this.setWhistle(false);
+    if (gp.buttons[5]?.pressed) this.sanders = true;   // RB
+  }
+
+  private handleKeyDown = (e: KeyboardEvent): void => {
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+    const code = e.code;
+    if (code === 'Space' && !this.keyLocked) e.preventDefault();
+    if (!e.repeat) {
+      if (code === 'KeyF' && !this.keyLocked) this.triggerShovelCoal();
+      else if (code === 'KeyI' && !this.keyLocked) this.injector = !this.injector;
+      else if (code === 'KeyE' && !this.keyLocked && e.shiftKey) {
+        this.triggerEmergencyBrake(!this.emergencyBrake);
+      }
+    }
+    this.heldKeys.add(code);
+  };
+
+  private handleKeyUp = (e: KeyboardEvent): void => {
+    this.heldKeys.delete(e.code);
+  };
+
+  private clearHeld = (): void => {
+    this.heldKeys.clear();
+    if (!this.uiWhistleHeld) this.whistle = false;
+  };
+
+  public dispose(): void {
+    window.removeEventListener('keydown', this.handleKeyDown);
+    window.removeEventListener('keyup', this.handleKeyUp);
+    window.removeEventListener('blur', this.clearHeld);
+  }
+}

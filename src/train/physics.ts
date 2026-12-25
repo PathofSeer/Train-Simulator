@@ -1,0 +1,436 @@
+import { clamp, lerp } from '../world/noise';
+import type { RouteSample } from '../world/routeData';
+
+export type ControlMode = 'easy' | 'driver';
+
+export interface PhysicsInput {
+  mode: ControlMode;
+  /** Easy mode combined lever: -1 (full brake) .. 0 (coast) .. +1 (full power) */
+  easyLever: number;
+  /** Driver mode regulator: 0 .. 1 */
+  regulator: number;
+  /** Driver mode reverser/cutoff: -0.75 .. +0.75 */
+  reverser: number;
+  /** Driver mode train brake command: 0 (released) .. 1 (full service) */
+  brakeCmd: number;
+  /** Sanders active (improves adhesion on low-grip rail) */
+  sanders: boolean;
+  /** Damper opening: 0 .. 1 */
+  damper: number;
+  /** Boiler water injector active */
+  injector: boolean;
+  /** Whistle currently blowing */
+  whistle: boolean;
+  /** Emergency brake active (from SPAD or emergency button) */
+  emergencyBrake: boolean;
+}
+
+export interface PhysicsModifiers {
+  massTons: number;
+  boilerLvl: number;
+  brakesLvl: number;
+  fireboxLvl: number;
+  superheaterLvl: number;
+  locoTractiveMul: number;
+  locoGradeResistMul: number;
+  locoBrakeMul: number;
+  locoEffMul: number;
+  snowdriftDragN: number;
+}
+
+export interface SteamPhysicsState {
+  // Kinematics
+  s: number;
+  speedMs: number;          // signed (+ forward, - reverse)
+  speedMPH: number;         // absolute or signed? signed * 2.23694
+  absSpeedMPH: number;
+  accelMs2: number;
+  decelPeakMs2: number;     // peak braking decel since last stop (smooth-stop scoring)
+  joltScore: number;        // 0..100 comfort rating from gentle braking/acceleration
+  distanceDrivenM: number;
+
+  // Forces (kN)
+  tractiveForceKN: number;
+  gradeForceKN: number;
+  dragForceKN: number;
+  brakeForceKN: number;
+  adhesionLimitKN: number;
+
+  // Adhesion & wheelslip
+  railAdhesion: number;     // effective μ (0.11..0.32)
+  sandLevel: number;        // 0..100%
+  wheelSlip: number;        // 0..1 severity
+  slipActive: boolean;
+
+  // Boiler thermodynamics
+  boilerPSI: number;        // 60..220 PSI (working 185, safety 195)
+  safetyValveActive: boolean;
+  fireboxTempF: number;     // 200..1150 °F
+  coalBed: number;          // 0..100%
+  waterLevel: number;       // 0..100% (low warn < 25%, critical < 10%)
+  lowWaterWarn: boolean;
+  criticalWater: boolean;
+  steamFlow: number;        // normalized 0..1.5
+  cylinderCutoff: number;   // active effective cutoff (-0.75..+0.75)
+
+  // Westinghouse air brake system (realistic bite & release lag)
+  brakePipePSI: number;     // 0..90 PSI (90 = released, 0 = full emergency)
+  brakeCylinderPSI: number; // 0..72 PSI (0 = released, 72 = full bite)
+
+  // Effective applied controls (after Easy Mode auto-fireman)
+  effRegulator: number;
+  effReverser: number;
+  effBrakeCmd: number;
+  effDamper: number;
+  effInjector: boolean;
+
+  // Visual / audio helpers
+  cabSwayPhase: number;
+  wheelAngleRad: number;
+  wheelTravelM: number;
+}
+
+const CONSIST_MASS_KG = 300_000;      // 300-ton 1936 Highland passenger consist
+const ROTATIONAL_FACTOR = 1.08;       // Rotating wheels, rods, and bogie inertia
+const EFFECTIVE_MASS_KG = CONSIST_MASS_KG * ROTATIONAL_FACTOR;
+const LOCO_ADHESIVE_KG = 118_000;     // Adhesive weight (4-6-0 / 2-8-0 Highland traction class)
+const GRAVITY = 9.81;
+const MAX_SPEED_MS = 30.0;            // ~67 MPH upper mechanical envelope
+const WORKING_PSI = 185;
+const SAFETY_VALVE_PSI = 195;
+const MAX_BRAKE_PIPE_PSI = 90;
+const MAX_BRAKE_CYL_PSI = 72;
+const MAX_SERVICE_BRAKE_N = 335_000;  // Calibrated to stop 300t safely even on steepest -5.95% bank
+const MAX_EMERGENCY_BRAKE_N = 445_000;
+const MS_TO_MPH = 2.236936;
+
+export class SteamPhysics {
+  public state: SteamPhysicsState;
+  public mods: PhysicsModifiers = {
+    massTons: 300,
+    boilerLvl: 0,
+    brakesLvl: 0,
+    fireboxLvl: 0,
+    superheaterLvl: 0,
+    locoTractiveMul: 1.0,
+    locoGradeResistMul: 1.0,
+    locoBrakeMul: 1.0,
+    locoEffMul: 1.0,
+    snowdriftDragN: 0,
+  };
+  private lastAccelMs2 = 0;
+
+  constructor(startS: number) {
+    this.state = {
+      s: startS,
+      speedMs: 0,
+      speedMPH: 0,
+      absSpeedMPH: 0,
+      accelMs2: 0,
+      decelPeakMs2: 0,
+      joltScore: 100,
+      distanceDrivenM: 0,
+
+      tractiveForceKN: 0,
+      gradeForceKN: 0,
+      dragForceKN: 0,
+      brakeForceKN: 0,
+      adhesionLimitKN: 260,
+
+      railAdhesion: 0.22,
+      sandLevel: 100,
+      wheelSlip: 0,
+      slipActive: false,
+
+      boilerPSI: 168,
+      safetyValveActive: false,
+      fireboxTempF: 840,
+      coalBed: 76,
+      waterLevel: 78,
+      lowWaterWarn: false,
+      criticalWater: false,
+      steamFlow: 0.04,
+      cylinderCutoff: 0.45,
+
+      brakePipePSI: 90,
+      brakeCylinderPSI: 0,
+
+      effRegulator: 0,
+      effReverser: 0.55,
+      effBrakeCmd: 0,
+      effDamper: 0.55,
+      effInjector: false,
+
+      cabSwayPhase: 0,
+      wheelAngleRad: 0,
+      wheelTravelM: 0,
+    };
+  }
+
+  public shovelCoal(amount = 18): void {
+    this.state.coalBed = clamp(this.state.coalBed + amount, 0, 100);
+    // Fresh coal briefly cools the bright top surface before roaring hotter
+    this.state.fireboxTempF = Math.max(260, this.state.fireboxTempF - 14);
+  }
+
+  public refillSupplies(): void {
+    this.state.coalBed = Math.max(this.state.coalBed, 85);
+    this.state.waterLevel = Math.max(this.state.waterLevel, 88);
+    this.state.sandLevel = 100;
+  }
+
+  public resetSmoothStopTracker(): void {
+    this.state.decelPeakMs2 = 0;
+    this.state.joltScore = 100;
+  }
+
+  public jumpToS(newS: number, zeroSpeed = true): void {
+    this.state.s = newS;
+    if (zeroSpeed) {
+      this.state.speedMs = 0;
+      this.state.speedMPH = 0;
+      this.state.absSpeedMPH = 0;
+      this.state.accelMs2 = 0;
+      this.state.wheelSlip = 0;
+      this.state.slipActive = false;
+      this.state.brakePipePSI = MAX_BRAKE_PIPE_PSI;
+      this.state.brakeCylinderPSI = 0;
+      this.resetSmoothStopTracker();
+    }
+  }
+
+  public step(
+    dtRaw: number,
+    input: PhysicsInput,
+    sample: RouteSample,
+    totalLength: number,
+    railWetness = 0,
+    snowCover = 0
+  ): void {
+    const dt = clamp(dtRaw, 0, 0.05);
+    if (dt <= 0) return;
+
+    const st = this.state;
+    const absV = Math.abs(st.speedMs);
+    const absMPH = absV * MS_TO_MPH;
+
+    // ------------------------------------------------------------------
+    // 1. Resolve effective controls (Easy Mode auto-fireman vs Driver Mode)
+    // ------------------------------------------------------------------
+    if (input.mode === 'easy') {
+      const lev = clamp(input.easyLever, -1, 1);
+      if (lev > 0.04) {
+        st.effRegulator = clamp((lev - 0.04) / 0.96, 0, 1);
+        st.effBrakeCmd = 0;
+      } else if (lev < -0.04) {
+        st.effRegulator = 0;
+        st.effBrakeCmd = clamp((-lev - 0.04) / 0.96, 0, 1);
+      } else {
+        st.effRegulator = 0;
+        st.effBrakeCmd = 0;
+      }
+      // Auto-cutoff notches back smoothly with speed for effortless power & economy
+      st.effReverser = lerp(0.68, 0.30, clamp(absMPH / 45, 0, 1));
+      // Auto-fireman keeps coal, damper, and water safely in the sweet spot
+      if (st.coalBed < 56) st.coalBed = clamp(st.coalBed + 22 * dt, 0, 100);
+      st.effDamper = st.boilerPSI < 176 ? 0.78 : st.boilerPSI > 190 ? 0.25 : 0.52;
+      st.effInjector = st.waterLevel < 68 || (st.boilerPSI > 190 && st.waterLevel < 88);
+    } else {
+      st.effRegulator = clamp(input.regulator, 0, 1);
+      st.effReverser = clamp(input.reverser, -0.75, 0.75);
+      st.effBrakeCmd = clamp(input.brakeCmd, 0, 1);
+      st.effDamper = clamp(input.damper, 0, 1);
+      st.effInjector = input.injector;
+    }
+
+    if (input.emergencyBrake) {
+      st.effRegulator = 0;
+      st.effBrakeCmd = 1;
+    }
+    st.cylinderCutoff = st.effReverser;
+
+    // ------------------------------------------------------------------
+    // 2. Boiler thermodynamics (firebox, coal bed, water, PSI, safety valve)
+    // ------------------------------------------------------------------
+    const absCutoff = Math.abs(st.effReverser);
+    const speedFactor = clamp(absV / 14, 0, 1.35);
+    const draftBoost = 0.4 + st.effDamper * 0.9 + st.effRegulator * speedFactor * 0.85;
+
+    // Coal burn rate rises with damper and steam draft (reduced by Efficient Firebox & loco efficiency)
+    const fireboxMul = Math.max(0.55, 1 - this.mods.fireboxLvl * 0.14) / Math.max(0.75, this.mods.locoEffMul);
+    const burnRate = (0.32 + draftBoost * 0.58) * (st.coalBed > 2 ? 1 : 0.15) * fireboxMul;
+    st.coalBed = clamp(st.coalBed - burnRate * dt, 0, 100);
+
+    // Target firebox temperature driven by coal bed + air draft
+    const targetTempF = 240 + Math.pow(st.coalBed / 100, 0.55) * (540 + draftBoost * 240);
+    st.fireboxTempF = lerp(st.fireboxTempF, clamp(targetTempF, 220, 1150), Math.min(1, dt * 0.28));
+
+    // Water injector replenishes water (slightly draws boiler steam & cools slightly)
+    const injectRate = st.effInjector && st.boilerPSI > 85 ? 2.4 : 0;
+    const steamDraw =
+      0.03 +
+      st.effRegulator * (0.28 + absCutoff * 0.72) * (0.35 + speedFactor * 0.95) *
+        (st.boilerPSI / WORKING_PSI) +
+      (input.whistle ? 0.16 : 0) +
+      (st.effInjector ? 0.08 : 0);
+    st.steamFlow = steamDraw;
+
+    // Boil-off water consumption vs injector replenishment
+    const waterEvap = (steamDraw * 0.92 + (st.safetyValveActive ? 0.45 : 0));
+    st.waterLevel = clamp(st.waterLevel + (injectRate - waterEvap) * dt, 0, 100);
+    st.lowWaterWarn = st.waterLevel < 25;
+    st.criticalWater = st.waterLevel < 10;
+
+    // Steam pressure generation minus consumption & safety valve blow-off (Larger Boiler raises threshold!)
+    const safetyPsi = SAFETY_VALVE_PSI + this.mods.boilerLvl * 10;
+    const heatGen = Math.max(0, (st.fireboxTempF - 380) / 560) * 6.4 * (1 + this.mods.boilerLvl * 0.12);
+    const dryPenalty = st.criticalWater ? 0.22 : st.lowWaterWarn ? 0.72 : 1.0;
+    const injCool = st.effInjector ? 1.1 : 0;
+    const pressureCons = steamDraw * 4.9 + injCool;
+    st.boilerPSI += (heatGen * dryPenalty - pressureCons) * dt;
+
+    if (st.boilerPSI >= safetyPsi) {
+      st.safetyValveActive = true;
+      st.boilerPSI -= (st.boilerPSI - safetyPsi) * 1.4 * dt + 1.8 * dt;
+    } else {
+      st.safetyValveActive = st.boilerPSI > safetyPsi - 2;
+    }
+    st.boilerPSI = clamp(st.boilerPSI, 45, safetyPsi + 20);
+
+    // ------------------------------------------------------------------
+    // 3. Westinghouse air brake pipe & cylinder lag (bite & release feel)
+    // ------------------------------------------------------------------
+    const targetPipePSI = input.emergencyBrake
+      ? 0
+      : MAX_BRAKE_PIPE_PSI * (1 - st.effBrakeCmd * 0.72);
+    const pipeRate = input.emergencyBrake
+      ? 165
+      : targetPipePSI < st.brakePipePSI
+        ? 44   // realistic apply bite (~1.4 s full service)
+        : 32;  // realistic gradual release (~2.0 s full release)
+    if (st.brakePipePSI < targetPipePSI) {
+      st.brakePipePSI = Math.min(targetPipePSI, st.brakePipePSI + pipeRate * dt);
+    } else {
+      st.brakePipePSI = Math.max(targetPipePSI, st.brakePipePSI - pipeRate * dt);
+    }
+
+    const pipeDropRatio = clamp((MAX_BRAKE_PIPE_PSI - st.brakePipePSI) / (MAX_BRAKE_PIPE_PSI * 0.72), 0, 1.35);
+    const targetCylPSI = clamp(pipeDropRatio * MAX_BRAKE_CYL_PSI, 0, MAX_BRAKE_CYL_PSI);
+    st.brakeCylinderPSI = lerp(st.brakeCylinderPSI, targetCylPSI, Math.min(1, dt * (input.emergencyBrake ? 5.5 : 2.8)));
+
+    // ------------------------------------------------------------------
+    // 4. Rail adhesion & wet/steep-grade wheelslip + Sanders
+    // ------------------------------------------------------------------
+    // Damp mist & live rain/snow weather lowers adhesion near Loch Shore, Harbour, and steep/curved sections
+    const dampBiome = sample.biome === 'loch_shore' || sample.biome === 'harbour' || sample.onBridge;
+    const weatherLoss = Math.min(0.085, railWetness * 0.062 + snowCover * 0.048);
+    const baseMu = Math.max(0.095, (dampBiome ? 0.165 : Math.abs(sample.grade) > 0.018 ? 0.175 : 0.225) - weatherLoss);
+    const curveLoss = Math.min(0.03, Math.abs(sample.curvature) * 10);
+    const usingSand = input.sanders && st.sandLevel > 0;
+    if (usingSand) {
+      st.sandLevel = clamp(st.sandLevel - 3.6 * dt, 0, 100);
+    }
+    const sandBonus = usingSand ? 0.085 : 0;
+    st.railAdhesion = clamp(baseMu - curveLoss + sandBonus, 0.11, 0.30);
+
+    // ------------------------------------------------------------------
+    // 5. Forces: Tractive effort, Gradient gravity, Curve + Aero drag, Brakes
+    // ------------------------------------------------------------------
+    const dirSign = st.effReverser >= 0 ? 1 : -1;
+    const pFactor = clamp((st.boilerPSI - 45) / (WORKING_PSI - 45), 0, 1.15);
+    const cutoffFactor = clamp(Math.pow(absCutoff / 0.75, 0.78), 0, 1);
+
+    // Starting TE (~210 kN at full PSI + full cutoff, tapers smoothly with piston velocity)
+    const speedTaper = 1 / (1 + Math.pow(absV / 17.5, 1.35) * (0.45 + absCutoff * 0.65));
+    // Low-cutoff efficiency boost at higher speeds
+    const highSpeedBonus = absCutoff < 0.45 && absV > 8 ? 1.12 : 1.0;
+    const rawTractiveN =
+      st.effRegulator * cutoffFactor * pFactor * speedTaper * highSpeedBonus * 218_000;
+
+    // Adhesion limit (kN)
+    const adhLimitN = LOCO_ADHESIVE_KG * GRAVITY * st.railAdhesion;
+    st.adhesionLimitKN = adhLimitN / 1000;
+
+    // Wheelslip check: high torque exceeding rail grip at low speed or damp grades!
+    if (rawTractiveN > adhLimitN * 0.96 && st.effRegulator > 0.25 && absV < 14) {
+      const excess = clamp((rawTractiveN - adhLimitN * 0.92) / (adhLimitN * 0.45), 0, 1);
+      st.wheelSlip = clamp(lerp(st.wheelSlip, 0.35 + excess * 0.65, dt * 6), 0, 1);
+      st.slipActive = true;
+    } else {
+      st.wheelSlip = clamp(st.wheelSlip - dt * 2.4, 0, 1);
+      st.slipActive = st.wheelSlip > 0.12;
+    }
+
+    // Effective tractive force drops significantly during active wheelslip until eased/sanded
+    const slipPenalty = st.slipActive ? lerp(1.0, 0.42, st.wheelSlip) : 1.0;
+    const superheatMul = 1 + this.mods.superheaterLvl * 0.08;
+    const teScale = this.mods.locoTractiveMul * superheatMul;
+    const appliedTractiveN = dirSign * Math.min(rawTractiveN * teScale, adhLimitN * 1.06) * slipPenalty;
+
+    // Gradient gravity force (+ uphill resists forward motion)
+    const massKg = this.mods.massTons * 1000;
+    const gradeSin = Math.sin(Math.atan(sample.grade));
+    const gradeResistanceN = (massKg * GRAVITY * gradeSin) / Math.max(0.5, this.mods.locoGradeResistMul);
+
+    // Davis rolling + aerodynamic drag + curve flange resistance + snowdrift breakthrough drag!
+    const davisN =
+      4200 + 290 * absV + 29.5 * absV * absV + Math.abs(sample.curvature) * 1.15 * massKg + this.mods.snowdriftDragN;
+    const dragN = absV > 0.01 ? Math.sign(st.speedMs) * davisN : 0;
+
+    // Braking force from Westinghouse brake cylinder pressure
+    const brakeRatio = st.brakeCylinderPSI / MAX_BRAKE_CYL_PSI;
+    const brakeUpgMul = 1 + this.mods.brakesLvl * 0.14;
+    const maxBrakeN = (input.emergencyBrake ? MAX_EMERGENCY_BRAKE_N : MAX_SERVICE_BRAKE_N) * this.mods.locoBrakeMul * brakeUpgMul;
+    const brakeMagN = brakeRatio * maxBrakeN;
+
+    st.tractiveForceKN = appliedTractiveN / 1000;
+    st.gradeForceKN = -gradeResistanceN / 1000;
+    st.dragForceKN = -dragN / 1000;
+    st.brakeForceKN = brakeMagN / 1000;
+
+    // Integrate velocity with clean static-friction holding at zero speed
+    const netNoBrakeN = appliedTractiveN - gradeResistanceN - dragN;
+    if (absV < 0.08 && brakeMagN >= Math.abs(netNoBrakeN)) {
+      st.speedMs = 0;
+      st.accelMs2 = 0;
+    } else {
+      let brakeSignedN = 0;
+      if (absV >= 0.02) {
+        brakeSignedN = -Math.sign(st.speedMs) * brakeMagN;
+      } else {
+        brakeSignedN = -Math.sign(netNoBrakeN) * Math.min(brakeMagN, Math.abs(netNoBrakeN));
+      }
+      const totalN = netNoBrakeN + brakeSignedN;
+      const a = totalN / EFFECTIVE_MASS_KG;
+      const prevV = st.speedMs;
+      st.speedMs = clamp(st.speedMs + a * dt, -10.5, MAX_SPEED_MS);
+      if (prevV !== 0 && Math.sign(st.speedMs) !== Math.sign(prevV) && Math.abs(brakeMagN) > Math.abs(netNoBrakeN) * 0.5) {
+        st.speedMs = 0;
+      }
+      st.accelMs2 = (st.speedMs - prevV) / dt;
+    }
+
+    // Track peak braking deceleration & jerk/jolt comfort for smooth-stop scoring
+    if (st.speedMs > 0.25 && st.accelMs2 < -0.05) {
+      const decel = -st.accelMs2;
+      if (decel > st.decelPeakMs2) st.decelPeakMs2 = decel;
+      const jerk = Math.abs(st.accelMs2 - this.lastAccelMs2) / dt;
+      if (jerk > 1.8) st.joltScore = clamp(st.joltScore - jerk * dt * 1.4, 25, 100);
+      if (input.emergencyBrake) st.joltScore = clamp(st.joltScore - 18 * dt, 20, 100);
+    }
+    this.lastAccelMs2 = st.accelMs2;
+
+    // Advance along closed 20.44 km route loop
+    const deltaS = st.speedMs * dt;
+    st.s = ((st.s + deltaS) % totalLength + totalLength) % totalLength;
+    st.distanceDrivenM += Math.abs(deltaS);
+    st.speedMPH = st.speedMs * MS_TO_MPH;
+    st.absSpeedMPH = Math.abs(st.speedMPH);
+
+    // Subtle cab sway, linear travel for coaches/tender, and 6-ft (0.915m) driver rotation (+ wheelslip overspin!)
+    st.cabSwayPhase += dt * (1.2 + st.absSpeedMPH * 0.14);
+    st.wheelTravelM += deltaS;
+    const slipSpin = st.slipActive ? Math.sign(st.effReverser || 1) * st.wheelSlip * 11.5 * dt : 0;
+    st.wheelAngleRad += deltaS / 0.915 + slipSpin;
+  }
+}

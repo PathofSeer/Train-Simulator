@@ -1,0 +1,136 @@
+import type { RouteData } from '../world/routeData';
+import type { SignalAspect } from '../world/operations';
+
+/**
+ * Interactive Vintage Parchment SVG Route Map of the entire 20.44 km Highland loop:
+ *  - Shows all 4 stations, Glenmore & Kestrel viaducts, Ben Kestrel Spiral Tunnel, Snowy Summit & Fishing Harbour
+ *  - Live moving locomotive marker & colorblind-safe signal tag
+ */
+export class RouteMapModal {
+  public isOpen = false;
+  private root: HTMLElement;
+  private locoDot: SVGCircleElement;
+  private locoRing: SVGCircleElement;
+  private metaEl: HTMLElement;
+  private route: RouteData;
+  private colorblind = false;
+  private minX = Infinity;
+  private maxX = -Infinity;
+  private minZ = Infinity;
+  private maxZ = -Infinity;
+
+  constructor(container: HTMLElement, route: RouteData) {
+    this.route = route;
+    for (const sp of route.samples) {
+      if (sp.pos.x < this.minX) this.minX = sp.pos.x;
+      if (sp.pos.x > this.maxX) this.maxX = sp.pos.x;
+      if (sp.pos.z < this.minZ) this.minZ = sp.pos.z;
+      if (sp.pos.z > this.maxZ) this.maxZ = sp.pos.z;
+    }
+
+    const pad = 42;
+    const W = 520;
+    const H = 360;
+    const mapX = (x: number) => pad + ((x - this.minX) / (this.maxX - this.minX)) * (W - pad * 2);
+    const mapY = (z: number) => pad + ((z - this.minZ) / (this.maxZ - this.minZ)) * (H - pad * 2);
+
+    const pathD = route.samples
+      .filter((_, i) => i % 16 === 0)
+      .map((sp, i) => `${i === 0 ? 'M' : 'L'} ${mapX(sp.pos.x).toFixed(1)} ${mapY(sp.pos.z).toFixed(1)}`)
+      .join(' ') + ' Z';
+
+    const stationMarks = route.stations.map((st) => {
+      const sp = route.sampleAtS(st.s);
+      const sx = mapX(sp.pos.x);
+      const sy = mapY(sp.pos.z);
+      return `
+        <circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="6" fill="#8c261b" stroke="#f6edd4" stroke-width="2" />
+        <text x="${(sx + 9).toFixed(1)}" y="${(sy + 4).toFixed(1)}" font-family="Georgia,serif" font-size="11" font-weight="bold" fill="#2d1a0a">${st.name}</text>
+      `;
+    }).join('');
+
+    const landmarkMarks = [
+      { label: 'Glenmore Viaduct', s: 4050, col: '#5c3c1c' },
+      { label: 'Ben Kestrel Tunnel', s: 12150, col: '#3a3430' },
+      { label: 'Kestrel Viaduct', s: 14100, col: '#5c3c1c' },
+      { label: 'Snowy Summit', s: 16400, col: '#2d5980' },
+    ].map((lm) => {
+      const sp = route.sampleAtS(lm.s);
+      const lx = mapX(sp.pos.x);
+      const ly = mapY(sp.pos.z);
+      return `
+        <rect x="${(lx - 4).toFixed(1)}" y="${(ly - 4).toFixed(1)}" width="8" height="8" fill="${lm.col}" stroke="#f6edd4" stroke-width="1.2" />
+        <text x="${(lx + 7).toFixed(1)}" y="${(ly - 6).toFixed(1)}" font-family="Georgia,serif" font-size="9.5" font-style="italic" fill="#4e341c">${lm.label}</text>
+      `;
+    }).join('');
+
+    this.root = document.createElement('div');
+    this.root.id = 'map-modal';
+    this.root.className = 'brass-modal hidden';
+    this.root.innerHTML = `
+      <div class="modal-card panel" style="max-width:600px;">
+        <div class="modal-head">
+          <div>
+            <div class="modal-eyebrow">20.44 km Highland Loop</div>
+            <h2 class="modal-title">Route Map</h2>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span id="rm-meta" class="modal-badge">0.0 km</span>
+            <button id="rm-close" class="brass-btn compact" type="button">Close</button>
+          </div>
+        </div>
+        <div class="map-parchment">
+          <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;">
+            <rect width="${W}" height="${H}" fill="#efe3c4" stroke="#5c3c1c" stroke-width="3" rx="6" />
+            <path d="${pathD}" fill="none" stroke="#47301b" stroke-width="4.5" stroke-linejoin="round" />
+            <path d="${pathD}" fill="none" stroke="#d9bd7b" stroke-width="1.5" stroke-dasharray="6 5" />
+            ${landmarkMarks}
+            ${stationMarks}
+            <circle id="rm-ring" cx="0" cy="0" r="11" fill="rgba(214,68,42,0.28)" stroke="#c92f22" stroke-width="1.8" />
+            <circle id="rm-dot" cx="0" cy="0" r="5" fill="#d93221" stroke="#fff4d6" stroke-width="1.8" />
+          </svg>
+        </div>
+      </div>
+    `;
+    container.appendChild(this.root);
+    this.locoDot = this.root.querySelector('#rm-dot')!;
+    this.locoRing = this.root.querySelector('#rm-ring')!;
+    this.metaEl = this.root.querySelector('#rm-meta')!;
+    this.root.querySelector('#rm-close')!.addEventListener('click', () => this.setOpen(false));
+    this.root.addEventListener('click', (e) => { if (e.target === this.root) this.setOpen(false); });
+  }
+
+  public setColorblind(on: boolean): void {
+    this.colorblind = on;
+  }
+
+  public update(s: number, signalAspect?: SignalAspect): void {
+    if (!this.isOpen) return;
+    const sp = this.route.sampleAtS(s);
+    const pad = 42;
+    const W = 520;
+    const H = 360;
+    const mx = pad + ((sp.pos.x - this.minX) / (this.maxX - this.minX)) * (W - pad * 2);
+    const my = pad + ((sp.pos.z - this.minZ) / (this.maxZ - this.minZ)) * (H - pad * 2);
+    this.locoDot.setAttribute('cx', mx.toFixed(1));
+    this.locoDot.setAttribute('cy', my.toFixed(1));
+    this.locoRing.setAttribute('cx', mx.toFixed(1));
+    this.locoRing.setAttribute('cy', my.toFixed(1));
+
+    const sigTag = signalAspect
+      ? (this.colorblind
+          ? (signalAspect === 'green' ? 'CLR' : signalAspect === 'yellow' ? 'CAU' : 'STP')
+          : signalAspect.toUpperCase())
+      : 'CLR';
+    this.metaEl.textContent = `${(s / 1000).toFixed(2)} km • Sig ${sigTag}`;
+  }
+
+  public setOpen(open: boolean): void {
+    this.isOpen = open;
+    this.root.classList.toggle('hidden', !open);
+  }
+
+  public toggle(): void {
+    this.setOpen(!this.isOpen);
+  }
+}

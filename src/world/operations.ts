@@ -1,0 +1,600 @@
+import * as THREE from 'three';
+import { wrapMod } from './noise';
+import type { RouteData, StationDef } from './routeData';
+import type { SteamPhysics } from '../train/physics';
+
+export type SignalAspect = 'green' | 'yellow' | 'red';
+
+export interface SemaphoreSignal {
+  id: string;
+  label: string;
+  s: number;
+  aspect: SignalAspect;
+  clearedByStop: boolean;
+  redWaitTimer: number;
+  spadTriggered: boolean;
+  armGroup: THREE.Group;
+  lampMat: THREE.MeshBasicMaterial;
+  lampLight?: THREE.PointLight;
+}
+
+export interface SpeedZone {
+  sStart: number;
+  sEnd: number;
+  limitMPH: number;
+  reason: string;
+}
+
+export interface SaveData {
+  pounds: number;
+  completedStops: number;
+  bestSmoothScore: number;
+  violations: number;
+}
+
+export interface OperationsTelemetry {
+  pounds: number;
+  completedStops: number;
+  speedLimitMPH: number;
+  overspeeding: boolean;
+  nextStation: StationDef;
+  distanceToStationM: number;
+  countdownSec: number;
+  inStopZone: boolean;
+  boardingProgress: number; // 0..1
+  boardingActive: boolean;
+  upcomingSignal: {
+    label: string;
+    aspect: SignalAspect;
+    distanceM: number;
+    waitingSec: number;
+  } | null;
+  violations: number;
+  lastScoreSummary: string;
+  toast: { text: string; kind: 'info' | 'warn' | 'bad' | 'good' } | null;
+}
+
+const SAVE_KEY = 'highland_steam_1936_save_v1';
+const WORLD_UP = new THREE.Vector3(0, 1, 0);
+
+function makeSpeedBoardTexture(mph: number): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#f5ebd1';
+  ctx.beginPath();
+  ctx.arc(128, 128, 124, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#9e261b';
+  ctx.lineWidth = 22;
+  ctx.beginPath();
+  ctx.arc(128, 128, 108, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = '#1b140d';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 116px Georgia, serif';
+  ctx.fillText(String(mph), 128, 122);
+  ctx.font = 'bold 28px Georgia, serif';
+  ctx.fillStyle = '#5c2c18';
+  ctx.fillText('MPH', 128, 190);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+function makeStopMarkerTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#f4ebd2';
+  ctx.fillRect(0, 0, 256, 128);
+  ctx.strokeStyle = '#24170c';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(8, 8, 240, 112);
+  ctx.fillStyle = '#9e261b';
+  ctx.font = 'bold 54px Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('STOP', 128, 66);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+export class RailwayOperations {
+  public group: THREE.Group;
+  public signals: SemaphoreSignal[] = [];
+  public speedZones: SpeedZone[] = [];
+  public pounds = 100;
+  public completedStops = 0;
+  public bestSmoothScore = 0;
+  public violations = 0;
+
+  private route: RouteData;
+  private targetStationIdx = 1; // Depart Braehead Halt -> target Glenmore Bridge!
+  private countdownSec = 260;
+  private boardingTimer = 0;
+  private stopViolations = 0;
+  private overspeedTimer = 0;
+  private lastScoreSummary = '';
+  private toastMsg: { text: string; kind: 'info' | 'warn' | 'bad' | 'good'; timer: number } | null = null;
+  private prevS = 0;
+  private stopZoneMeshes: THREE.Mesh[] = [];
+  private cycleTimer = 0;
+
+  constructor(route: RouteData) {
+    this.route = route;
+    this.group = new THREE.Group();
+    this.group.name = 'railway_operations';
+    this.loadSave();
+
+    this.buildSpeedZonesAndBoards();
+    this.buildSemaphores();
+    this.buildStationStopMarkers();
+    this.prevS = route.stations[0].s;
+    this.resetCountdownForTarget();
+  }
+
+  private loadSave(): void {
+    try {
+      const raw = localStorage.getItem(SAVE_KEY);
+      if (!raw) return;
+      const d = JSON.parse(raw) as Partial<SaveData>;
+      if (typeof d.pounds === 'number') this.pounds = Math.max(0, Math.round(d.pounds));
+      if (typeof d.completedStops === 'number') this.completedStops = Math.max(0, d.completedStops);
+      if (typeof d.bestSmoothScore === 'number') this.bestSmoothScore = Math.max(0, d.bestSmoothScore);
+      if (typeof d.violations === 'number') this.violations = Math.max(0, d.violations);
+    } catch { /* ignore */ }
+  }
+
+  private save(): void {
+    try {
+      const data: SaveData = {
+        pounds: Math.round(this.pounds),
+        completedStops: this.completedStops,
+        bestSmoothScore: Math.round(this.bestSmoothScore),
+        violations: this.violations,
+      };
+      localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+    } catch { /* ignore */ }
+  }
+
+  public showToast(text: string, kind: 'info' | 'warn' | 'bad' | 'good' = 'info', duration = 4.2): void {
+    this.toastMsg = { text, kind, timer: duration };
+  }
+
+  public resetSave(): void {
+    this.pounds = 100;
+    this.completedStops = 0;
+    this.bestSmoothScore = 0;
+    this.violations = 0;
+    this.save();
+    this.showToast('Career save reset (£100 starting balance).', 'info');
+  }
+
+  public spendPounds(cost: number): boolean {
+    if (this.pounds < cost) return false;
+    this.pounds = Math.round(this.pounds - cost);
+    this.save();
+    return true;
+  }
+
+  private signedForwardDist(fromS: number, toS: number): number {
+    return wrapMod(toS - fromS, this.route.totalLength);
+  }
+
+  private resetCountdownForTarget(): void {
+    const st = this.route.stations[this.targetStationIdx];
+    const dist = this.signedForwardDist(this.prevS, st.s);
+    // Fair 1936 timetable pacing: ~24–28 MPH average + 60 s margin
+    this.countdownSec = Math.max(120, Math.round(dist / 11.2 + 55));
+    this.stopViolations = 0;
+    this.boardingTimer = 0;
+  }
+
+  private buildSpeedZonesAndBoards(): void {
+    const r = this.route;
+    const zones: SpeedZone[] = [];
+
+    // 20 MPH through all 4 Victorian stations
+    for (const st of r.stations) {
+      zones.push({ sStart: st.s - 180, sEnd: st.s + 140, limitMPH: 20, reason: st.name });
+    }
+    // 35 MPH on both stone viaducts
+    for (const v of r.viaducts) {
+      zones.push({ sStart: v.sStart - 160, sEnd: v.sEnd + 80, limitMPH: 35, reason: v.name });
+    }
+    // 35 MPH inside Ben Kestrel spiral rock tunnel
+    zones.push({ sStart: r.tunnel.sStart - 180, sEnd: r.tunnel.sEnd + 60, limitMPH: 35, reason: 'Ben Kestrel Spiral Tunnel' });
+    // 40 MPH descending the Snowy Summit bank
+    zones.push({ sStart: 16400, sEnd: 19100, limitMPH: 40, reason: 'Summit Descent' });
+
+    this.speedZones = zones;
+
+    // Place upright vintage circular speed limit boards along right trackside!
+    const boardSpecs: Array<{ s: number; mph: number }> = [
+      { s: r.stations[0].s + 145, mph: 55 },
+      { s: r.viaducts[0].sStart - 165, mph: 35 },
+      { s: r.viaducts[0].sEnd + 85, mph: 55 },
+      { s: r.stations[1].s - 185, mph: 20 },
+      { s: r.stations[1].s + 145, mph: 55 },
+      { s: 8200, mph: 60 }, // Open Peat Moor express stretch
+      { s: r.tunnel.sStart - 185, mph: 35 },
+      { s: r.tunnel.sEnd + 70, mph: 50 },
+      { s: r.viaducts[1].sStart - 165, mph: 35 },
+      { s: r.viaducts[1].sEnd + 85, mph: 45 },
+      { s: r.stations[2].s - 185, mph: 20 },
+      { s: r.stations[2].s + 145, mph: 40 },
+      { s: r.stations[3].s - 185, mph: 20 },
+      { s: r.stations[3].s + 145, mph: 55 },
+    ];
+
+    const postMat = new THREE.MeshStandardMaterial({ color: 0x3a2f24, roughness: 0.88 });
+    const postGeo = new THREE.CylinderGeometry(0.08, 0.1, 3.3, 6);
+    const faceGeo = new THREE.CircleGeometry(0.72, 24);
+    const backGeo = new THREE.CircleGeometry(0.74, 24);
+    const backMat = new THREE.MeshStandardMaterial({ color: 0x26201b, roughness: 0.8 });
+    const texCache = new Map<number, THREE.CanvasTexture>();
+
+    for (const b of boardSpecs) {
+      const s = wrapMod(b.s, r.totalLength);
+      const sp = r.sampleAtS(s);
+      if (sp.inTunnel) continue;
+      let tex = texCache.get(b.mph);
+      if (!tex) { tex = makeSpeedBoardTexture(b.mph); texCache.set(b.mph, tex); }
+
+      const bg = new THREE.Group();
+      const px = sp.pos.x + sp.flatRight.x * 3.8;
+      const pz = sp.pos.z + sp.flatRight.z * 3.8;
+      bg.position.set(px, sp.pos.y - 0.15, pz);
+      // Orient +Z face BACK toward oncoming train (-tan)
+      const faceDir = sp.tan.clone().negate();
+      const rightV = new THREE.Vector3().crossVectors(WORLD_UP, faceDir).normalize();
+      bg.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(rightV, WORLD_UP, faceDir));
+
+      const post = new THREE.Mesh(postGeo, postMat);
+      post.position.y = 1.65;
+      const face = new THREE.Mesh(faceGeo, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5 }));
+      face.position.set(0, 3.2, 0.04);
+      const back = new THREE.Mesh(backGeo, backMat);
+      back.position.set(0, 3.2, -0.02);
+      back.rotation.y = Math.PI;
+      bg.add(post, face, back);
+      this.group.add(bg);
+    }
+  }
+
+  public getSpeedLimitMPH(sRaw: number): number {
+    const s = wrapMod(sRaw, this.route.totalLength);
+    let limit = 55;
+    for (const z of this.speedZones) {
+      if (s >= z.sStart && s <= z.sEnd) {
+        if (z.limitMPH < limit) limit = z.limitMPH;
+      }
+    }
+    return limit;
+  }
+
+  private buildSemaphores(): void {
+    const r = this.route;
+    // Thoughtfully placed clear of viaduct deck edges and tunnel bores
+    const specs: Array<{ id: string; label: string; s: number; initial: SignalAspect }> = [
+      { id: 'sig_brae_dep', label: 'Braehead Starter', s: r.stations[0].s + 290, initial: 'green' },
+      { id: 'sig_glen_v_app', label: 'Glenmore Viaduct', s: r.viaducts[0].sStart - 240, initial: 'green' },
+      { id: 'sig_glen_app', label: 'Glenmore Home', s: r.stations[1].s - 340, initial: 'yellow' },
+      { id: 'sig_glen_dep', label: 'Glenmore Starter', s: r.stations[1].s + 260, initial: 'green' },
+      { id: 'sig_moor_mid', label: 'Peat Moor Box', s: 8800, initial: 'red' },
+      { id: 'sig_tun_app', label: 'Ben Kestrel Lower', s: r.tunnel.sStart - 240, initial: 'yellow' },
+      { id: 'sig_tun_exit', label: 'Ben Kestrel Upper', s: r.tunnel.sEnd + 240, initial: 'green' },
+      { id: 'sig_kest_v_app', label: 'Kestrel Gorge', s: r.viaducts[1].sStart - 220, initial: 'green' },
+      { id: 'sig_pine_app', label: 'Pinecrest Home', s: r.stations[2].s - 320, initial: 'yellow' },
+      { id: 'sig_pine_dep', label: 'Pinecrest Starter', s: r.stations[2].s + 260, initial: 'green' },
+      { id: 'sig_summit', label: 'Cairn Summit Pass', s: 17300, initial: 'green' },
+      { id: 'sig_kest_app', label: 'Kestrel Falls Home', s: r.stations[3].s - 330, initial: 'yellow' },
+    ];
+
+    const postMat = new THREE.MeshStandardMaterial({ color: 0x3b3026, roughness: 0.85 });
+    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf4ecd6, roughness: 0.6 });
+    const redArmMat = new THREE.MeshStandardMaterial({ color: 0xc22b1f, roughness: 0.48 });
+    const metalMat = new THREE.MeshStandardMaterial({ color: 0x202226, roughness: 0.55, metalness: 0.7 });
+
+    for (const spSpec of specs) {
+      const s = wrapMod(spSpec.s, r.totalLength);
+      const sp = r.sampleAtS(s);
+      const sg = new THREE.Group();
+      const px = sp.pos.x + sp.flatRight.x * 3.55;
+      const pz = sp.pos.z + sp.flatRight.z * 3.55;
+      sg.position.set(px, sp.pos.y - 0.15, pz);
+
+      const faceDir = sp.tan.clone().negate();
+      const rightV = new THREE.Vector3().crossVectors(WORLD_UP, faceDir).normalize();
+      sg.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(rightV, WORLD_UP, faceDir));
+
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.24, 7.6, 0.24), postMat);
+      post.position.y = 3.8;
+      const base = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.55, 0.65), metalMat);
+      base.position.y = 0.25;
+      const finial = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.55, 4), whiteMat);
+      finial.position.y = 7.85;
+      sg.add(base, post, finial);
+
+      // Pivoting semaphore arm extending right from post (viewed from oncoming train)
+      const armGroup = new THREE.Group();
+      armGroup.position.set(0, 6.75, 0.18);
+      const armBlade = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.34, 0.08), redArmMat);
+      armBlade.position.set(-0.82, 0, 0);
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.36, 0.1), whiteMat);
+      stripe.position.set(-1.35, 0, 0);
+      armGroup.add(armBlade, stripe);
+      sg.add(armGroup);
+
+      // Glowing spectacle lamp facing oncoming locomotive
+      const lampMat = new THREE.MeshBasicMaterial({ color: 0x4dff7e });
+      const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.26, 10, 10), lampMat);
+      lamp.position.set(0, 6.05, 0.26);
+      const hood = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.26, 10), metalMat);
+      hood.rotation.x = Math.PI / 2;
+      hood.position.set(0, 6.05, 0.12);
+      sg.add(hood, lamp);
+
+      const sig: SemaphoreSignal = {
+        id: spSpec.id,
+        label: spSpec.label,
+        s,
+        aspect: spSpec.initial,
+        clearedByStop: false,
+        redWaitTimer: 0,
+        spadTriggered: false,
+        armGroup,
+        lampMat,
+      };
+      this.applySignalVisual(sig);
+      this.signals.push(sig);
+      this.group.add(sg);
+    }
+  }
+
+  private applySignalVisual(sig: SemaphoreSignal): void {
+    if (sig.aspect === 'green') {
+      sig.armGroup.rotation.z = -Math.PI * 0.26; // Raised clear
+      sig.lampMat.color.setHex(0x4dff7e);
+    } else if (sig.aspect === 'yellow') {
+      sig.armGroup.rotation.z = -Math.PI * 0.11; // Caution half-raised
+      sig.lampMat.color.setHex(0xffc93d);
+    } else {
+      sig.armGroup.rotation.z = 0; // Horizontal DANGER STOP
+      sig.lampMat.color.setHex(0xff3b30);
+    }
+  }
+
+  private buildStationStopMarkers(): void {
+    const stopTex = makeStopMarkerTexture();
+    const postMat = new THREE.MeshStandardMaterial({ color: 0x26282c, roughness: 0.7 });
+    const glowStripMat = new THREE.MeshBasicMaterial({
+      color: 0xffd257,
+      transparent: true,
+      opacity: 0.75,
+    });
+
+    for (const st of this.route.stations) {
+      const sp = this.route.sampleAtS(st.s);
+      const mg = new THREE.Group();
+      mg.position.copy(sp.pos);
+      mg.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(sp.flatRight, WORLD_UP, sp.tan.clone().negate()));
+
+      // Painted golden stopping zone strip along platform coping edge
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.06, st.platformLen * 0.65), glowStripMat.clone());
+      strip.position.set(-2.05, 1.0, 0);
+      mg.add(strip);
+      this.stopZoneMeshes.push(strip);
+
+      // Upright "STOP" board at far end of stopping zone
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 2.7, 6), postMat);
+      post.position.set(-2.5, 2.25, -st.platformLen * 0.34);
+      const sign = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.5, 0.75),
+        new THREE.MeshBasicMaterial({ map: stopTex, side: THREE.DoubleSide })
+      );
+      sign.position.set(-2.5, 3.3, -st.platformLen * 0.34);
+      mg.add(post, sign);
+
+      this.group.add(mg);
+    }
+  }
+
+  public setTargetStationByIndex(idx: number, currentS: number): void {
+    this.targetStationIdx = ((idx % this.route.stations.length) + this.route.stations.length) % this.route.stations.length;
+    this.prevS = currentS;
+    this.resetCountdownForTarget();
+  }
+
+  public setUpcomingSignalAspect(aspect: SignalAspect, currentS: number): void {
+    let best: SemaphoreSignal | null = null;
+    let bestDist = Infinity;
+    for (const sig of this.signals) {
+      const d = this.signedForwardDist(currentS, sig.s);
+      if (d > 5 && d < bestDist) {
+        bestDist = d;
+        best = sig;
+      }
+    }
+    if (best) {
+      best.aspect = aspect;
+      best.clearedByStop = false;
+      best.redWaitTimer = 0;
+      best.spadTriggered = false;
+      this.applySignalVisual(best);
+    }
+  }
+
+  public update(
+    dt: number,
+    physics: SteamPhysics,
+    onSpadEmergency: () => void,
+    onStationComplete: () => void
+  ): OperationsTelemetry {
+    const s = physics.state.s;
+    const total = this.route.totalLength;
+    const speedMPH = physics.state.absSpeedMPH;
+
+    if (this.toastMsg) {
+      this.toastMsg.timer -= dt;
+      if (this.toastMsg.timer <= 0) this.toastMsg = null;
+    }
+
+    // Gentle dynamic cycling of distant signals (not ones immediately ahead of player)
+    this.cycleTimer += dt;
+    if (this.cycleTimer > 18) {
+      this.cycleTimer = 0;
+      for (const sig of this.signals) {
+        const d = this.signedForwardDist(s, sig.s);
+        if (d > 750 && d < total - 400 && !sig.clearedByStop) {
+          const roll = Math.random();
+          sig.aspect = roll < 0.62 ? 'green' : roll < 0.86 ? 'yellow' : 'red';
+          sig.spadTriggered = false;
+          this.applySignalVisual(sig);
+        }
+      }
+    }
+
+    // Find nearest upcoming signal & handle RED 4-second clearing / SPAD detection
+    let upcoming: OperationsTelemetry['upcomingSignal'] = null;
+    let bestSigDist = Infinity;
+    for (const sig of this.signals) {
+      const d = this.signedForwardDist(s, sig.s);
+      if (d > 2 && d < bestSigDist) {
+        bestSigDist = d;
+        upcoming = { label: sig.label, aspect: sig.aspect, distanceM: d, waitingSec: sig.redWaitTimer };
+      }
+
+      // Safe 4-second stop before RED signal clears it to GREEN!
+      if (sig.aspect === 'red' && d > 2 && d <= 85 && speedMPH < 0.8) {
+        sig.redWaitTimer += dt;
+        if (sig.redWaitTimer >= 4.0) {
+          sig.aspect = 'green';
+          sig.clearedByStop = true;
+          sig.redWaitTimer = 0;
+          this.applySignalVisual(sig);
+          this.showToast(`Signal CLEAR — ${sig.label} lowered to Green.`, 'good', 4.0);
+        }
+      } else if (d > 95 || d < 2) {
+        sig.redWaitTimer = 0;
+      }
+
+      // Detect passing signal (wrapped delta from prevS to s)
+      const prevD = this.signedForwardDist(this.prevS, sig.s);
+      const currD = this.signedForwardDist(s, sig.s);
+      const crossed = prevD < 60 && currD > total - 60 && physics.state.speedMs > 0.2;
+      if (crossed && sig.aspect === 'red' && !sig.spadTriggered) {
+        sig.spadTriggered = true;
+        this.pounds = Math.max(0, this.pounds - 40);
+        this.violations++;
+        this.stopViolations++;
+        this.save();
+        onSpadEmergency();
+        this.showToast(`SPAD! Passed RED signal (${sig.label}) — Emergency Brake & -£40`, 'bad', 6.0);
+      }
+      // Reset flag well behind player
+      if (d > 1500 && d < 2500) {
+        sig.spadTriggered = false;
+        sig.clearedByStop = false;
+      }
+    }
+
+    // Trackside speed limit & persistent overspeed fine
+    const speedLimitMPH = this.getSpeedLimitMPH(s);
+    const overspeeding = speedMPH > speedLimitMPH + 3;
+    if (overspeeding) {
+      this.overspeedTimer += dt;
+      if (this.overspeedTimer >= 5.0) {
+        this.overspeedTimer = 0;
+        this.pounds = Math.max(0, this.pounds - 5);
+        this.violations++;
+        this.stopViolations++;
+        this.save();
+        this.showToast(`Overspeeding (${Math.round(speedMPH)} / ${speedLimitMPH} MPH) — Fine -£5`, 'warn', 3.5);
+      }
+    } else {
+      this.overspeedTimer = Math.max(0, this.overspeedTimer - dt * 1.5);
+    }
+
+    // Timetable countdown & target station stopping / boarding check
+    const targetSt = this.route.stations[this.targetStationIdx];
+    const distToTarget = this.signedForwardDist(s, targetSt.s);
+    const wrapBack = total - distToTarget;
+    const signedOffsetM = distToTarget <= wrapBack ? distToTarget : -wrapBack;
+    const inStopZone = Math.abs(signedOffsetM) <= targetSt.platformLen * 0.56;
+
+    // Pulse golden stopping zone marker on target station
+    const pulse = 0.52 + 0.35 * Math.sin(performance.now() * 0.005);
+    this.stopZoneMeshes.forEach((m, idx) => {
+      const mat = m.material as THREE.MeshBasicMaterial;
+      if (idx === this.targetStationIdx) {
+        mat.color.setHex(inStopZone ? 0x5eff87 : 0xffd257);
+        mat.opacity = pulse;
+      } else {
+        mat.color.setHex(0xcab688);
+        mat.opacity = 0.25;
+      }
+    });
+
+    if (physics.state.distanceDrivenM > 1) {
+      this.countdownSec = Math.max(-999, this.countdownSec - dt);
+    }
+
+    let boardingActive = false;
+    if (inStopZone && speedMPH < 0.85) {
+      boardingActive = true;
+      this.boardingTimer += dt;
+      if (this.boardingTimer >= 4.0) {
+        // Compute rich 1936 passenger comfort & punctuality score!
+        const accuracyPts = Math.round(Math.max(0, 1 - Math.abs(signedOffsetM) / (targetSt.platformLen * 0.55)) * 35);
+        const punctualPts = this.countdownSec >= 0 ? 35 : Math.max(5, Math.round(35 + this.countdownSec * 0.35));
+        const smoothPenalty = Math.max(0, (physics.state.decelPeakMs2 - 0.65) * 45);
+        const smoothPct = Math.round(Math.max(20, Math.min(100, physics.state.joltScore - smoothPenalty)));
+        const smoothPts = Math.round(smoothPct * 0.35);
+        const cleanBonus = this.stopViolations === 0 ? 25 : 0;
+        const payout = 35 + accuracyPts + punctualPts + smoothPts + cleanBonus;
+
+        this.pounds += payout;
+        this.completedStops++;
+        if (smoothPct > this.bestSmoothScore) this.bestSmoothScore = smoothPct;
+        this.save();
+
+        this.lastScoreSummary = `${targetSt.name}: +£${payout} (Smooth ${smoothPct}%)`;
+        this.showToast(`Boarded at ${targetSt.name}! +£${payout} • Smooth Stop ${smoothPct}%`, 'good', 5.5);
+
+        physics.refillSupplies();
+        physics.resetSmoothStopTracker();
+        this.targetStationIdx = (this.targetStationIdx + 1) % this.route.stations.length;
+        this.prevS = s;
+        this.resetCountdownForTarget();
+        onStationComplete();
+      }
+    } else {
+      this.boardingTimer = Math.max(0, this.boardingTimer - dt * 1.2);
+    }
+
+    this.prevS = s;
+
+    return {
+      pounds: this.pounds,
+      completedStops: this.completedStops,
+      speedLimitMPH,
+      overspeeding,
+      nextStation: targetSt,
+      distanceToStationM: Math.max(0, distToTarget < wrapBack ? distToTarget : 0),
+      countdownSec: this.countdownSec,
+      inStopZone,
+      boardingProgress: Math.min(1, this.boardingTimer / 4.0),
+      boardingActive,
+      upcomingSignal: upcoming && upcoming.distanceM < 1200 ? upcoming : null,
+      violations: this.violations,
+      lastScoreSummary: this.lastScoreSummary,
+      toast: this.toastMsg ? { text: this.toastMsg.text, kind: this.toastMsg.kind } : null,
+    };
+  }
+}

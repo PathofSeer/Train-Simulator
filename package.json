@@ -1,0 +1,21 @@
+{
+  "name": "highland-steam-1936",
+  "private": true,
+  "version": "0.1.0",
+  "description": "1936 Scottish Highland Steam Train Simulator — Milestone 1: Track & Terrain",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5173 --host 0.0.0.0",
+    "build": "tsc && vite build",
+    "preview": "vite preview --port 4173 --host 0.0.0.0",
+    "assets": "node scripts/generate-pbr-textures.mjs"
+  },
+  "dependencies": {
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.188.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5"
+  }
+}

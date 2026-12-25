@@ -1,0 +1,406 @@
+import * as THREE from 'three';
+import {
+  LOCH_CENTER,
+  LOCH_WATER_Y,
+  SEA_CENTER,
+  SEA_WATER_Y,
+  type RouteData,
+} from './routeData';
+import type { WorldTextures } from './textures';
+import type { QualityPreset } from '../config/quality';
+import { sampleTerrainHeight } from './terrainMath';
+import { smoothstep } from './noise';
+
+export const CHUNK_SIZE = 512;
+
+interface TerrainChunk {
+  cx: number;
+  cz: number;
+  lod: 0 | 1 | 2;
+  mesh: THREE.Mesh;
+}
+
+export interface TerrainSystem {
+  group: THREE.Group;
+  update(focusPos: THREE.Vector3, dt: number, quality: QualityPreset): void;
+  setFog(color: THREE.Color, density: number): void;
+  setAtmosphere(
+    sunDir: THREE.Vector3,
+    sunColor: THREE.Color,
+    hemiSky: THREE.Color,
+    hemiGround: THREE.Color,
+    waterDeep: THREE.Color,
+    waterSky: THREE.Color,
+    waterSun: THREE.Color,
+    grassTint: THREE.Color,
+    peatTint: THREE.Color,
+    snowCover: number
+  ): void;
+  dispose(): void;
+}
+
+function createTerrainBiomeMaterial(textures: WorldTextures, sunDir: THREE.Vector3): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uGrass: { value: textures.grass.map },
+      uPeat: { value: textures.peat.map },
+      uRock: { value: textures.rock.map },
+      uSnow: { value: textures.snow.map },
+      uSunDir: { value: sunDir.clone().normalize() },
+      uSunColor: { value: new THREE.Color(0xffdfa6) },
+      uHemiSky: { value: new THREE.Color(0x9abfd9) },
+      uHemiGround: { value: new THREE.Color(0x4c4030) },
+      uFogColor: { value: new THREE.Color(0xc9d2d9) },
+      uFogDensity: { value: 0.00048 },
+      uLochCenter: { value: LOCH_CENTER.clone() },
+      uSeaCenter: { value: SEA_CENTER.clone() },
+      uSeasonGrassTint: { value: new THREE.Color(0xffffff) },
+      uSeasonPeatTint: { value: new THREE.Color(0xffffff) },
+      uSnowCover: { value: 0.0 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec3 vWorldPos;
+      varying vec3 vWorldNormal;
+      varying float vFogDepth;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        vWorldNormal = normalize(mat3(modelMatrix) * normal);
+        vec4 mvPos = viewMatrix * wp;
+        vFogDepth = -mvPos.z;
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D uGrass;
+      uniform sampler2D uPeat;
+      uniform sampler2D uRock;
+      uniform sampler2D uSnow;
+      uniform vec3 uSunDir;
+      uniform vec3 uSunColor;
+      uniform vec3 uHemiSky;
+      uniform vec3 uHemiGround;
+      uniform vec3 uFogColor;
+      uniform float uFogDensity;
+      uniform vec2 uLochCenter;
+      uniform vec2 uSeaCenter;
+      uniform vec3 uSeasonGrassTint;
+      uniform vec3 uSeasonPeatTint;
+      uniform float uSnowCover;
+
+      varying vec3 vWorldPos;
+      varying vec3 vWorldNormal;
+      varying float vFogDepth;
+
+      void main() {
+        vec3 n = normalize(vWorldNormal);
+        vec2 uv = vWorldPos.xz * 0.020;
+
+        // Crisp single-pass biome texture lookups (2x faster on mobile & software WebGL)
+        vec3 grassCol = texture2D(uGrass, uv).rgb * uSeasonGrassTint;
+        vec3 peatCol  = texture2D(uPeat,  uv * 1.15).rgb * uSeasonPeatTint;
+        vec3 rockCol  = texture2D(uRock,  uv * 0.9).rgb;
+        vec3 snowCol  = texture2D(uSnow,  uv * 0.72).rgb;
+
+        float macroVar = 0.90 + 0.18 * sin(vWorldPos.x * 0.0045) * cos(vWorldPos.z * 0.0041);
+        float y = vWorldPos.y;
+        float slope = clamp(n.y, 0.0, 1.0);
+
+        // Peat moor zone (northern plateau)
+        float moorDist = length((vWorldPos.xz + vec2(500.0, 2250.0)) * vec2(0.68, 1.0));
+        float moorMask = (1.0 - smoothstep(460.0, 1500.0, moorDist)) * smoothstep(38.0, 72.0, y);
+
+        // Exposed Scottish granite cliffs + high alpine crags
+        float rockMask = clamp((1.0 - smoothstep(0.56, 0.84, slope)) + smoothstep(168.0, 245.0, y) * 0.44, 0.0, 1.0);
+
+        // Crisp wind-rippled snowline on Cairn Summit + dynamic Winter / snow weather accumulation
+        float alpineSnow = smoothstep(150.0, 182.0, y) * smoothstep(0.46, 0.74, slope);
+        float weatherSnow = uSnowCover * smoothstep(0.52, 0.84, slope) * (0.72 + 0.28 * sin(vWorldPos.x * 0.015 + vWorldPos.z * 0.013));
+        float snowMask = clamp(max(alpineSnow, weatherSnow), 0.0, 1.0);
+
+        // Blend biomes with vivid Scottish golden-hour contrast
+        vec3 peatLit = mix(peatCol * 2.25, vec3(0.40, 0.28, 0.20), 0.34) * macroVar;
+        vec3 albedo = mix(grassCol * 1.24 * macroVar, peatLit, moorMask);
+
+        // Subtle pebble shingle near Loch & Sea shore
+        float dLoch = length((vWorldPos.xz - uLochCenter) / vec2(1280.0, 740.0));
+        float dSea  = length((vWorldPos.xz - uSeaCenter)  / vec2(1320.0, 780.0));
+        float shoreL = (1.0 - smoothstep(8.0, 12.2, y)) * (1.0 - smoothstep(1.05, 1.38, dLoch));
+        float shoreS = (1.0 - smoothstep(3.5, 8.2, y))  * (1.0 - smoothstep(1.05, 1.38, dSea));
+        float shoreMask = clamp(max(shoreL, shoreS), 0.0, 1.0);
+        albedo = mix(albedo, rockCol * vec3(1.08, 0.98, 0.84), shoreMask * 0.65);
+
+        albedo = mix(albedo, rockCol * 1.18, rockMask);
+        albedo = mix(albedo, snowCol * 1.12, snowMask);
+
+        float ndl = max(dot(n, normalize(uSunDir)), 0.0);
+        vec3 hemi = mix(uHemiGround, uHemiSky, n.y * 0.5 + 0.5);
+        vec3 lit = albedo * (hemi * 1.12 + uSunColor * ndl * 1.25);
+
+        // Exponential aerial perspective fog matching scene.fog
+        float fogFactor = clamp(1.0 - exp(-uFogDensity * uFogDensity * vFogDepth * vFogDepth), 0.0, 1.0);
+        lit = mix(lit, uFogColor, fogFactor);
+
+        gl_FragColor = vec4(lit, 1.0);
+      }
+    `,
+  });
+}
+
+function createReflectiveWaterMesh(
+  width: number,
+  depth: number,
+  sunDir: THREE.Vector3,
+  fogColor: THREE.Color,
+  fogDensity: number,
+  tintHex: number
+): { mesh: THREE.Mesh; mat: THREE.ShaderMaterial } {
+  const geo = new THREE.PlaneGeometry(width, depth, 1, 1);
+  geo.rotateX(-Math.PI / 2);
+  const mat = new THREE.ShaderMaterial({
+    transparent: true,
+    uniforms: {
+      uTime: { value: 0 },
+      uSunDir: { value: sunDir.clone().normalize() },
+      uDeepColor: { value: new THREE.Color(tintHex) },
+      uSkyColor: { value: new THREE.Color(0x98bed6) },
+      uSunColor: { value: new THREE.Color(0xffe6b2) },
+      uFogColor: { value: fogColor.clone() },
+      uFogDensity: { value: fogDensity },
+    },
+    vertexShader: /* glsl */ `
+      varying vec3 vWorldPos;
+      varying float vFogDepth;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        vec4 mv = viewMatrix * wp;
+        vFogDepth = -mv.z;
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform vec3 uSunDir;
+      uniform vec3 uDeepColor;
+      uniform vec3 uSkyColor;
+      uniform vec3 uSunColor;
+      uniform vec3 uFogColor;
+      uniform float uFogDensity;
+      varying vec3 vWorldPos;
+      varying float vFogDepth;
+
+      void main() {
+        vec2 p = vWorldPos.xz;
+        float w1 = sin(dot(p, vec2(0.032, 0.021)) + uTime * 0.75);
+        float w2 = sin(dot(p, vec2(-0.047, 0.036)) - uTime * 0.95) * 0.6;
+        float w3 = cos(dot(p, vec2(0.019, -0.068)) + uTime * 1.15) * 0.4;
+        vec3 n = normalize(vec3((w1 + w2) * 0.022, 1.0, (w2 - w3) * 0.022));
+        vec3 v = normalize(cameraPosition - vWorldPos);
+        float fresnel = pow(1.0 - max(dot(n, v), 0.0), 3.0);
+        vec3 col = mix(uDeepColor, uSkyColor, clamp(0.20 + fresnel * 0.78, 0.0, 1.0));
+        vec3 h = normalize(normalize(uSunDir) + v);
+        float spec = pow(max(dot(n, h), 0.0), 96.0);
+        col += uSunColor * spec * 1.15;
+
+        float fogFactor = clamp(1.0 - exp(-uFogDensity * uFogDensity * vFogDepth * vFogDepth), 0.0, 1.0);
+        col = mix(col, uFogColor, fogFactor);
+        gl_FragColor = vec4(col, 0.93);
+      }
+    `,
+  });
+  return { mesh: new THREE.Mesh(geo, mat), mat };
+}
+
+function buildChunkGeometry(route: RouteData, cx: number, cz: number, segs: number, _lod: 0 | 1 | 2): THREE.BufferGeometry {
+  const x0 = cx * CHUNK_SIZE;
+  const z0 = cz * CHUNK_SIZE;
+  const plane = new THREE.PlaneGeometry(CHUNK_SIZE, CHUNK_SIZE, segs, segs);
+  plane.rotateX(-Math.PI / 2);
+  plane.translate(x0 + CHUNK_SIZE * 0.5, 0, z0 + CHUNK_SIZE * 0.5);
+
+  const pPos = plane.attributes.position;
+  for (let i = 0; i < pPos.count; i++) {
+    pPos.setY(i, sampleTerrainHeight(route, pPos.getX(i), pPos.getZ(i), 0));
+  }
+  plane.computeVertexNormals();
+
+  // Append vertical downward skirts (28m deep) along all 4 borders to hide T-junction LOD cracks 100%!
+  const baseCount = pPos.count;
+  const stride = segs + 1;
+  const skirtDepth = 28;
+  const posArr = new Float32Array((baseCount + stride * 4) * 3);
+  const normArr = new Float32Array((baseCount + stride * 4) * 3);
+  posArr.set(pPos.array as Float32Array, 0);
+  normArr.set(plane.attributes.normal.array as Float32Array, 0);
+
+  const baseIdx = Array.from(plane.index!.array);
+  let nextV = baseCount;
+
+  const addSkirtEdge = (getIdx: (k: number) => number, flip: boolean) => {
+    const startV = nextV;
+    for (let k = 0; k <= segs; k++) {
+      const topI = getIdx(k);
+      const x = pPos.getX(topI);
+      const y = pPos.getY(topI);
+      const z = pPos.getZ(topI);
+      posArr[nextV * 3] = x;
+      posArr[nextV * 3 + 1] = y - skirtDepth;
+      posArr[nextV * 3 + 2] = z;
+      normArr[nextV * 3] = plane.attributes.normal.getX(topI);
+      normArr[nextV * 3 + 1] = plane.attributes.normal.getY(topI);
+      normArr[nextV * 3 + 2] = plane.attributes.normal.getZ(topI);
+      nextV++;
+    }
+    for (let k = 0; k < segs; k++) {
+      const t0 = getIdx(k);
+      const t1 = getIdx(k + 1);
+      const b0 = startV + k;
+      const b1 = startV + k + 1;
+      if (flip) {
+        baseIdx.push(t0, b0, t1, t1, b0, b1);
+      } else {
+        baseIdx.push(t0, t1, b0, t1, b1, b0);
+      }
+    }
+  };
+
+  addSkirtEdge((k) => k, false);                           // North edge (z = z0)
+  addSkirtEdge((k) => segs * stride + k, true);            // South edge (z = z0 + SIZE)
+  addSkirtEdge((k) => k * stride, true);                   // West edge (x = x0)
+  addSkirtEdge((k) => k * stride + segs, false);           // East edge (x = x0 + SIZE)
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(normArr, 3));
+  geo.setIndex(baseIdx);
+  plane.dispose();
+  return geo;
+}
+
+export function createTerrainSystem(
+  route: RouteData,
+  textures: WorldTextures,
+  sunDir: THREE.Vector3,
+  initialQuality: QualityPreset
+): TerrainSystem {
+  const group = new THREE.Group();
+  group.name = 'chunked_terrain';
+
+  const terrainMat = createTerrainBiomeMaterial(textures, sunDir);
+  const chunks = new Map<string, TerrainChunk>();
+  const keyOf = (cx: number, cz: number) => `${cx},${cz}`;
+
+  // Reflective Highland Loch & Sea Loch / Coastal Harbour water planes
+  const fogCol = new THREE.Color(0xc9d2d9);
+  const lochWater = createReflectiveWaterMesh(2700, 1750, sunDir, fogCol, initialQuality.fogDensity, 0x1b4254);
+  lochWater.mesh.position.set(LOCH_CENTER.x, LOCH_WATER_Y, LOCH_CENTER.y);
+  group.add(lochWater.mesh);
+
+  const seaWater = createReflectiveWaterMesh(3600, 2300, sunDir, fogCol, initialQuality.fogDensity, 0x183c4e);
+  seaWater.mesh.position.set(SEA_CENTER.x, SEA_WATER_Y, SEA_CENTER.y);
+  group.add(seaWater.mesh);
+
+  let currentQuality = initialQuality;
+  let lastCenterKey = '';
+  let waterTime = 0;
+  void smoothstep;
+
+  function updateChunks(focusPos: THREE.Vector3, force = false): void {
+    const centerCx = Math.floor(focusPos.x / CHUNK_SIZE);
+    const centerCz = Math.floor(focusPos.z / CHUNK_SIZE);
+    const cKey = `${centerCx},${centerCz},${currentQuality.id}`;
+    if (!force && cKey === lastCenterKey) return;
+    lastCenterKey = cKey;
+
+    const r = currentQuality.terrainChunkViewDist;
+    const needed = new Set<string>();
+
+    for (let dx = -r; dx <= r; dx++) {
+      for (let dz = -r; dz <= r; dz++) {
+        const cx = centerCx + dx;
+        const cz = centerCz + dz;
+        const k = keyOf(cx, cz);
+        needed.add(k);
+
+        const chunkCenterX = (cx + 0.5) * CHUNK_SIZE;
+        const chunkCenterZ = (cz + 0.5) * CHUNK_SIZE;
+        const dist = Math.hypot(chunkCenterX - focusPos.x, chunkCenterZ - focusPos.z);
+        const targetLod: 0 | 1 | 2 =
+          dist < currentQuality.terrainHighLodDist ? 0 : dist < currentQuality.terrainMidLodDist ? 1 : 2;
+        const segs =
+          targetLod === 0 ? currentQuality.terrainHighSegs : targetLod === 1 ? currentQuality.terrainMidSegs : currentQuality.terrainLowSegs;
+
+        const existing = chunks.get(k);
+        if (!existing) {
+          const geo = buildChunkGeometry(route, cx, cz, segs, targetLod);
+          const mesh = new THREE.Mesh(geo, terrainMat);
+          mesh.matrixAutoUpdate = false;
+          mesh.updateMatrix();
+          group.add(mesh);
+          chunks.set(k, { cx, cz, lod: targetLod, mesh });
+        } else if (existing.lod !== targetLod) {
+          existing.mesh.geometry.dispose();
+          existing.mesh.geometry = buildChunkGeometry(route, cx, cz, segs, targetLod);
+          existing.lod = targetLod;
+        }
+      }
+    }
+
+    // Evict out-of-range chunks cleanly
+    for (const [k, ch] of chunks) {
+      if (!needed.has(k)) {
+        group.remove(ch.mesh);
+        ch.mesh.geometry.dispose();
+        chunks.delete(k);
+      }
+    }
+  }
+
+  return {
+    group,
+    update(focusPos, dt, quality) {
+      const qChanged = quality.id !== currentQuality.id;
+      currentQuality = quality;
+      waterTime += dt;
+      lochWater.mat.uniforms.uTime.value = waterTime;
+      seaWater.mat.uniforms.uTime.value = waterTime;
+      updateChunks(focusPos, qChanged);
+    },
+    setFog(color, density) {
+      terrainMat.uniforms.uFogColor.value.copy(color);
+      terrainMat.uniforms.uFogDensity.value = density;
+      lochWater.mat.uniforms.uFogColor.value.copy(color);
+      lochWater.mat.uniforms.uFogDensity.value = density;
+      seaWater.mat.uniforms.uFogColor.value.copy(color);
+      seaWater.mat.uniforms.uFogDensity.value = density;
+    },
+    setAtmosphere(sunDirV, sunColor, hemiSky, hemiGround, waterDeep, waterSky, waterSun, grassTint, peatTint, snowCover) {
+      terrainMat.uniforms.uSunDir.value.copy(sunDirV);
+      terrainMat.uniforms.uSunColor.value.copy(sunColor);
+      terrainMat.uniforms.uHemiSky.value.copy(hemiSky);
+      terrainMat.uniforms.uHemiGround.value.copy(hemiGround);
+      terrainMat.uniforms.uSeasonGrassTint.value.copy(grassTint);
+      terrainMat.uniforms.uSeasonPeatTint.value.copy(peatTint);
+      terrainMat.uniforms.uSnowCover.value = snowCover;
+
+      lochWater.mat.uniforms.uSunDir.value.copy(sunDirV);
+      lochWater.mat.uniforms.uDeepColor.value.copy(waterDeep);
+      lochWater.mat.uniforms.uSkyColor.value.copy(waterSky);
+      lochWater.mat.uniforms.uSunColor.value.copy(waterSun);
+
+      seaWater.mat.uniforms.uSunDir.value.copy(sunDirV);
+      seaWater.mat.uniforms.uDeepColor.value.copy(waterDeep);
+      seaWater.mat.uniforms.uSkyColor.value.copy(waterSky);
+      seaWater.mat.uniforms.uSunColor.value.copy(waterSun);
+    },
+    dispose() {
+      for (const ch of chunks.values()) {
+        group.remove(ch.mesh);
+        ch.mesh.geometry.dispose();
+      }
+      chunks.clear();
+      terrainMat.dispose();
+    },
+  };
+}
