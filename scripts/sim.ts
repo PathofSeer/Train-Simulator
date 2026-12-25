@@ -330,8 +330,13 @@ export interface Phase1ProbeReport {
   stop40Mph280tM: number;
   stop40Mph360tM: number;
   stop40RatioPct: number;
+  stop40Mph280tSec: number;
+  stop40Mph360tSec: number;
+  stop40TimeRatioPct: number;
   easyStartClearSlipSec: number;
   easyStartMistSlipSec: number;
+  gradeForceUpDeltaKN: number;
+  gradeForceDownDeltaKN: number;
 }
 
 export function runPhase1Probes(route: RouteData): Phase1ProbeReport {
@@ -391,7 +396,7 @@ export function runPhase1Probes(route: RouteData): Phase1ProbeReport {
   const s280 = measureBrakingDistance(40, 'service', 280);
   const s360 = measureBrakingDistance(40, 'service', 360);
 
-  // 5. Full-power Easy start at Braehead in clear (wet=0) and mist (wet=0.14 initial / 0.20 steady)
+  // 5. Full-power Easy start at Braehead in clear (wet=0) and mist (wet=0.204)
   const measureStartSlip = (wetness: number): number => {
     const p = new SteamPhysics(route.stations[0].s);
     const inp = defaultInput({ mode: 'easy', easyLever: 1.0 });
@@ -401,6 +406,19 @@ export function runPhase1Probes(route: RouteData): Phase1ProbeReport {
       if (p.state.slipActive) slip += DT;
     }
     return slip;
+  };
+
+  // 6. Gravity honesty: compare gradeForceKN at +2% and -2% for gradeResistMul 1.0 vs 1.35
+  const gradeDiff = (grade: number): number => {
+    const s = makeLevelSample();
+    s.grade = grade;
+    const p1 = new SteamPhysics(0);
+    p1.mods.locoGradeResistMul = 1.0;
+    p1.step(DT, defaultInput(), s, 100_000, 0, 0);
+    const p2 = new SteamPhysics(0);
+    p2.mods.locoGradeResistMul = 1.35;
+    p2.step(DT, defaultInput(), s, 100_000, 0, 0);
+    return Math.abs(p1.state.gradeForceKN - p2.state.gradeForceKN);
   };
 
   return {
@@ -415,8 +433,13 @@ export function runPhase1Probes(route: RouteData): Phase1ProbeReport {
     stop40Mph280tM: s280.distanceM,
     stop40Mph360tM: s360.distanceM,
     stop40RatioPct: ((s360.distanceM - s280.distanceM) / s280.distanceM) * 100,
+    stop40Mph280tSec: s280.timeSec,
+    stop40Mph360tSec: s360.timeSec,
+    stop40TimeRatioPct: ((s360.timeSec - s280.timeSec) / s280.timeSec) * 100,
     easyStartClearSlipSec: measureStartSlip(0),
     easyStartMistSlipSec: measureStartSlip(0.204), // WeatherSystem mist steady-state: 0.85 * 0.24
+    gradeForceUpDeltaKN: gradeDiff(0.02),
+    gradeForceDownDeltaKN: gradeDiff(-0.02),
   };
 }
 
@@ -479,8 +502,9 @@ export function formatReport(): string {
   lines.push(`- Cruise (40 MPH, cutoff 0.40, 120 s): min ${probes.cruise40MphMinPsi120s.toFixed(1)} PSI, end ${probes.cruise40MphEndPsi120s.toFixed(1)} PSI`);
   lines.push(`- Rest recovery (145 → 190 PSI, damper 0.75): ${probes.restRecovery145To190Sec === null ? '>180 s' : `${probes.restRecovery145To190Sec.toFixed(1)} s`}`);
   lines.push(`- 0 → 30 MPH (280 t vs 360 t): ${probes.accel30Mph280tSec.toFixed(2)} s vs ${probes.accel30Mph360tSec.toFixed(2)} s (${probes.accel30RatioPct >= 0 ? '+' : ''}${probes.accel30RatioPct.toFixed(1)}%)`);
-  lines.push(`- Stop from 40 MPH (280 t vs 360 t): ${probes.stop40Mph280tM.toFixed(1)} m vs ${probes.stop40Mph360tM.toFixed(1)} m (${probes.stop40RatioPct >= 0 ? '+' : ''}${probes.stop40RatioPct.toFixed(1)}%)`);
+  lines.push(`- Stop from 40 MPH (280 t vs 360 t): ${probes.stop40Mph280tM.toFixed(1)} m / ${probes.stop40Mph280tSec.toFixed(1)} s vs ${probes.stop40Mph360tM.toFixed(1)} m / ${probes.stop40Mph360tSec.toFixed(1)} s (${probes.stop40RatioPct >= 0 ? '+' : ''}${probes.stop40RatioPct.toFixed(1)}% dist, ${probes.stop40TimeRatioPct >= 0 ? '+' : ''}${probes.stop40TimeRatioPct.toFixed(1)}% time)`);
   lines.push(`- Easy full-power start slip (first 30 s at Braehead): clear ${probes.easyStartClearSlipSec.toFixed(2)} s, mist ${probes.easyStartMistSlipSec.toFixed(2)} s`);
+  lines.push(`- Gravity honesty delta (locoGradeResistMul 1.0 vs 1.35): +2% ${probes.gradeForceUpDeltaKN.toFixed(4)} kN, -2% ${probes.gradeForceDownDeltaKN.toFixed(4)} kN`);
   return lines.join('\n');
 }
 
