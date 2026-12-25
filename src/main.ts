@@ -429,9 +429,12 @@ async function bootstrap(): Promise<void> {
     const st = route.stations[run.startStationIdx] ?? route.stations[0];
     jumpToS(st.s, 'cab', { isLegStart: true });
     if (run.id === 'mail') {
-      moments.triggerMoment('aurora', (s) => jumpToS(s), (ti, se, wx) => {
-        atmosphere.setTimePreset(ti); atmosphere.setSeason(se); weather.setPreset(wx);
-      }, momentCallbacks);
+      moments.enableAurora();
+      operations.showToast(`${run.title} — ${run.subtitle}`, 'good', 4.0);
+      callum.sayImmediate("Aye, look up north over the Cairn Pass... the Merry Dancers are out tonight. Ready to depart Pinecrest!", {
+        onSpeak: (t) => hud.showFiremanLine(t),
+        onShovel: () => controls.triggerShovelCoal(),
+      });
     } else {
       operations.showToast(`${run.title} — ${run.subtitle}`, 'good', 4.0);
       callum.sayImmediate(`All aboard for ${run.title}, driver! Mind the ${run.weather} rail.`, {
