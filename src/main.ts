@@ -1206,18 +1206,44 @@ async function bootstrap(): Promise<void> {
   }
 
   // Lightweight inspection helper for deterministic before/after verification & draw-call reporting
+  const statsEl = document.createElement('div');
+  statsEl.id = 'debug-stats';
+  statsEl.style.display = 'none';
+  if (devMode) document.body.appendChild(statsEl);
+
+  const readDebugStats = () => ({
+    calls: renderer.info.render.calls,
+    triangles: renderer.info.render.triangles,
+    geometries: renderer.info.memory.geometries,
+    textures: renderer.info.memory.textures,
+    s: Math.round(physics.state.s * 10) / 10,
+    cameraMode,
+    fps: currentFps,
+    timePreset: atmosphere.state.timePreset,
+    exposure: Math.round(renderer.toneMappingExposure * 1000) / 1000,
+  });
+
+  if (devMode) {
+    const params = new URLSearchParams(window.location.search);
+    const qS = params.get('s');
+    const qCam = params.get('cam') as CameraMode | null;
+    const qYaw = params.get('yaw');
+    const qPitch = params.get('pitch');
+    const qTime = params.get('time') as 'dawn' | 'golden' | 'dusk' | 'night' | null;
+    const qWx = params.get('wx') as 'clear' | 'mist' | 'rain' | 'snow' | null;
+    if (qTime) atmosphere.setTimePreset(qTime);
+    if (qWx) weather.setPreset(qWx);
+    if (qS !== null && !Number.isNaN(Number(qS))) physics.jumpToS(wrapMod(Number(qS), route.totalLength), true);
+    if (qCam && ['cab', 'chase', 'trackside', 'drone', 'passenger'].includes(qCam)) setCameraMode(qCam);
+    if (qYaw !== null && !Number.isNaN(Number(qYaw))) lookYaw = Number(qYaw);
+    if (qPitch !== null && !Number.isNaN(Number(qPitch))) lookPitch = Number(qPitch);
+    window.setInterval(() => {
+      statsEl.textContent = JSON.stringify(readDebugStats());
+    }, 300);
+  }
+
   (window as unknown as Record<string, unknown>).__steamDebug = {
-    getStats: () => ({
-      calls: renderer.info.render.calls,
-      triangles: renderer.info.render.triangles,
-      geometries: renderer.info.memory.geometries,
-      textures: renderer.info.memory.textures,
-      s: Math.round(physics.state.s * 10) / 10,
-      cameraMode,
-      fps: currentFps,
-      timePreset: atmosphere.state.timePreset,
-      exposure: renderer.toneMappingExposure,
-    }),
+    getStats: readDebugStats,
     setView: (sPos: number, mode?: CameraMode, yaw = 0, pitch = 0) => {
       physics.jumpToS(wrapMod(sPos, route.totalLength), true);
       if (mode) setCameraMode(mode);
