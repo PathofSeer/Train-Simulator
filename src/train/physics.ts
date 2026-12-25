@@ -345,8 +345,14 @@ export class SteamPhysics {
     const rawTractiveN =
       st.effRegulator * cutoffFactor * pFactor * speedTaper * highSpeedBonus * 218_000;
 
+    // Climb-only tractive & adhesion bonus (keeps gravity honest uphill and downhill)
+    const climbFactor = clamp(sample.grade / 0.015, 0, 1);
+    const climbBonusMul = lerp(1.0, Math.max(0.75, this.mods.locoGradeResistMul), climbFactor);
+    const superheatMul = 1 + this.mods.superheaterLvl * 0.08;
+    const teScale = this.mods.locoTractiveMul * superheatMul * climbBonusMul;
+
     // Adhesion limit (kN)
-    const adhLimitN = LOCO_ADHESIVE_KG * GRAVITY * st.railAdhesion;
+    const adhLimitN = LOCO_ADHESIVE_KG * GRAVITY * st.railAdhesion * climbBonusMul;
     st.adhesionLimitKN = adhLimitN / 1000;
 
     // Wheelslip check: high torque exceeding rail grip at low speed or damp grades!
@@ -361,14 +367,12 @@ export class SteamPhysics {
 
     // Effective tractive force drops significantly during active wheelslip until eased/sanded
     const slipPenalty = st.slipActive ? lerp(1.0, 0.42, st.wheelSlip) : 1.0;
-    const superheatMul = 1 + this.mods.superheaterLvl * 0.08;
-    const teScale = this.mods.locoTractiveMul * superheatMul;
     const appliedTractiveN = dirSign * Math.min(rawTractiveN * teScale, adhLimitN * 1.06) * slipPenalty;
 
     // Gradient gravity force (+ uphill resists forward motion)
     const massKg = this.mods.massTons * 1000;
     const gradeSin = Math.sin(Math.atan(sample.grade));
-    const gradeResistanceN = (massKg * GRAVITY * gradeSin) / Math.max(0.5, this.mods.locoGradeResistMul);
+    const gradeResistanceN = massKg * GRAVITY * gradeSin;
 
     // Davis rolling + aerodynamic drag + curve flange resistance + snowdrift breakthrough drag!
     const davisN =
