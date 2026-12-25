@@ -486,6 +486,7 @@ html, body {
 }
 .mode-pane { display: flex; align-items: center; gap: 10px; width: 100%; justify-content: flex-end; flex-wrap: wrap; }
 .mode-pane.hidden { display: none; }
+.brass-btn.hidden { display: none; }
 
 /* Easy Mode Combined Lever */
 .easy-lever-wrap {
