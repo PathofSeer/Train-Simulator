@@ -410,6 +410,12 @@ async function bootstrap(): Promise<void> {
   const momentCallbacks = {
     onSpeak: (line: string) => callum.sayImmediate(line, { onSpeak: (t) => hud.showFiremanLine(t), onShovel: () => controls.triggerShovelCoal() }),
     onDiscover: recordMomentDiscovery,
+    onPenalty: (_id: string, repLoss: number, message: string) => {
+      careerSave.reputation = Math.max(0, careerSave.reputation - repLoss);
+      careerSave.logEntries.push(message);
+      saveCareer(careerSave);
+      operations.showToast(message, 'bad', 5.5);
+    },
     onTriggerBagpipes: () => audio.playBagpipes(),
     onCaption: (txt: string) => hud.showSoundCaption(txt),
   };

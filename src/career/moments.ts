@@ -8,6 +8,7 @@ export type MomentId = 'deer' | 'snowdrift' | 'aurora' | 'ghost' | 'piper';
 export interface MomentsCallbacks {
   onSpeak(line: string): void;
   onDiscover(id: MomentId, logEntry: string): void;
+  onPenalty?(id: string, repLoss: number, message: string): void;
   onTriggerBagpipes(): void;
   onCaption(text: string): void;
 }
@@ -101,6 +102,7 @@ export class HighlandMoments {
   private deerOffset = 0;
   private deerScattering = false;
   private deerActive = false;
+  private deerHit = false;
 
   private driftGroup = new THREE.Group();
   private driftS = 16250;
@@ -118,6 +120,7 @@ export class HighlandMoments {
   private piperPlayed = false;
 
   private auroraForced = false;
+  private auroraLogged = false;
   private auroraLevel = 0;
 
   constructor(route: RouteData) {
@@ -190,6 +193,12 @@ export class HighlandMoments {
     obj.quaternion.setFromRotationMatrix(m);
   }
 
+  /** Enable the Northern Lights sky effect without teleporting or awarding discovery. */
+  public enableAurora(): void {
+    this.auroraForced = true;
+    this.state.activeLabel = 'Northern Lights Over the Summit';
+  }
+
   public triggerMoment(
     id: MomentId,
     jumpToS: (s: number) => void,
@@ -200,13 +209,13 @@ export class HighlandMoments {
       setAtmWeather('dusk', 'autumn', 'mist');
       this.deerActive = true;
       this.deerScattering = false;
+      this.deerHit = false;
       this.deerOffset = 0;
       this.deerGroup.visible = true;
       this.placeAtS(this.deerGroup, this.deerBaseS);
       jumpToS(this.deerBaseS - 55);
       this.state.activeLabel = 'Red Deer Herd at Dusk';
       cb.onSpeak("Stag on the line ahead! Give her a crisp blast of the whistle to scatter 'em!");
-      cb.onDiscover('deer', 'Spotted the Red Deer herd at dusk — cleared the line safely.');
     } else if (id === 'snowdrift') {
       setAtmWeather('dawn', 'winter', 'snow');
       this.driftActive = true;
@@ -215,32 +224,27 @@ export class HighlandMoments {
       jumpToS(this.driftS - 45);
       this.state.activeLabel = 'Snowdrift Breakthrough';
       cb.onSpeak("Heavy drift piled across the summit cut! Regulator wide, sanders on, keep the steam up!");
-      cb.onDiscover('snowdrift', 'Pushed through the winter snowdrift near the Snowy Summit.');
     } else if (id === 'aurora') {
       setAtmWeather('night', 'winter', 'clear');
       this.auroraForced = true;
       jumpToS(16400);
       this.state.activeLabel = 'Northern Lights Over the Summit';
       cb.onSpeak("Aye, look up north over the Cairn Pass... the Merry Dancers are out tonight.");
-      cb.onDiscover('aurora', 'Witnessed the Northern Lights arching over the Snowy Summit Pass.');
     } else if (id === 'ghost') {
       setAtmWeather('night', 'autumn', 'mist');
       this.ghostActive = true;
+      this.ghostLogged = false;
       this.ghostWaitSec = 0;
       this.ghostGroup.visible = true;
       jumpToS(this.ghostS - 48);
       this.state.activeLabel = 'Foggy-Night Ghost Signal';
       cb.onSpeak("Hold fast, driver—that pale-blue board wasn't on the 1936 chart... stop and mind it!");
-      cb.onDiscover('ghost', '1919 Mystery: The spectral blue Peat Moor signal saved the mail train.');
     } else if (id === 'piper') {
       setAtmWeather('dawn', 'summer', 'mist');
-      this.piperPlayed = true;
+      this.piperPlayed = false;
       jumpToS(this.piperS - 55);
       this.state.activeLabel = 'Sunrise Viaduct Piper';
-      cb.onTriggerBagpipes();
-      cb.onCaption('[Highland Bagpipes]');
       cb.onSpeak("Listen through the dawn mist—a lone piper down by Glenmore's arches!");
-      cb.onDiscover('piper', 'Heard the lone Highland piper below Glenmore Stone Viaduct at sunrise.');
     }
   }
 
@@ -252,12 +256,25 @@ export class HighlandMoments {
     mistAmount: number,
     cb: MomentsCallbacks
   ): MomentsState {
-    // 1. Red Deer scatter behavior on whistle!
+    // 1. Red Deer scatter behavior on whistle (and reputation penalty on collision!)
     if (this.deerActive) {
       const dist = this.deerBaseS - phys.s;
-      if (dist > -20 && dist < 130 && whistleOn && !this.deerScattering) {
+      if (dist > -20 && dist < 130 && whistleOn && !this.deerScattering && !this.deerHit) {
         this.deerScattering = true;
         cb.onSpeak("Grand blow on the chime! Off they bound into the heather.");
+        cb.onDiscover('deer', 'Whistled the Red Deer herd clear of the line at dusk.');
+      } else if (
+        !this.deerScattering &&
+        !this.deerHit &&
+        phys.s >= this.deerBaseS - 4 &&
+        phys.s <= this.deerBaseS + 14 &&
+        phys.absSpeedMPH >= 2
+      ) {
+        this.deerHit = true;
+        this.deerActive = false;
+        this.deerGroup.visible = false;
+        cb.onSpeak("Blasted shame, driver! Should've blown the whistle for the stag.");
+        cb.onPenalty?.('deer_hit', 25, 'Struck the Red Deer herd on the line! (-25 Reputation)');
       }
       if (this.deerScattering) {
         this.deerOffset += dt * 9.5;
@@ -280,6 +297,7 @@ export class HighlandMoments {
           this.driftGroup.visible = false;
           this.state.snowdriftDragN = 0;
           cb.onSpeak("Clean through the drift! What a grand old engine.");
+          cb.onDiscover('snowdrift', 'Pushed through the winter snowdrift near the Snowy Summit.');
         }
       } else {
         this.state.snowdriftDragN = 0;
@@ -293,6 +311,10 @@ export class HighlandMoments {
     const targetA = this.auroraForced || naturalAurora ? 1.0 : 0.0;
     this.auroraLevel = lerp(this.auroraLevel, targetA, Math.min(1, dt * 1.4));
     this.state.auroraTarget = clamp(this.auroraLevel, 0, 1);
+    if (!this.auroraLogged && this.auroraLevel >= 0.75) {
+      this.auroraLogged = true;
+      cb.onDiscover('aurora', 'Witnessed the Northern Lights arching over the Snowy Summit Pass.');
+    }
     if (this.auroraForced && timePreset !== 'night') this.auroraForced = false;
 
     // 4. Foggy-Night Ghost Signal respectful stop check
@@ -304,6 +326,7 @@ export class HighlandMoments {
           this.ghostLogged = true;
           this.ghostGroup.visible = false;
           cb.onSpeak("She's faded into the peat mist. Best jot that 1919 tale in the Logbook!");
+          cb.onDiscover('ghost', '1919 Mystery: Stopped for the spectral blue Peat Moor signal.');
         }
       }
     }
