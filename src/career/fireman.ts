@@ -73,6 +73,8 @@ export class CallumFireman {
       this.say('low_water', "Water's dipping low—best crack the injector before the glen steepens.", 18, cb);
     } else if (st.slipActive) {
       this.say('slip', "She's spinning her tyres! Ease the regulator or drop a pinch o' sand!", 10, cb);
+    } else if (st.lowAirWarn) {
+      this.say('low_air', "Main reservoir's running low—stop fanning the brake and let the compressor catch up!", 14, cb);
     } else if (st.decelPeakMs2 > 1.35 && st.absSpeedMPH > 2) {
       this.say('jolt', "Easy on the air, driver—you'll have the Duchess wearing her tea!", 14, cb);
     } else if (signalAspect === 'red' && signalDistM < 220 && st.absSpeedMPH > 12) {

@@ -75,9 +75,11 @@ export interface SteamPhysicsState {
   steamFlow: number;        // normalized 0..1.5
   cylinderCutoff: number;   // active effective cutoff (-0.75..+0.75)
 
-  // Westinghouse air brake system (realistic bite & release lag)
+  // Westinghouse air brake system (realistic bite, release lag & main reservoir supply)
   brakePipePSI: number;     // 0..90 PSI (90 = released, 0 = full emergency)
   brakeCylinderPSI: number; // 0..72 PSI (0 = released, 72 = full bite)
+  mainReservoirPSI: number; // 40..115 PSI (steam compressor supply; starts at 110)
+  lowAirWarn: boolean;      // true when mainReservoirPSI < 75 PSI
 
   // Effective applied controls (after Easy Mode auto-fireman)
   effRegulator: number;
@@ -158,6 +160,8 @@ export class SteamPhysics {
 
       brakePipePSI: 90,
       brakeCylinderPSI: 0,
+      mainReservoirPSI: 110,
+      lowAirWarn: false,
 
       effRegulator: 0,
       effReverser: 0.55,
@@ -227,6 +231,8 @@ export class SteamPhysics {
     st.cylinderCutoff = 0.55;
     st.brakePipePSI = MAX_BRAKE_PIPE_PSI;
     st.brakeCylinderPSI = 0;
+    st.mainReservoirPSI = 110;
+    st.lowAirWarn = false;
     st.effRegulator = 0;
     st.effReverser = 0.55;
     st.effBrakeCmd = 0;
@@ -262,6 +268,8 @@ export class SteamPhysics {
       this.state.slipActive = false;
       this.state.brakePipePSI = MAX_BRAKE_PIPE_PSI;
       this.state.brakeCylinderPSI = 0;
+      this.state.mainReservoirPSI = 110;
+      this.state.lowAirWarn = false;
       this.resetSmoothStopTracker();
     }
   }
@@ -376,24 +384,46 @@ export class SteamPhysics {
     st.boilerPSI = clamp(st.boilerPSI, 45, safetyPsi + 20);
 
     // ------------------------------------------------------------------
-    // 3. Westinghouse air brake pipe & cylinder lag (bite & release feel)
+    // 3. Westinghouse air brake pipe, main reservoir & cylinder lag
     // ------------------------------------------------------------------
-    const targetPipePSI = input.emergencyBrake
+    // Steam-driven compressor recharges main reservoir whenever boiler steam > 70 PSI
+    if (st.boilerPSI > 70) {
+      const compRate = 2.2 + this.mods.brakesLvl * 0.55;
+      st.mainReservoirPSI = Math.min(115, st.mainReservoirPSI + compRate * dt);
+    }
+
+    const rawTargetPipePSI = input.emergencyBrake
       ? 0
       : MAX_BRAKE_PIPE_PSI * (1 - st.effBrakeCmd * 0.72);
+    // Depleted main reservoir cannot inflate the brake pipe above its own pressure
+    const targetPipePSI = rawTargetPipePSI > st.brakePipePSI
+      ? Math.min(rawTargetPipePSI, st.mainReservoirPSI)
+      : rawTargetPipePSI;
+    const lowAirRateMul = st.mainReservoirPSI < 75
+      ? lerp(0.35, 1.0, clamp((st.mainReservoirPSI - 40) / 35, 0, 1))
+      : 1.0;
     const pipeRate = input.emergencyBrake
       ? 165
       : targetPipePSI < st.brakePipePSI
         ? 44 * (1 + this.mods.brakesLvl * 0.15) // sharper apply bite with upgrade (watch comfort!)
-        : 32 * (1 + this.mods.brakesLvl * 0.22); // faster gradual release with brakes upgrade
+        : 32 * (1 + this.mods.brakesLvl * 0.22) * lowAirRateMul; // slower release when reservoir is low
     if (st.brakePipePSI < targetPipePSI) {
+      const prevPipe = st.brakePipePSI;
       st.brakePipePSI = Math.min(targetPipePSI, st.brakePipePSI + pipeRate * dt);
-    } else {
-      st.brakePipePSI = Math.max(targetPipePSI, st.brakePipePSI - pipeRate * dt);
+      const dPipe = Math.max(0, st.brakePipePSI - prevPipe);
+      if (dPipe > 0) {
+        st.mainReservoirPSI = Math.max(40, st.mainReservoirPSI - dPipe * 0.22);
+      }
+    } else if (st.brakePipePSI > rawTargetPipePSI) {
+      st.brakePipePSI = Math.max(rawTargetPipePSI, st.brakePipePSI - pipeRate * dt);
     }
+    st.lowAirWarn = st.mainReservoirPSI < 75;
 
     const pipeDropRatio = clamp((MAX_BRAKE_PIPE_PSI - st.brakePipePSI) / (MAX_BRAKE_PIPE_PSI * 0.72), 0, 1.35);
-    const targetCylPSI = clamp(pipeDropRatio * MAX_BRAKE_CYL_PSI, 0, MAX_BRAKE_CYL_PSI);
+    const airCapMul = st.mainReservoirPSI < 72
+      ? clamp((st.mainReservoirPSI - 40) / 32, 0.38, 1.0)
+      : 1.0;
+    const targetCylPSI = clamp(pipeDropRatio * MAX_BRAKE_CYL_PSI, 0, MAX_BRAKE_CYL_PSI * airCapMul);
     st.brakeCylinderPSI = lerp(st.brakeCylinderPSI, targetCylPSI, Math.min(1, dt * (input.emergencyBrake ? 5.5 : 2.8)));
 
     // ------------------------------------------------------------------

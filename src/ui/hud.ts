@@ -128,6 +128,7 @@ export class DrivingHud implements Disposable {
   private vitalPills: HTMLElement;
   private pillBoiler: HTMLElement;
   private pillBoilerVal: HTMLElement;
+  private pillBrake: HTMLElement;
   private pillBrakeVal: HTMLElement;
   private pillTempVal: HTMLElement;
   private barWater: HTMLElement;
@@ -270,8 +271,8 @@ export class DrivingHud implements Disposable {
             <div id="pill-boiler" class="vital-pill" data-tip="Boiler Steam Pressure (PSI) — keep 140–195 PSI; vents at 195 PSI">
               <span class="vp-lbl">BOILER</span><span id="pill-boiler-val" class="vp-val">185 PSI</span>
             </div>
-            <div class="vital-pill" data-tip="Westinghouse Brake Pipe (PSI) — 90 released, drops to apply brakes">
-              <span class="vp-lbl">BRAKE</span><span id="pill-brake-val" class="vp-val">90 PSI</span>
+            <div id="pill-brake" class="vital-pill" data-tip="Westinghouse Brake Pipe / Main Reservoir (PSI) — avoid rapid fanning or air runs low">
+              <span class="vp-lbl">BRAKE</span><span id="pill-brake-val" class="vp-val">90 / R110</span>
             </div>
             <div class="vital-pill" data-tip="Firebox Temperature (°F) — wait between shovels so green coal doesn't cool it">
               <span class="vp-lbl">FIRE</span><span id="pill-temp-val" class="vp-val">880°F</span>
@@ -374,6 +375,7 @@ export class DrivingHud implements Disposable {
     this.vitalPills = root.querySelector('#vital-pills')!;
     this.pillBoiler = root.querySelector('#pill-boiler')!;
     this.pillBoilerVal = root.querySelector('#pill-boiler-val')!;
+    this.pillBrake = root.querySelector('#pill-brake')!;
     this.pillBrakeVal = root.querySelector('#pill-brake-val')!;
     this.pillTempVal = root.querySelector('#pill-temp-val')!;
     this.barWater = root.querySelector('#bar-water')!;
@@ -689,6 +691,12 @@ export class DrivingHud implements Disposable {
         this.slipBanner,
         p.criticalWater ? 'CRITICAL LOW WATER! Engage Injector now!' : 'Low boiler water (<25%) — open Injector',
       );
+    } else if (p.lowAirWarn) {
+      this.slipBanner.classList.remove('hidden');
+      setText(
+        this.slipBanner,
+        'LOW AIR RESERVOIR (<75 PSI) — release brake to recharge',
+      );
     } else {
       this.slipBanner.classList.add('hidden');
     }
@@ -711,7 +719,8 @@ export class DrivingHud implements Disposable {
     this.vitalPills.classList.toggle('hidden', d.mode === 'easy');
     setText(this.pillBoilerVal, `${Math.round(p.boilerPSI)} PSI`);
     this.pillBoiler.classList.toggle('warn', p.safetyValveActive || p.boilerPSI < 140);
-    setText(this.pillBrakeVal, `${Math.round(p.brakePipePSI)} PSI`);
+    setText(this.pillBrakeVal, `${Math.round(p.brakePipePSI)} / R${Math.round(p.mainReservoirPSI)}`);
+    this.pillBrake.classList.toggle('warn', p.lowAirWarn);
     setText(
       this.pillTempVal,
       p.safetyValveActive ? `VENT ${Math.round(p.fireboxTempF)}°F` : `${Math.round(p.fireboxTempF)}°F`,
