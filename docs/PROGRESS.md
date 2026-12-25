@@ -1,8 +1,8 @@
 # Highland Steam 1936 — Progress Log
 
 ## Current Status
-- **Active phase:** Phase 8 — draw-call & frame-time slash (**complete**)
-- **Next phase:** Playtest, real-device frame-rate verification & audio/feel polish (manual checks below)
+- **Active phase:** Phase 9 — full-line visual polish & authentic steam stakes (**complete**)
+- **Next phase:** Playtest, real-device tuning & Drive backup refresh (manual checks below)
 
 ## Phase History
 
@@ -77,16 +77,34 @@
 
 *(Note: Stretch targets were `< 150 DC` desktop/640×360 and `< 100 DC` mobile; remaining draw calls come from terrain chunks, visible track/vegetation sectors, dynamic actors/moments, and interactive cab controls. Headless software WebGL remains `1–4 FPS`, so `1280×720` `capturePage` still timed out.)*
 
-## Verification Summary (End of Phase 8)
+### Phase 9: full-line visual polish & authentic steam stakes
+- **Full-loop terrain & trees** (`ed6dd5a`): Removed `uLegStartXZ`/`uLegEndXZ` capsule mask in [src/world/terrain.ts](file:///home/antigravity/highland-steam-1936/src/world/terrain.ts) so moss, golden bracken, and heather blend naturally across all non-rock, non-snow slopes (`0` extra DC). Removed `inLeg` restriction in [src/world/vegetation.ts](file:///home/antigravity/highland-steam-1936/src/world/vegetation.ts) with biome/elevation species selection (Spruce + Pine + Birch in glens/loch/harbour; Spruce + Pine on moor margins; pure Spruce `>= 125 m`).
+- **Westinghouse main reservoir** (`b492e1e`): Added `mainReservoirPSI` (`40..115`, start `110`) and `lowAirWarn` (`< 75 PSI`) in [src/train/physics.ts](file:///home/antigravity/highland-steam-1936/src/train/physics.ts) with steam-compressor recharge (`boilerPSI > 70`), pipe-release draw, reachable pipe ceiling `Math.min(targetPipePSI, mainReservoirPSI)`, and low-air cylinder pressure cap (`< 72 PSI`). Added Callum advisory in [src/career/fireman.ts](file:///home/antigravity/highland-steam-1936/src/career/fireman.ts) and compact `90 / R110` readout + `.warn` tint inside `#pill-brake` in [src/ui/hud.ts](file:///home/antigravity/highland-steam-1936/src/ui/hud.ts).
+- **Sight glass, fusible plug & downhill runaway** (`2c808c3`): Added `waterGlassPct` (grade-affected slosh bound to [src/train/cab.ts](file:///home/antigravity/highland-steam-1936/src/train/cab.ts)), `dryCrownSec` gated on `waterGlassPct < 5 && fireboxTempF > 600` (`>= 8 s` blows fusible plug, douses fire, vents boiler; `refillSupplies()` cannot repair it), `LevelRunner` fail reason + `buildCallumTip` water/injector tip, and valve/back-pressure `valveTaper` + `42.0 m/s` runaway ceiling.
+- **Leg 5 (`harbour_loop`) & route landmarks** (`3de8404`): Added 3 scripted semaphore signals to [src/game/levels/harbourLoop.ts](file:///home/antigravity/highland-steam-1936/src/game/levels/harbourLoop.ts), exported `ROUTE_LANDMARKS` & `route.landmarks` in [src/world/routeData.ts](file:///home/antigravity/highland-steam-1936/src/world/routeData.ts) (`summitS = 16400`), wrapped resolved signal/speed-zone arc lengths with `wrapMod` in [src/game/scoring.ts](file:///home/antigravity/highland-steam-1936/src/game/scoring.ts), and fixed drifted landmarks in [src/ui/routeMap.ts](file:///home/antigravity/highland-steam-1936/src/ui/routeMap.ts).
+- **Tests** (`a1530ac`): Added [tests/phase9.test.ts](file:///home/antigravity/highland-steam-1936/tests/phase9.test.ts) covering normal stop vs brake fanning + pipe ceiling + recharge, downhill sight-glass slosh blowing fusible plug & failing `LevelRunner`, `-3.4%` runaway vs `<= 30.0 m/s` level envelope, and `harbour_loop` signals/`route.landmarks`.
+
+#### Before → After Draw Calls & Sim
+| View | Phase 8 (`eb0230e`) | Phase 9 (`a1530ac`) | Delta |
+| --- | ---: | ---: | ---: |
+| `s=1640` Cab (`640×360`, `cam=cab`) | `183 • 87.3k` | **`185 • 87.4k`** | `+2 DC` |
+| `s=1640` Chase (`640×360`, `cam=chase`) | `208 • 88.8k` | **`206 • 88.6k`** | `-2 DC` |
+| `s=5768` Glenmore (`640×360`, `cam=chase`) | `170 • 87.3k` | **`160 • 88.3k`** | `-10 DC` |
+| `s=9383` Peat Moor (`640×360`, non-Leg-1) | — | **`142 • 79.5k`** | *(new view)* |
+| `s=19572` Fishing Harbour (`640×360`, non-Leg-1) | — | **`158 • 86.4k`** | *(new view)* |
+| `s=1640` Mobile Driver (`390×844`, `cam=cab`) | `142 • 85.2k` | **`140 • 85.0k`** | `-2 DC` (`BRAKE 90 / R112`, `☰` `384 px`) |
+
+- `npm run sim`: Full-Power Easy Lap `869.9 s → 843.0 s`, avg/max **`52.6 / 67.1 → 54.2 / 87.5 MPH`** (true `-3.4%` runaway); all braking distances, boiler probes, and 5 autopilots (`95 / 95 / 88 / 93 / 93`) unchanged.
+
+## Verification Summary (End of Phase 9)
 - `npm run typecheck:all`: passed (zero errors across `src/`, `tests/`, `scripts/`).
-- `npm run build`: passed (`dist/assets/index-rrWNUCyd.js`, `889.00 kB` / `237.94 kB` gzip; `dist/assets/index-CDp6F_Sd.css`, `24.23 kB` / `6.12 kB` gzip).
-- `npm test`: **36/36 passed** (verified after Commit 6; Commit 7 is strictly visual mesh batching in `src/train/cab.ts`).
-- `npm run sim`: passed deterministically (identical physics & braking outputs).
-- Browser visual parity (`http://localhost:4173`, zero unexpected JS/page errors; expected HTTP `403` on `/assets/audio/*.wav` in sandbox): spoked/instanced wheels, Walschaerts rods, billowing steam billboards, glowing station windows, merged multi-tier tree crowns, seamless rails/ballast, and intact cab bezels/gauges/manifold all confirmed across `640×360` and `390×844` captures.
+- `npm run build`: passed (`dist/assets/index-BVHyqT5i.js`, `891.76 kB` / `238.81 kB` gzip).
+- `npm test`: **40/40 passed** (on `a1530ac`; zero existing assertions weakened).
+- `npm run sim`: passed deterministically.
+- Browser check (`http://localhost:4173`, zero unexpected JS/page errors; expected HTTP `403` on `/assets/audio/*.wav` in sandbox): Leg 1 (`Cab`, `Chase`, `Glenmore`), `Peat Moor`, `Fishing Harbour`, and Mobile `390×844` Driver Mode (`#pill-brake` `90 / R112`, `☰` right edge `384 px <= 390 px`) all verified clean.
 
 ## Manual Checks Still Needed (User)
-- **Real-device frame rate** (`60 fps` laptop, `30 fps` phone) & **terrain chunk boundary smoothness** during continuous driving
-- **Live motion parity** (left-side wheel/crankpin alignment with Walschaerts rods, GPU tree wind sway, billowing steam/whistle plumes, tunnel steam, and interactive 3D cab lever dragging/raycasting)
-- **Gamepad input** on a physical controller (Drone-lock isolation, Driver Mode `RT` / D-pad cutoff & damper / `B` injector toggle / `RB` sanders press & release)
-- **Audio** (Viaduct Piper bagpipes fade/stop/re-trigger & real-browser WAV playback)
-- **Touch controls** & **driving feel** (wheelslip scaling, Ross Pop valve venting `195 → 192.5 PSI`, Free Roam `ComfortTracker`)
+- **Real-device frame rate** & visual feel across Peat Moor, Spiral Ascent, Summit Descent, and Harbour Loop
+- **Brake-fanning feel & compressor recovery** on the `-3.4%` Summit Descent
+- **3D cab sight-glass slosh** on grades & **fusible-plug warning / Callum voice line**
+- **Physical gamepad**, **touch controls**, and **Web Audio / WAV playback**
