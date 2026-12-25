@@ -41,9 +41,7 @@ export interface TerrainSystem {
 
 function createTerrainBiomeMaterial(
   textures: WorldTextures,
-  sunDir: THREE.Vector3,
-  legStartXZ: THREE.Vector2,
-  legEndXZ: THREE.Vector2
+  sunDir: THREE.Vector3
 ): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: {
@@ -59,8 +57,6 @@ function createTerrainBiomeMaterial(
       uFogDensity: { value: 0.00048 },
       uLochCenter: { value: LOCH_CENTER.clone() },
       uSeaCenter: { value: SEA_CENTER.clone() },
-      uLegStartXZ: { value: legStartXZ },
-      uLegEndXZ: { value: legEndXZ },
       uSeasonGrassTint: { value: new THREE.Color(0xffffff) },
       uSeasonPeatTint: { value: new THREE.Color(0xffffff) },
       uSnowCover: { value: 0.0 },
@@ -91,8 +87,6 @@ function createTerrainBiomeMaterial(
       uniform float uFogDensity;
       uniform vec2 uLochCenter;
       uniform vec2 uSeaCenter;
-      uniform vec2 uLegStartXZ;
-      uniform vec2 uLegEndXZ;
       uniform vec3 uSeasonGrassTint;
       uniform vec3 uSeasonPeatTint;
       uniform float uSnowCover;
@@ -131,20 +125,17 @@ function createTerrainBiomeMaterial(
         vec3 peatLit = mix(peatCol * 2.25, vec3(0.40, 0.28, 0.20), 0.34) * macroVar;
         vec3 albedo = mix(grassCol * 1.24 * macroVar, peatLit, moorMask);
 
-        // Phase 5: rich Highland ground colour variation strictly along Braehead -> Glenmore leg (0 extra draw calls)
-        vec2 segAB = uLegEndXZ - uLegStartXZ;
-        float segT = clamp(dot(vWorldPos.xz - uLegStartXZ, segAB) / max(1.0, dot(segAB, segAB)), 0.0, 1.0);
-        float legDist = length(vWorldPos.xz - (uLegStartXZ + segAB * segT));
-        float legMask = (1.0 - smoothstep(550.0, 1050.0, legDist)) * (1.0 - rockMask * 0.75) * (1.0 - snowMask);
-        if (legMask > 0.01) {
+        // Phase 9: full-loop Highland moss, golden bracken & heather variation (0 extra draw calls)
+        float varMask = (1.0 - rockMask * 0.75) * (1.0 - snowMask) * (1.0 - moorMask * 0.55);
+        if (varMask > 0.01) {
           float p1 = sin(vWorldPos.x * 0.013 + vWorldPos.z * 0.009) * cos(vWorldPos.x * 0.007 - vWorldPos.z * 0.017);
           float p2 = sin(vWorldPos.x * 0.031 - vWorldPos.z * 0.023 + p1 * 1.4);
           float heather = smoothstep(0.18, 0.72, p1 * 0.7 + p2 * 0.3) * smoothstep(18.0, 44.0, y);
           float bracken = smoothstep(0.08, 0.68, -p1 * 0.65 + p2 * 0.45);
           float moss    = smoothstep(-0.65, -0.15, p2) * (1.0 - smoothstep(22.0, 62.0, y));
-          albedo = mix(albedo, vec3(0.32, 0.42, 0.18) * macroVar, moss * legMask * 0.32);
-          albedo = mix(albedo, vec3(0.56, 0.44, 0.21) * macroVar, bracken * legMask * 0.34);
-          albedo = mix(albedo, vec3(0.45, 0.31, 0.38) * macroVar, heather * legMask * 0.38);
+          albedo = mix(albedo, vec3(0.32, 0.42, 0.18) * macroVar, moss * varMask * 0.32);
+          albedo = mix(albedo, vec3(0.56, 0.44, 0.21) * macroVar, bracken * varMask * 0.34);
+          albedo = mix(albedo, vec3(0.45, 0.31, 0.38) * macroVar, heather * varMask * 0.38);
         }
 
         // Subtle pebble shingle near Loch & Sea shore
@@ -313,16 +304,7 @@ export function createTerrainSystem(
   const group = new THREE.Group();
   group.name = 'chunked_terrain';
 
-  const braeSt = route.stations.find((s) => s.id === 'braehead') ?? route.stations[0];
-  const glenSt = route.stations.find((s) => s.id === 'glenmore_bridge') ?? route.stations[1];
-  const braePos = route.sampleAtS(braeSt.s).pos;
-  const glenPos = route.sampleAtS(glenSt.s).pos;
-  const terrainMat = createTerrainBiomeMaterial(
-    textures,
-    sunDir,
-    new THREE.Vector2(braePos.x, braePos.z),
-    new THREE.Vector2(glenPos.x, glenPos.z),
-  );
+  const terrainMat = createTerrainBiomeMaterial(textures, sunDir);
   const chunks = new Map<string, TerrainChunk>();
   const keyOf = (cx: number, cz: number) => `${cx},${cz}`;
 

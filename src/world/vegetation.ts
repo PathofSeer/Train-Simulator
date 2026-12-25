@@ -28,11 +28,6 @@ export function buildVegetationAndLineFurniture(route: RouteData, quality: Quali
   const treeCountTarget = Math.min(2200, quality.treesPerChunk * 42);
   const rockCountTarget = Math.min(480, quality.rocksPerChunk * 32);
 
-  const braeSt = route.stations.find((x) => x.id === 'braehead');
-  const glenSt = route.stations.find((x) => x.id === 'glenmore_bridge');
-  const legSMin = (braeSt ? braeSt.s : 1640) - 180;
-  const legSMax = (glenSt ? glenSt.s : 5784) + 220;
-
   type TreeKind = 0 | 1 | 2; // 0: Highland Spruce, 1: Scots Pine, 2: Silver Birch
   type TreeRec = { x: number; y: number; z: number; s: number; ry: number; color: THREE.Color; kind: TreeKind };
   const trees: TreeRec[] = [];
@@ -66,10 +61,15 @@ export function buildVegetationAndLineFurniture(route: RouteData, quality: Quali
     const moorDist = Math.hypot((x + 500) * 0.68, z + 2250);
     if (moorDist < 1050 && rng.next() < 0.82) continue;
 
-    const inLeg = Boolean(near.sample && near.sample.s >= legSMin && near.sample.s <= legSMax);
-    const kind: TreeKind = inLeg
-      ? (rng.next() < 0.36 ? 0 : rng.next() < 0.55 ? 1 : 2)
-      : 0;
+    const rKind = rng.next();
+    let kind: TreeKind;
+    if (y >= 125) {
+      kind = 0; // Pure frosted Highland Spruce above treeline margin
+    } else if (moorDist < 1550 || near.sample?.biome === 'peat_moor') {
+      kind = rKind < 0.60 ? 0 : 1; // Spruce + Scots Pine along moor margins
+    } else {
+      kind = rKind < 0.38 ? 0 : rKind < 0.72 ? 1 : 2; // Mixed Spruce + Scots Pine + Silver Birch
+    }
 
     const sc = rng.range(0.85, 1.95);
     const col = new THREE.Color();
