@@ -599,7 +599,7 @@ html, body {
   #hud-limit { font-size: 14.5px; }
   #top-right-bar { gap: 4px; }
   #top-right-bar .brass-btn { padding: 4px 7px; font-size: 10px; min-height: 32px; }
-  #banner-stack { top: calc(108px + var(--safe-top)); }
+  #banner-stack { top: calc(58px + var(--safe-top)); }
 
   #hud-console {
     flex-direction: column;
@@ -924,6 +924,57 @@ body.acc-larger-ui .brass-btn { font-size: 12px; padding: 6px 10px; }
   font-size: 12px;
   color: #f7ead0;
   line-height: 1.35;
+}
+
+/* Phase 5 HUD declutter: compact Driver-mode pills & mobile secondary menu */
+.vital-pills {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 74px;
+}
+.vital-pills.hidden { display: none; }
+.vital-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  padding: 2px 6px;
+  background: rgba(16, 10, 5, 0.72);
+  border: 1px solid rgba(197, 151, 62, 0.45);
+  border-radius: 5px;
+  font-size: 9.5px;
+  line-height: 1.25;
+}
+.vital-pill.warn { border-color: #ff8c7a; background: rgba(98, 22, 16, 0.65); }
+.vp-lbl { color: var(--brass-light); letter-spacing: 0.06em; font-size: 8px; }
+.vp-val { color: #fbf2da; font-weight: bold; font-variant-numeric: tabular-nums; }
+
+#btn-mobile-menu { display: none; }
+#top-secondary-wrap { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+#top-right-bar { position: relative; }
+
+@media (max-width: 760px) {
+  #top-right-bar { flex-wrap: nowrap; max-width: none; }
+  #btn-mobile-menu { display: inline-flex; align-items: center; justify-content: center; }
+  #top-secondary-wrap {
+    display: none;
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 40;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 5px;
+    min-width: 124px;
+    padding: 7px;
+    background: linear-gradient(180deg, rgba(44, 25, 11, 0.96), rgba(22, 13, 6, 0.98));
+    border: 1.5px solid var(--brass-mid);
+    border-radius: 9px;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.65);
+  }
+  #top-secondary-wrap.open { display: flex; }
+  #top-secondary-wrap .brass-btn { width: 100%; justify-content: center; min-height: 30px; }
 }
 
 

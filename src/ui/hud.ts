@@ -238,15 +238,19 @@ export class DrivingHud {
   private boardingFill: HTMLElement;
 
   private gSpeed: BrassGaugeHandle;
-  private gBoiler: BrassGaugeHandle;
-  private gBrake: BrassGaugeHandle;
+  private vitalPills!: HTMLElement;
+  private pillBoilerVal!: HTMLElement;
+  private pillBrakeVal!: HTMLElement;
+  private pillTempVal!: HTMLElement;
+  private pillBoiler!: HTMLElement;
   private barWater: HTMLElement;
   private barCoal: HTMLElement;
   private barSand: HTMLElement;
   private lblWater: HTMLElement;
   private lblCoal: HTMLElement;
   private lblSand: HTMLElement;
-  private subTemp: HTMLElement;
+  private btnMobileMenu!: HTMLButtonElement;
+  private topSecondaryWrap!: HTMLElement;
 
   private easyPane: HTMLElement;
   private driverPane: HTMLElement;
@@ -339,14 +343,17 @@ export class DrivingHud {
         <div id="top-right-bar">
           <button id="btn-mode-toggle" class="brass-btn active" type="button" data-tip="Toggle Easy Mode (single lever) and Driver Mode (full steam controls)">Easy Mode</button>
           <button id="btn-level-retry" class="brass-btn compact hidden" type="button" data-tip="Restart current level cleanly">Retry</button>
-          <button id="btn-logbook" class="brass-btn compact" type="button" data-tip="1936 Driver's Logbook & Career Runs (L)">Log</button>
-          <button id="btn-depot" class="brass-btn compact" type="button" data-tip="Locomotive Depot — Upgrades & Heritage Engines (D)">Depot</button>
-          <button id="btn-map" class="brass-btn compact" type="button" data-tip="Interactive 20 km Route Map (M)">Map</button>
-          <button id="btn-access" class="brass-btn compact" type="button" data-tip="Settings: Graphics Quality, Audio Volume/Mute, Accessibility & AI Fireman">⚙</button>
           <button id="btn-cam-cycle" class="brass-btn compact" type="button" data-tip="Cycle Camera (1–5)">Cam</button>
-          <button id="btn-photo" class="brass-btn compact" type="button" data-tip="Photo Mode & 1936 Vintage Postcard (P)">📷</button>
-          <button id="btn-dev-toggle" class="brass-btn compact${devMode ? '' : ' hidden'}" type="button" data-tip="Inspect drawer: Cameras, Sky, Weather, Moments & Audio">Inspect</button>
-          <button id="btn-fullscreen" class="brass-btn compact" type="button" data-tip="Toggle Fullscreen">⛶</button>
+          <button id="btn-mobile-menu" class="brass-btn compact" type="button" aria-expanded="false" aria-controls="top-secondary-wrap" data-tip="More options">☰</button>
+          <div id="top-secondary-wrap">
+            <button id="btn-logbook" class="brass-btn compact" type="button" data-tip="1936 Driver's Logbook & Career Runs (L)">Log</button>
+            <button id="btn-depot" class="brass-btn compact" type="button" data-tip="Locomotive Depot — Upgrades & Heritage Engines (D)">Depot</button>
+            <button id="btn-map" class="brass-btn compact" type="button" data-tip="Interactive 20 km Route Map (M)">Map</button>
+            <button id="btn-access" class="brass-btn compact" type="button" data-tip="Settings: Graphics Quality, Audio Volume/Mute, Accessibility & AI Fireman">⚙</button>
+            <button id="btn-photo" class="brass-btn compact" type="button" data-tip="Photo Mode & 1936 Vintage Postcard (P)">📷</button>
+            <button id="btn-dev-toggle" class="brass-btn compact${devMode ? '' : ' hidden'}" type="button" data-tip="Inspect drawer: Cameras, Sky, Weather, Moments & Audio">Inspect</button>
+            <button id="btn-fullscreen" class="brass-btn compact" type="button" data-tip="Toggle Fullscreen">⛶</button>
+          </div>
         </div>
       </div>
 
@@ -487,12 +494,16 @@ export class DrivingHud {
           <div class="gauge-wrap" data-tip="Speedometer (MPH) — stay within trackside speed limits">
             <svg id="g-speed" viewBox="0 0 100 100"></svg>
           </div>
-          <div class="gauge-wrap" data-tip="Boiler Steam Pressure (PSI) — keep 140–195 PSI; vents at 195 PSI">
-            <svg id="g-boiler" viewBox="0 0 100 100"></svg>
-            <span id="sub-temp" class="gauge-sub">Fire 840°F</span>
-          </div>
-          <div class="gauge-wrap" data-tip="Westinghouse Brake Pipe (PSI) — 90 released, drops to apply brakes">
-            <svg id="g-brake" viewBox="0 0 100 100"></svg>
+          <div id="vital-pills" class="vital-pills hidden">
+            <div id="pill-boiler" class="vital-pill" data-tip="Boiler Steam Pressure (PSI) — keep 140–195 PSI; vents at 195 PSI">
+              <span class="vp-lbl">BOILER</span><span id="pill-boiler-val" class="vp-val">185 PSI</span>
+            </div>
+            <div class="vital-pill" data-tip="Westinghouse Brake Pipe (PSI) — 90 released, drops to apply brakes">
+              <span class="vp-lbl">BRAKE</span><span id="pill-brake-val" class="vp-val">90 PSI</span>
+            </div>
+            <div class="vital-pill" data-tip="Firebox Temperature (°F) — wait between shovels so green coal doesn't cool it">
+              <span class="vp-lbl">FIRE</span><span id="pill-temp-val" class="vp-val">880°F</span>
+            </div>
           </div>
           <div class="vitals-col" data-tip="Boiler Water (keep >25%), Coal Bed, and Sand Supply">
             <div class="vital-bar-wrap">
@@ -589,15 +600,19 @@ export class DrivingHud {
     this.boardingFill = root.querySelector('#boarding-fill')!;
 
     this.gSpeed = buildBrassGaugeSVG(root.querySelector('#g-speed')!, 'spd', 'MPH', 70, 58, 10);
-    this.gBoiler = buildBrassGaugeSVG(root.querySelector('#g-boiler')!, 'blr', 'PSI', 220, 195, 40);
-    this.gBrake = buildBrassGaugeSVG(root.querySelector('#g-brake')!, 'brk', 'BRK', 90, undefined, 15);
+    this.vitalPills = root.querySelector('#vital-pills')!;
+    this.pillBoiler = root.querySelector('#pill-boiler')!;
+    this.pillBoilerVal = root.querySelector('#pill-boiler-val')!;
+    this.pillBrakeVal = root.querySelector('#pill-brake-val')!;
+    this.pillTempVal = root.querySelector('#pill-temp-val')!;
+    this.btnMobileMenu = root.querySelector('#btn-mobile-menu')!;
+    this.topSecondaryWrap = root.querySelector('#top-secondary-wrap')!;
     this.barWater = root.querySelector('#bar-water')!;
     this.barCoal = root.querySelector('#bar-coal')!;
     this.barSand = root.querySelector('#bar-sand')!;
     this.lblWater = root.querySelector('#lbl-water')!;
     this.lblCoal = root.querySelector('#lbl-coal')!;
     this.lblSand = root.querySelector('#lbl-sand')!;
-    this.subTemp = root.querySelector('#sub-temp')!;
 
     this.easyPane = root.querySelector('#easy-controls')!;
     this.driverPane = root.querySelector('#driver-controls')!;
@@ -703,22 +718,44 @@ export class DrivingHud {
       this.callbacks.onQualityChange(qualitySel.value as QualityTierId);
     });
 
+    // Mobile secondary menu dropdown
+    const closeMobileMenu = () => {
+      this.topSecondaryWrap.classList.remove('open');
+      this.btnMobileMenu.setAttribute('aria-expanded', 'false');
+    };
+    this.btnMobileMenu.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const willOpen = !this.topSecondaryWrap.classList.contains('open');
+      this.topSecondaryWrap.classList.toggle('open', willOpen);
+      this.btnMobileMenu.setAttribute('aria-expanded', String(willOpen));
+    });
+    this.topSecondaryWrap.addEventListener('click', () => closeMobileMenu());
+    window.addEventListener('pointerdown', (e) => {
+      if (!this.topSecondaryWrap.contains(e.target as Node) && e.target !== this.btnMobileMenu) {
+        closeMobileMenu();
+      }
+    });
+
     // Cameras & top-bar M6 buttons
     this.root.querySelector('#btn-logbook')!.addEventListener('click', (e) => {
       e.stopPropagation();
       this.callbacks.onLogbookToggle();
+      closeMobileMenu();
     });
     this.root.querySelector('#btn-depot')!.addEventListener('click', (e) => {
       e.stopPropagation();
       this.callbacks.onDepotToggle();
+      closeMobileMenu();
     });
     this.root.querySelector('#btn-map')!.addEventListener('click', (e) => {
       e.stopPropagation();
       this.callbacks.onMapToggle();
+      closeMobileMenu();
     });
     this.root.querySelector('#btn-access')!.addEventListener('click', (e) => {
       e.stopPropagation();
       this.callbacks.onAccessToggle();
+      closeMobileMenu();
     });
     this.root.querySelectorAll<HTMLButtonElement>('#moments-group [data-moment]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -963,8 +1000,9 @@ export class DrivingHud {
     this.ttPounds.textContent = `£${ops.pounds}`;
     this.ttDist.textContent = formatSignedStationDistance(ops.signedDistanceToStationM);
     this.ttDist.classList.toggle('late', ops.overshootM > 0.5);
-    this.ttTime.textContent = fmtMMSS(ops.countdownSec);
-    this.ttTime.classList.toggle('late', ops.countdownSec < 0);
+    const dueSec = d.level ? d.level.bookedTimeSec - d.level.elapsedSec : ops.countdownSec;
+    this.ttTime.textContent = fmtMMSS(dueSec);
+    this.ttTime.classList.toggle('late', dueSec < 0);
 
     if (Math.abs(d.gradePct) < 0.25) {
       this.ttGrade.textContent = 'LEVEL';
@@ -1095,13 +1133,15 @@ export class DrivingHud {
       this.boardingFill.style.width = `${Math.round(ops.boardingProgress * 100)}%`;
     }
 
-    // Brass gauges
+    // Hero speed gauge + compact Driver-mode numeric pills (no duplicated 3D backhead dials in Easy mode)
     updateGauge(this.gSpeed, p.absSpeedMPH, String(Math.round(p.absSpeedMPH)));
-    updateGauge(this.gBoiler, p.boilerPSI, String(Math.round(p.boilerPSI)));
-    updateGauge(this.gBrake, p.brakePipePSI, String(Math.round(p.brakePipePSI)));
-    this.subTemp.textContent = p.safetyValveActive
+    this.vitalPills.classList.toggle('hidden', d.mode === 'easy');
+    this.pillBoilerVal.textContent = `${Math.round(p.boilerPSI)} PSI`;
+    this.pillBoiler.classList.toggle('warn', p.safetyValveActive || p.boilerPSI < 140);
+    this.pillBrakeVal.textContent = `${Math.round(p.brakePipePSI)} PSI`;
+    this.pillTempVal.textContent = p.safetyValveActive
       ? `VENT ${Math.round(p.fireboxTempF)}°F`
-      : `Fire ${Math.round(p.fireboxTempF)}°F`;
+      : `${Math.round(p.fireboxTempF)}°F`;
 
     this.barWater.style.width = `${Math.round(p.waterLevel)}%`;
     this.barWater.classList.toggle('low', p.lowWaterWarn);
