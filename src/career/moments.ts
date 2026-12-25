@@ -127,6 +127,10 @@ export class HighlandMoments {
 
   constructor(route: RouteData) {
     this.route = route;
+    this.deerBaseS = route.landmarks.deerS;
+    this.driftS = route.landmarks.snowdriftS;
+    this.ghostS = route.landmarks.ghostS;
+    this.piperS = route.landmarks.piperS;
     this.group.name = 'scripted_highland_moments';
 
     // 1. Red Deer Herd (stag + 2 hinds)
@@ -298,7 +302,7 @@ export class HighlandMoments {
     } else if (id === 'aurora') {
       setAtmWeather('night', 'winter', 'clear');
       this.auroraForced = true;
-      jumpToS(16400);
+      jumpToS(this.route.landmarks.summitS);
       this.state.activeLabel = 'Northern Lights Over the Summit';
       cb.onSpeak("Aye, look up north over the Cairn Pass... the Merry Dancers are out tonight.");
     } else if (id === 'ghost') {

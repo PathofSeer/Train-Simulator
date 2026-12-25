@@ -348,7 +348,7 @@ export class RailwayOperations {
     // 35 MPH inside Ben Kestrel spiral rock tunnel
     zones.push({ sStart: r.tunnel.sStart - 180, sEnd: r.tunnel.sEnd + 60, limitMPH: 35, reason: 'Ben Kestrel Spiral Tunnel' });
     // 40 MPH descending the Snowy Summit bank
-    zones.push({ sStart: 16400, sEnd: 19100, limitMPH: 40, reason: 'Summit Descent' });
+    zones.push({ sStart: r.landmarks.summitS, sEnd: 19100, limitMPH: 40, reason: 'Summit Descent' });
 
     this.speedZones = zones;
 

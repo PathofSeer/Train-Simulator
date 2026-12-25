@@ -1,4 +1,5 @@
 import type { LevelDef } from '../levelTypes';
+import { ROUTE_LANDMARKS } from '../../world/routeData';
 
 /**
  * Leg 4: "The Summit Descent"
@@ -21,17 +22,17 @@ export const SUMMIT_DESCENT: LevelDef = {
   briefCallout: "Northern Lights over Cairn Pass! Keep steam up for the snowdrift, then check your speed on the steep descent.",
   speedZones: [
     { id: 'pine_plat', anchor: 'start', offsetStartM: -180, offsetEndM: 140, limitMPH: 20, reason: 'Pinecrest Junction' },
-    { id: 'summit_desc', anchor: 'abs', offsetStartM: 16400, offsetEndM: 19100, limitMPH: 40, reason: 'Summit Descent' },
+    { id: 'summit_desc', anchor: 'summit', offsetStartM: 0, offsetEndM: 2700, limitMPH: 40, reason: 'Summit Descent' },
     { id: 'kest_plat', anchor: 'end', offsetStartM: -180, offsetEndM: 140, limitMPH: 20, reason: 'Kestrel Falls' },
   ],
   signals: [
     { id: 'sig_pine_dep', label: 'Pinecrest Starter', anchor: 'start', offsetM: 260, aspect: 'green' },
-    { id: 'sig_summit', label: 'Cairn Summit Pass', anchor: 'abs', offsetM: 17300, aspect: 'green' },
+    { id: 'sig_summit', label: 'Cairn Summit Pass', anchor: 'summit', offsetM: 900, aspect: 'green' },
     { id: 'sig_kest_app', label: 'Kestrel Falls Home', anchor: 'end', offsetM: -330, aspect: 'yellow' },
   ],
   events: [
-    { id: 'aurora', s: 16400, description: 'Northern Lights shimmering across the Snowy Summit Pass.' },
-    { id: 'snowdrift', s: 16250, description: 'Winter snowdrift across the summit cut — keep pressure up & sanders ready.' },
+    { id: 'aurora', s: ROUTE_LANDMARKS.summitS, description: 'Northern Lights shimmering across the Snowy Summit Pass.' },
+    { id: 'snowdrift', s: ROUTE_LANDMARKS.snowdriftS, description: 'Winter snowdrift across the summit cut — keep pressure up & sanders ready.' },
   ],
   prompts: [
     { id: 'start', text: 'Winter rail — use sanders (X) if wheels slip' },

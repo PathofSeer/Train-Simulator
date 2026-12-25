@@ -1,4 +1,4 @@
-import { clamp } from '../world/noise';
+import { clamp, wrapMod } from '../world/noise';
 import type { RouteData } from '../world/routeData';
 import type {
   LevelAnchor,
@@ -226,17 +226,20 @@ function resolveAnchor(
   if (anchor === 'viaduct0') return route.viaducts[0].sStart;
   if (anchor === 'viaduct1') return (route.viaducts[1] ?? route.viaducts[0]).sStart;
   if (anchor === 'tunnel') return route.tunnel.sStart;
+  if (anchor === 'harbour') return route.landmarks.harbourS;
+  if (anchor === 'summit') return route.landmarks.summitS;
   const stId = anchor === 'start' ? level.startStationId : level.endStationId;
   const st = route.stations.find((x) => x.id === stId) ?? route.stations[0];
   return st.s;
 }
 
 export function resolveLevelSpeedZones(level: LevelDef, route: RouteData): ResolvedSpeedZone[] {
+  const len = route.totalLength;
   return level.speedZones.map((z) => {
     if (z.anchor === 'viaduct0') {
       return {
-        sStart: route.viaducts[0].sStart + z.offsetStartM,
-        sEnd: route.viaducts[0].sEnd + z.offsetEndM,
+        sStart: wrapMod(route.viaducts[0].sStart + z.offsetStartM, len),
+        sEnd: wrapMod(route.viaducts[0].sEnd + z.offsetEndM, len),
         limitMPH: z.limitMPH,
         reason: z.reason,
       };
@@ -244,24 +247,24 @@ export function resolveLevelSpeedZones(level: LevelDef, route: RouteData): Resol
     if (z.anchor === 'viaduct1') {
       const v = route.viaducts[1] ?? route.viaducts[0];
       return {
-        sStart: v.sStart + z.offsetStartM,
-        sEnd: v.sEnd + z.offsetEndM,
+        sStart: wrapMod(v.sStart + z.offsetStartM, len),
+        sEnd: wrapMod(v.sEnd + z.offsetEndM, len),
         limitMPH: z.limitMPH,
         reason: z.reason,
       };
     }
     if (z.anchor === 'tunnel') {
       return {
-        sStart: route.tunnel.sStart + z.offsetStartM,
-        sEnd: route.tunnel.sEnd + z.offsetEndM,
+        sStart: wrapMod(route.tunnel.sStart + z.offsetStartM, len),
+        sEnd: wrapMod(route.tunnel.sEnd + z.offsetEndM, len),
         limitMPH: z.limitMPH,
         reason: z.reason,
       };
     }
     const base = resolveAnchor(level, route, z.anchor);
     return {
-      sStart: base + z.offsetStartM,
-      sEnd: base + z.offsetEndM,
+      sStart: wrapMod(base + z.offsetStartM, len),
+      sEnd: wrapMod(base + z.offsetEndM, len),
       limitMPH: z.limitMPH,
       reason: z.reason,
     };
@@ -269,9 +272,10 @@ export function resolveLevelSpeedZones(level: LevelDef, route: RouteData): Resol
 }
 
 export function resolveLevelSignals(level: LevelDef, route: RouteData): ResolvedSignal[] {
+  const len = route.totalLength;
   return level.signals.map((sg) => {
     const base = resolveAnchor(level, route, sg.anchor);
-    return { id: sg.id, label: sg.label, s: base + sg.offsetM, aspect: sg.aspect };
+    return { id: sg.id, label: sg.label, s: wrapMod(base + sg.offsetM, len), aspect: sg.aspect };
   });
 }
 

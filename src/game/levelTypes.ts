@@ -3,7 +3,7 @@ import type { SeasonId, TimeOfDayPreset } from '../world/atmosphere';
 import type { WeatherPreset } from '../world/weather';
 import type { SignalAspect } from '../world/operations';
 
-export type LevelAnchor = 'start' | 'end' | 'viaduct0' | 'viaduct1' | 'tunnel' | 'abs';
+export type LevelAnchor = 'start' | 'end' | 'viaduct0' | 'viaduct1' | 'tunnel' | 'harbour' | 'summit' | 'abs';
 
 export interface LevelSpeedZoneDef {
   id: string;

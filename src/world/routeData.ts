@@ -61,6 +61,23 @@ export const LOCH_WATER_Y = 8.0;
 export const SEA_CENTER = new THREE.Vector2(1720, 3160);
 export const SEA_WATER_Y = 3.5;
 
+export interface RouteLandmarks {
+  deerS: number;
+  piperS: number;
+  ghostS: number;
+  snowdriftS: number;
+  summitS: number;
+  harbourS: number;
+}
+
+export const ROUTE_LANDMARKS = {
+  deerS: 2480,
+  piperS: 4080,
+  ghostS: 9650,
+  snowdriftS: 16250,
+  summitS: 16400,
+} as const;
+
 export interface RouteData {
   samples: RouteSample[];
   totalLength: number;
@@ -69,6 +86,7 @@ export interface RouteData {
   viaducts: ViaductDef[];
   tunnel: { sStart: number; sEnd: number; lowerPortalS: number; upperPortalS: number };
   harbourCenterS: number;
+  landmarks: RouteLandmarks;
   bookmarks: BiomeBookmark[];
   sampleAtS(s: number): RouteSample;
   getNearestNonTunnel(wx: number, wz: number): { dist: number; sample: RouteSample | null };
@@ -446,6 +464,10 @@ export function buildRoute(): RouteData {
     viaducts,
     tunnel: { sStart: tunnelStartS, sEnd: tunnelEndS, lowerPortalS: tunnelStartS, upperPortalS: tunnelEndS },
     harbourCenterS: harbourS,
+    landmarks: {
+      ...ROUTE_LANDMARKS,
+      harbourS,
+    },
     bookmarks,
     sampleAtS,
     getNearestNonTunnel: (wx, wz) => queryGrid(grid, wx, wz),

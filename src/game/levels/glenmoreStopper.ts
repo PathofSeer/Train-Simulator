@@ -1,4 +1,5 @@
 import type { LevelDef } from '../levelTypes';
+import { ROUTE_LANDMARKS } from '../../world/routeData';
 
 /**
  * Phase 4 flagship level: "The Glenmore Stopper"
@@ -30,8 +31,8 @@ export const GLENMORE_STOPPER: LevelDef = {
     { id: 'sig_glen_app', label: 'Glenmore Home', anchor: 'end', offsetM: -340, aspect: 'yellow' },
   ],
   events: [
-    { id: 'deer', s: 2480, description: 'Red Deer herd on the line before the climb — whistle to clear.' },
-    { id: 'piper', s: 4080, description: 'Lone Highland piper below Glenmore Stone Viaduct at sunrise.' },
+    { id: 'deer', s: ROUTE_LANDMARKS.deerS, description: 'Red Deer herd on the line before the climb — whistle to clear.' },
+    { id: 'piper', s: ROUTE_LANDMARKS.piperS, description: 'Lone Highland piper below Glenmore Stone Viaduct at sunrise.' },
   ],
   prompts: [
     { id: 'start', text: 'Start gently — ease power forward' },

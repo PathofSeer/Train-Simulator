@@ -1,4 +1,5 @@
 import type { LevelDef } from '../levelTypes';
+import { ROUTE_LANDMARKS } from '../../world/routeData';
 
 /**
  * Leg 2: "The Peat Moor Run"
@@ -31,7 +32,7 @@ export const PEAT_MOOR_RUN: LevelDef = {
     { id: 'sig_cairn_app', label: 'Cairn Moor Home', anchor: 'end', offsetM: -280, aspect: 'yellow' },
   ],
   events: [
-    { id: 'ghost', s: 9650, description: '1919 pale-blue Ghost Signal on the peat moor — optional mysterious stop.' },
+    { id: 'ghost', s: ROUTE_LANDMARKS.ghostS, description: '1919 pale-blue Ghost Signal on the peat moor — optional mysterious stop.' },
   ],
   prompts: [
     { id: 'start', text: 'Start gently — ease power forward' },

@@ -21,10 +21,14 @@ export const HARBOUR_LOOP: LevelDef = {
   briefCallout: "Last leg home around the harbour! Rails are slick with rain—mind your sanders and bring her smoothly into Braehead.",
   speedZones: [
     { id: 'kest_plat', anchor: 'start', offsetStartM: -180, offsetEndM: 140, limitMPH: 20, reason: 'Kestrel Falls' },
-    { id: 'harbour_curve', anchor: 'abs', offsetStartM: 19650, offsetEndM: 20350, limitMPH: 40, reason: 'Fishing Harbour Curves' },
+    { id: 'harbour_curve', anchor: 'harbour', offsetStartM: 78, offsetEndM: 778, limitMPH: 40, reason: 'Fishing Harbour Curves' },
     { id: 'brae_plat', anchor: 'end', offsetStartM: -180, offsetEndM: 140, limitMPH: 20, reason: 'Braehead Halt' },
   ],
-  signals: [],
+  signals: [
+    { id: 'sig_kest_dep', label: 'Kestrel Falls Starter', anchor: 'start', offsetM: 250, aspect: 'green' },
+    { id: 'sig_harbour', label: 'Fishing Harbour Caution', anchor: 'harbour', offsetM: 480, aspect: 'yellow' },
+    { id: 'sig_brae_app', label: 'Braehead Home', anchor: 'end', offsetM: -340, aspect: 'yellow' },
+  ],
   events: [],
   prompts: [
     { id: 'start', text: 'Rain-slick rail — ease regulator gently' },

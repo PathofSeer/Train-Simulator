@@ -62,10 +62,10 @@ export class RouteMapModal {
     }).join('');
 
     const landmarkMarks = [
-      { label: 'Glenmore Viaduct', s: 4050, col: '#5c3c1c', dx: 8, dy: 4, anchor: 'start' as const },
-      { label: 'Ben Kestrel Tunnel', s: 12150, col: '#3a3430', dx: 0, dy: 15, anchor: 'middle' as const },
-      { label: 'Kestrel Viaduct', s: 14100, col: '#5c3c1c', dx: 8, dy: -8, anchor: 'middle' as const },
-      { label: 'Snowy Summit', s: 16400, col: '#2d5980', dx: -9, dy: 4, anchor: 'end' as const },
+      { label: 'Glenmore Viaduct', s: (route.viaducts[0].sStart + route.viaducts[0].sEnd) * 0.5, col: '#5c3c1c', dx: 8, dy: 4, anchor: 'start' as const },
+      { label: 'Ben Kestrel Tunnel', s: (route.tunnel.sStart + route.tunnel.sEnd) * 0.5, col: '#3a3430', dx: 0, dy: 15, anchor: 'middle' as const },
+      { label: 'Kestrel Viaduct', s: (route.viaducts[1].sStart + route.viaducts[1].sEnd) * 0.5, col: '#5c3c1c', dx: 8, dy: -8, anchor: 'middle' as const },
+      { label: 'Snowy Summit', s: route.landmarks.summitS, col: '#2d5980', dx: -9, dy: 4, anchor: 'end' as const },
     ].map((lm) => {
       const sp = route.sampleAtS(lm.s);
       const lx = mapX(sp.pos.x);
