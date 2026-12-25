@@ -102,20 +102,20 @@ export function buildRoute(): RouteData {
     spiralPts.push(new THREE.Vector3(x, y, z));
   }
 
-  // Full ~20.5 km closed loop control points (West Highland spirit)
+  // Full ~20.5 km closed loop control points (West Highland spirit, regraded <= 3.5%)
   const ctrl: THREE.Vector3[] = [
     // Return Meadow -> Braehead Halt & Loch Shore (heading -X along north edge of Loch)
-    new THREE.Vector3(1150, 14, 2180),
-    new THREE.Vector3(380, 14, 2280),
+    new THREE.Vector3(1150, 50, 2180),
+    new THREE.Vector3(380, 31, 2280),
     new THREE.Vector3(-480, 14, 2240),   // Braehead Halt (~s=1600)
-    new THREE.Vector3(-1320, 18, 2080),
+    new THREE.Vector3(-1320, 17, 2080),
     new THREE.Vector3(-2120, 28, 1760),
     // Glenmore Stone Viaduct SW climbing
     new THREE.Vector3(-2660, 42, 1180),
-    new THREE.Vector3(-2900, 52, 460),
+    new THREE.Vector3(-2900, 56, 460),
     // Dense Pine Forest & Glenmore Bridge Station
     new THREE.Vector3(-2960, 60, -400),
-    new THREE.Vector3(-2800, 68, -1240),
+    new THREE.Vector3(-2800, 64, -1240),
     new THREE.Vector3(-2340, 76, -1980),
     // Peat Moor & Highland Tarn sweeping East into Ben Kestrel Spiral Tunnel
     new THREE.Vector3(-1520, 84, -2380),
@@ -130,14 +130,14 @@ export function buildRoute(): RouteData {
     new THREE.Vector3(3120, 156, -920),
     new THREE.Vector3(3240, 166, -120),
     // Cairn Snowy Mountain Summit Pass
-    new THREE.Vector3(3320, 158, 760),
-    new THREE.Vector3(3180, 144, 1580),
-    new THREE.Vector3(2860, 114, 2220),
+    new THREE.Vector3(3320, 146, 760),
+    new THREE.Vector3(3180, 122, 1580),
+    new THREE.Vector3(2860, 102, 2220),
     // Long sweeping coastal descent into Fishing Harbour & Kestrel Falls
     new THREE.Vector3(2480, 84, 2660),
-    new THREE.Vector3(2060, 58, 2840),
-    new THREE.Vector3(1680, 36, 2680),
-    new THREE.Vector3(1440, 20, 2380),
+    new THREE.Vector3(2060, 76, 2840),
+    new THREE.Vector3(1680, 68, 2680),
+    new THREE.Vector3(1440, 59, 2380),
   ];
 
   const curve = new THREE.CatmullRomCurve3(ctrl, true, 'catmullrom', 0.45);
@@ -157,6 +157,45 @@ export function buildRoute(): RouteData {
     for (let i = 0; i < SAMPLE_COUNT; i++) {
       let acc = 0;
       const rad = 14;
+      for (let k = -rad; k <= rad; k++) {
+        acc += positions[(i + k + SAMPLE_COUNT) % SAMPLE_COUNT].y;
+      }
+      smoothY[i] = acc / (rad * 2 + 1);
+    }
+    for (let i = 0; i < SAMPLE_COUNT; i++) positions[i].y = smoothY[i];
+  }
+
+  // Smoothly level all 4 station platform shelves (<= 0.5% grade) with long ease-in/out ramps
+  const findNearestIdx = (tx: number, tz: number, lo: number, hi: number): number => {
+    let best = lo;
+    let bestD = Infinity;
+    for (let i = lo; i < hi; i++) {
+      const d = Math.hypot(positions[i].x - tx, positions[i].z - tz);
+      if (d < bestD) { bestD = d; best = i; }
+    }
+    return best;
+  };
+  const platformShelves: Array<{ idx: number; len: number }> = [
+    { idx: findNearestIdx(-480, 2240, 0, 800), len: 88 },
+    { idx: findNearestIdx(-2960, -400, 700, 1600), len: 92 },
+    { idx: findNearestIdx(3240, -120, 2200, 3300), len: 96 },
+    { idx: findNearestIdx(2060, 2840, 3300, 4050), len: 90 },
+  ];
+  for (const shelf of platformShelves) {
+    const targetY = positions[shelf.idx].y;
+    const flatHalf = Math.ceil((shelf.len * 0.55) / sampleStep) + 4;
+    const blendHalf = flatHalf + 70;
+    const prevY = Float32Array.from(positions, (p) => p.y);
+    for (let k = -blendHalf; k <= blendHalf; k++) {
+      const idx = (shelf.idx + k + SAMPLE_COUNT) % SAMPLE_COUNT;
+      const w = 1 - smoothstep(flatHalf, blendHalf, Math.abs(k));
+      positions[idx].y = lerp(prevY[idx], targetY, w);
+    }
+  }
+  for (let pass = 0; pass < 6; pass++) {
+    for (let i = 0; i < SAMPLE_COUNT; i++) {
+      let acc = 0;
+      const rad = 6;
       for (let k = -rad; k <= rad; k++) {
         acc += positions[(i + k + SAMPLE_COUNT) % SAMPLE_COUNT].y;
       }
@@ -251,7 +290,7 @@ export function buildRoute(): RouteData {
     { id: 'braehead', name: 'Braehead Halt', short: 'BRAEHEAD', elevText: 'Elev. 46 ft', s: braeheadS, platformLen: 88, roofColor: 0x2d4636, sidingSide: 1, sidingLen: 210 },
     { id: 'glenmore_bridge', name: 'Glenmore Bridge', short: 'GLENMORE', elevText: 'Elev. 197 ft', s: glenmoreBridgeS, platformLen: 92, roofColor: 0x244248, sidingSide: 1, sidingLen: 220 },
     { id: 'pinecrest', name: 'Pinecrest Junction', short: 'PINECREST', elevText: 'Elev. 545 ft', s: pinecrestS, platformLen: 96, roofColor: 0x5c2420, sidingSide: -1, sidingLen: 240 },
-    { id: 'kestrel_falls', name: 'Kestrel Falls', short: 'KESTREL FALLS', elevText: 'Elev. 225 ft', s: kestrelStationS, platformLen: 90, roofColor: 0x284730, sidingSide: 1, sidingLen: 210 },
+    { id: 'kestrel_falls', name: 'Kestrel Falls', short: 'KESTREL FALLS', elevText: 'Elev. 249 ft', s: kestrelStationS, platformLen: 90, roofColor: 0x284730, sidingSide: 1, sidingLen: 210 },
   ];
 
   // Tag biomes, bridges, tunnels, stations & apply banked right/up basis (zero cant inside stations)
