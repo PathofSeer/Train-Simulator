@@ -93,7 +93,8 @@ export class DepotModal {
             <div class="log-run-top">
               <div>
                 <strong>${u.name}</strong> <span class="medal-tag gold">Lv ${lvl}/3</span>
-                <div class="log-run-desc" style="margin:2px 0 0;">${u.desc}</div>
+                <div class="log-run-desc" style="margin:2px 0 0;color:#b8efc0;">+ ${u.desc}</div>
+                ${u.tradeOff ? `<div class="log-run-desc" style="margin:2px 0 0;color:#f3c485;">− ${u.tradeOff}</div>` : ''}
               </div>
               <button class="brass-btn${canBuy ? ' active' : ''}" data-upg="${u.id}" ${max || !canBuy ? 'disabled' : ''} type="button">
                 ${max ? 'MAX' : `Buy £${cost}`}

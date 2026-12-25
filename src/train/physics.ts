@@ -186,13 +186,15 @@ export class SteamPhysics {
    */
   public shovelCoal(amount = 18): boolean {
     const st = this.state;
-    const isOverfire = st.coalBed >= 82 || st.timeSinceShovelSec < 6;
+    const overfireThreshold = 82 - this.mods.fireboxLvl * 3;
+    const isOverfire = st.coalBed >= overfireThreshold || st.timeSinceShovelSec < 6;
     st.coalBed = clamp(st.coalBed + amount, 0, 100);
     st.shovelCount += 1;
     st.timeSinceShovelSec = 0;
     if (isOverfire) {
       st.overfireCount += 1;
-      st.fireboxTempF = Math.max(260, st.fireboxTempF - 48);
+      const chillF = 48 + this.mods.fireboxLvl * 10;
+      st.fireboxTempF = Math.max(260, st.fireboxTempF - chillF);
       st.overfirePenaltySec = 8.0;
     } else {
       st.fireboxTempF = Math.max(260, st.fireboxTempF - 10);
@@ -337,9 +339,10 @@ export class SteamPhysics {
     const burnRate = (0.22 + draftBoost * 0.39) * (st.coalBed > 2 ? 1 : 0.15) * fireboxMul;
     st.coalBed = clamp(st.coalBed - burnRate * dt, 0, 100);
 
-    // Target firebox temperature driven by coal bed + air draft
+    // Target firebox temperature driven by coal bed + air draft (Larger Boiler warms more slowly)
     const targetTempF = 240 + Math.pow(st.coalBed / 100, 0.55) * (540 + draftBoost * 240);
-    st.fireboxTempF = lerp(st.fireboxTempF, clamp(targetTempF, 220, 1150), Math.min(1, dt * 0.28));
+    const thermalRate = 0.28 * Math.max(0.55, 1 - this.mods.boilerLvl * 0.12);
+    st.fireboxTempF = lerp(st.fireboxTempF, clamp(targetTempF, 220, 1150), Math.min(1, dt * thermalRate));
 
     // Water injector replenishes water (slightly draws boiler steam & cools slightly)
     const injectRate = st.effInjector && st.boilerPSI > 85 ? 2.4 : 0;
@@ -385,7 +388,7 @@ export class SteamPhysics {
     const pipeRate = input.emergencyBrake
       ? 165
       : targetPipePSI < st.brakePipePSI
-        ? 44   // realistic apply bite (~1.4 s full service)
+        ? 44 * (1 + this.mods.brakesLvl * 0.15) // sharper apply bite with upgrade (watch comfort!)
         : 32 * (1 + this.mods.brakesLvl * 0.22); // faster gradual release with brakes upgrade
     if (st.brakePipePSI < targetPipePSI) {
       st.brakePipePSI = Math.min(targetPipePSI, st.brakePipePSI + pipeRate * dt);
@@ -429,7 +432,8 @@ export class SteamPhysics {
     // Climb-only tractive & adhesion bonus (keeps gravity honest uphill and downhill)
     const climbFactor = clamp(sample.grade / 0.015, 0, 1);
     const climbBonusMul = lerp(1.0, Math.max(0.75, this.mods.locoGradeResistMul), climbFactor);
-    const superheatMul = 1 + this.mods.superheaterLvl * 0.08;
+    const lowSpeedLag = 1 - (1 - clamp(absV / 4.5, 0, 1)) * this.mods.superheaterLvl * 0.06;
+    const superheatMul = (1 + this.mods.superheaterLvl * 0.08) * lowSpeedLag;
     const teScale = this.mods.locoTractiveMul * superheatMul * climbBonusMul;
 
     // Adhesion limit (kN)
@@ -464,8 +468,8 @@ export class SteamPhysics {
     const slipPenalty = st.slipActive ? lerp(1.0, 0.42, st.wheelSlip) : 1.0;
     const appliedTractiveN = dirSign * Math.min(rawTractiveN * teScale, adhLimitN * 1.06) * slipPenalty;
 
-    // Gradient gravity force (+ uphill resists forward motion)
-    const massKg = this.mods.massTons * 1000;
+    // Gradient gravity force (+ uphill resists forward motion; Larger Boiler adds +6t/lvl water mass)
+    const massKg = (this.mods.massTons + this.mods.boilerLvl * 6) * 1000;
     const gradeSin = Math.sin(Math.atan(sample.grade));
     const gradeResistanceN = massKg * GRAVITY * gradeSin;
 
