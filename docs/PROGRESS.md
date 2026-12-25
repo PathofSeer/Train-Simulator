@@ -1,8 +1,8 @@
 # Highland Steam 1936 — Progress Log
 
 ## Current Status
-- **Active phase:** Phase 3 — regrade the route (**complete, awaiting approval to start Phase 4**)
-- **Next phase:** Phase 4 — one excellent level, "The Glenmore Stopper"
+- **Active phase:** Phase 4 — one excellent level, "The Glenmore Stopper" (**complete, awaiting approval to start Phase 5**)
+- **Next phase:** Phase 5 — cameras, HUD declutter, lighting, and scenery polish
 
 ## Phase History
 
@@ -16,25 +16,32 @@
 - Commits `dc7ccc9`–`964a88f`. Player settings modal (`⚙`) + `?dev=1` Inspect gate, leg-driven station pay (`≥60%`, reset on teleport), signed overshoot + Easy Set Back (`≤10 MPH`) + missed station (`>400 m`), action-gated moments + deer collision `-25` rep, Night Mail stays at Pinecrest Junction, Depot effects + firebox description clarification, `.brass-btn.hidden` CSS fix, [tests/phase2.test.ts](file:///home/antigravity/highland-steam-1936/tests/phase2.test.ts) (16/16).
 
 ### Phase 3: regrade the route
-- **Control-point regrade & platform leveling** (`e54426c`): Edited `ctrl[]` heights in [src/world/routeData.ts](file:///home/antigravity/highland-steam-1936/src/world/routeData.ts) (keeping `spiralPts`, `ctrl[13]`, and `ctrl[27]` untouched), raised `Kestrel Falls` from `58.1 m` to `75.8 m` (updated signboard `elevText` to `'Elev. 249 ft'`), added smoothstep station platform leveling + 6 light smoothing passes.
-- **Exhaustive tests** (`1d3391e`): Added [tests/phase3.test.ts](file:///home/antigravity/highland-steam-1936/tests/phase3.test.ts) checking every route sample (`|grade| <= 3.5%`), every station platform sample (`|grade| <= 0.5%`), Kestrel Falls elevation (`74..78 m`), spiral tunnel preservation, and terrain clearance across all non-tunnel samples (`20/20` tests passing).
-- **Visual verification (`http://localhost:4173/?dev=1`):** Verified **Glenmore Stone Viaduct**, **Kestrel Gorge Viaduct**, **Kestrel Falls station**, and **Fishing Harbour** — zero buried or floating track.
+- Commits `e54426c`–`4d6d9fb`. Control-point regrade leaving spiral tunnel untouched, platform leveling (`≤ 0.10%` max), `Kestrel Falls` raised `58.1 m → 75.8 m`, exhaustive [tests/phase3.test.ts](file:///home/antigravity/highland-steam-1936/tests/phase3.test.ts) (20/20), visual check of Glenmore Viaduct, Kestrel Viaduct, Kestrel Falls, and Fishing Harbour.
 
-#### Before → After (`npm run sim`)
-| Metric | Phase 2 | Phase 3 | Target |
-| --- | ---: | ---: | --- |
-| Max uphill grade | +2.56% (spiral) | **+2.56%** (spiral untouched) | `<= 3.5%` |
-| Max downhill grade | -5.95% (`s=19250`) | **-3.40%** (`s=19572`) | `<= 3.5%` |
-| Braehead Halt (elev / max platform) | 14.1 m / 0.23% | 14.6 m / **0.06%** | `<= 0.5%` |
-| Glenmore Bridge (elev / max platform) | 60.0 m / 0.96% | 60.0 m / **0.02%** | `<= 0.5%` |
-| Pinecrest Junction (elev / max platform) | 165.4 m / 0.36% | 165.0 m / **0.05%** | `<= 0.5%` |
-| Kestrel Falls (elev / max platform) | 58.1 m / 5.94% | **75.8 m** / **0.10%** | `~76 m` / `<= 0.5%` |
-| Full-power Easy lap time | 873.9 s (14:33) | 870.7 s (14:30) | No stall |
-| Boiler blow-off share | 0.0% | **0.0%** | `< 15%` |
+### Phase 4: one excellent level — "The Glenmore Stopper"
+- **Data-driven level definition** (`9dc7f4a`): Added [src/game/levelTypes.ts](file:///home/antigravity/highland-steam-1936/src/game/levelTypes.ts) and [src/game/levels/glenmoreStopper.ts](file:///home/antigravity/highland-steam-1936/src/game/levels/glenmoreStopper.ts) (`braehead → glenmore_bridge`, `4,143.2 m`, `5:00` booked, fixed speed limits `20/55/35/20`, scripted signals, Red Deer `s=2480`, Lone Piper `s=4080`, bronze `60` / silver `75` / gold `90`).
+- **Driver-mode firing** (`c5fb94e`): Tuned `burnRate` (`0.22 + draftBoost * 0.39`), added overfire cooling (`-48°F` + `8 s` `0.78×` `heatGen` when `coalBed >= 82%` or `< 6 s` since last shovel), `resetForLevelStart(startS)`, and shovel/overfire counters in [src/train/physics.ts](file:///home/antigravity/highland-steam-1936/src/train/physics.ts).
+- **Scoring & headless runner** (`b9d103d`): Added `ComfortTracker`, `scoreLevelRun`, `resolveMedal`, `sampleGradientAhead` ([src/game/scoring.ts](file:///home/antigravity/highland-steam-1936/src/game/scoring.ts)) and headless `LevelRunner` ([src/game/runner.ts](file:///home/antigravity/highland-steam-1936/src/game/runner.ts)).
+- **Scripted world & moments** (`0241a27`): Added `400/200/100 m` trackside braking boards, `setScriptedLevel`/`clearScriptedLevel` (zero random signal cycling or Free Roam missed-station auto-pay during levels) in [src/world/operations.ts](file:///home/antigravity/highland-steam-1936/src/world/operations.ts), and `configureForLevel`/`onDeerCleared` in [src/career/moments.ts](file:///home/antigravity/highland-steam-1936/src/career/moments.ts).
+- **HUD, Logbook, Results & Retry** (`0aed0d6`, `850285a`, `9012bd5`): Added [src/ui/resultsModal.ts](file:///home/antigravity/highland-steam-1936/src/ui/resultsModal.ts), featured level card in [src/ui/logbook.ts](file:///home/antigravity/highland-steam-1936/src/ui/logbook.ts), **1.5 km gradient strip**, **500 m signed approach countdown**, **live comfort meter** (with green/`.low` gradient fill), **first-run prompts** (`highland_steam_1936_prompts_v1`), instant **Retry**, overfire warning toast/Callum line, and mobile portrait clearance fix (`#banner-stack` at `108px`).
+- **Tests** (`120b93b`): Added [tests/phase4.test.ts](file:///home/antigravity/highland-steam-1936/tests/phase4.test.ts) (**27/27 passing** across Phases 0–4).
+
+#### Autopilot & Firing Results (`tests/phase4.test.ts`)
+| Metric | Value | Target |
+| --- | ---: | --- |
+| Driver-mode autopilot total score | **93 / 100 (Gold)** | `>= 75` (Silver+) |
+| Elapsed time | **308.8 s (5:09)** | `±15 s` of `300 s` |
+| Stop offset at Glenmore Bridge | **+4.9 m** (short) | `≤ 25 m` (`≤ 2 m` full) |
+| Passenger comfort | **100%** | Rewards easing brake |
+| Line discipline | **13 / 15** (4.2 s viaduct overspeed) | Flags weakest tip |
+| Shovels used / overfire count | **11 / 0** | `<= 14` shovels |
+| Full-power overshoot run | **Failed (`0/100`, `none`)** | Must fail |
+| Repeatable Retry (3× dirty → reset) | Clean & deterministic replay | Identical state/score |
 
 ## Decisions & Notes
-- **Kestrel Gorge Viaduct exit abutment:** Automated clearance check noted a pre-existing `45 m` gorge-ramp edge at `s=15001` (`terrainMath.ts` drops steeply into the gorge right behind the exit abutment). Screenshot confirmed the abutment connects flush into the rocky ridge with zero floating track; Phase 5 can soften the cliff shoulder if desired.
-- **Speed-zone mirroring in `scripts/sim.ts`:** Still mirrors `src/world/operations.ts` speed zones; will unify into shared level data in Phase 4.
+- **Dedicated `ComfortTracker`:** Avoided `SteamPhysics.state.joltScore` (which saturates at its `25` floor even on gentle stops) in favor of an EMA-smoothed jerk meter in [src/game/scoring.ts](file:///home/antigravity/highland-steam-1936/src/game/scoring.ts).
+- **Visual catch on screenshots:** Initial Phase 4 screenshots revealed `#comfort-fill` lacked a background gradient and mobile portrait `#banner-stack` overlapped the 3rd top-bar button row by `~8 px`; both fixed in `9012bd5` and re-verified (`y = 108` vs row 3 bottom `y = 100`, green fill visible).
+- **Known sandbox limitation:** In-webview audio WAV fetches still log `403` in the headless browser sandbox while `vite preview` serves `HTTP 200` `audio/wav`; Logbook modal screenshot timed out on continuous WebGL rendering though DOM presence of the featured card and `Start Level` button was verified.
 
 ## Next Step
-Plan and get approval for **Phase 4: one excellent level, "The Glenmore Stopper"** (Braehead Halt to Glenmore Bridge, ~4.1 km, data-driven level definition in `src/game/levels/`, 5:00 booked time, scripted signals/speed limits, deer + piper events, gradient strip, braking boards, comfort meter, 100-point score & medals, Callum mentor, first-run prompts, timing-based Driver firing, instant Retry, autopilot & overshoot tests).
+Plan and get approval for **Phase 5** (cameras, HUD declutter, lighting, and scenery polish).
