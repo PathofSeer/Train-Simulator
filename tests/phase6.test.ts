@@ -108,7 +108,7 @@ function runLevelAutopilot(level: LevelDef) {
       brakeCmd,
       damper,
       injector,
-      sander: st.slipActive || (railWet > 0.4 && st.absSpeedMPH < 12) || (snowCov > 0.3 && st.absSpeedMPH < 16),
+      sanders: st.slipActive || (railWet > 0.4 && st.absSpeedMPH < 12) || (snowCov > 0.3 && st.absSpeedMPH < 16),
       emergencyBrake: false,
       whistle,
     };
@@ -221,7 +221,7 @@ test('All 4 Depot upgrades impose documented mechanical driving trade-offs', () 
   const level = route.sampleAtS(1640);
   const baseIn: PhysicsInput = {
     mode: 'driver', easyLever: 0, regulator: 0, reverser: 0.6, brakeCmd: 0,
-    damper: 0.8, injector: false, sander: false, emergencyBrake: false, whistle: false,
+    damper: 0.8, injector: false, sanders: false, emergencyBrake: false, whistle: false,
   };
 
   // Every upgrade documents a tradeOff in Depot UI

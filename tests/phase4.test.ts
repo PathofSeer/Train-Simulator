@@ -131,7 +131,7 @@ function runGlenmoreAutopilot(): AutopilotSummary {
       brakeCmd,
       damper,
       injector,
-      sander: st.slipActive,
+      sanders: st.slipActive,
       emergencyBrake: false,
       whistle,
     };
@@ -185,7 +185,7 @@ test('Full-power overshoot run fails The Glenmore Stopper', () => {
     brakeCmd: 0,
     damper: 0.8,
     injector: false,
-    sander: false,
+    sanders: false,
     emergencyBrake: false,
     whistle: false,
   };
@@ -230,7 +230,7 @@ test('Repeatable Retry restores clean deterministic state and identical replay s
           brakeCmd: 0,
           damper: 0.7,
           injector: false,
-          sander: false,
+          sanders: false,
           emergencyBrake: false,
           whistle: false,
         },
@@ -369,7 +369,7 @@ test('Overfiring cools the bright fire more than well-timed firing and increment
   // Sanity step so unused route import isn't flagged and penalty decays smoothly
   over.step(DT, {
     mode: 'driver', easyLever: 0, regulator: 0, reverser: 0.5, brakeCmd: 0,
-    damper: 0.5, injector: false, sander: false, emergencyBrake: false, whistle: false,
+    damper: 0.5, injector: false, sanders: false, emergencyBrake: false, whistle: false,
   }, route.sampleAtS(1640), route.totalLength, 0, 0);
   assert.ok(over.state.overfirePenaltySec < 8.0);
 });
