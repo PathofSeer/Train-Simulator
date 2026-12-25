@@ -289,14 +289,39 @@ export function buildStructures(route: RouteData, textures: WorldTextures): Stru
     }
   }
 
+  const winGlassMat = new THREE.MeshStandardMaterial({
+    color: 0x3b4852,
+    emissive: 0xffc66e,
+    emissiveIntensity: 0.45,
+    roughness: 0.22,
+    metalness: 0.35,
+  });
+  const doorMat = new THREE.MeshStandardMaterial({ color: 0x5c2d14, roughness: 0.65 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0xdfd3b8, roughness: 0.78 });
+  const potMat = new THREE.MeshStandardMaterial({ color: 0x9c4c33, roughness: 0.85 });
+  const slateRoofMat = new THREE.MeshStandardMaterial({ color: 0x3b434c, roughness: 0.82 });
+
+  // Shared geometries for detailed leg stations (braehead & glenmore_bridge)
+  const doorGeo = new THREE.BoxGeometry(0.14, 2.22, 1.18);
+  const doorFrameGeo = new THREE.BoxGeometry(0.10, 2.38, 1.44);
+  const stepGeo = new THREE.BoxGeometry(0.42, 0.14, 1.56);
+  const winFrameGeo = new THREE.BoxGeometry(0.10, 1.48, 1.56);
+  const winPaneGeo = new THREE.BoxGeometry(0.14, 1.24, 1.28);
+  const mullionVGeo = new THREE.BoxGeometry(0.16, 1.28, 0.08);
+  const mullionHGeo = new THREE.BoxGeometry(0.16, 0.08, 1.32);
+  const sillGeo = new THREE.BoxGeometry(0.24, 0.14, 1.72);
+  const quoinGeo = new THREE.BoxGeometry(0.24, 3.65, 0.36);
+
   // ------------------------------------------------------------------
   // 3. Four Victorian Station Platforms (matching prototype names!)
+  //    Detailed doors/windows/chimneys strictly on Phase 5 leg stations.
   // ------------------------------------------------------------------
   for (const st of route.stations) {
     const sp = route.sampleAtS(st.s);
     const sg = new THREE.Group();
     sg.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(sp.flatRight, WORLD_UP, sp.tan.clone().negate()));
     sg.position.copy(sp.pos);
+    const isLegStation = st.id === 'braehead' || st.id === 'glenmore_bridge';
 
     const len = st.platformLen;
     // Left-side Victorian brick platform & sandstone coping
@@ -317,6 +342,103 @@ export function buildStructures(route: RouteData, textures: WorldTextures): Stru
     );
     canopy.position.set(-4.2, 4.45, 0);
     canopy.rotation.z = -0.14;
+
+    if (isLegStation) {
+      // Sandstone plinth & corner quoins
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(3.38, 0.56, 22.28), stoneCapMat);
+      plinth.position.set(-6.1, 1.24, 0);
+      sg.add(plinth);
+      for (const qz of [-10.92, 10.92]) {
+        const q = new THREE.Mesh(quoinGeo, stoneCapMat);
+        q.position.set(-4.52, 2.75, qz);
+        sg.add(q);
+      }
+
+      // 2 panelled wooden doors with trim architraves & thresholds facing the platform
+      for (const dz of [-3.4, 3.4]) {
+        const dFrame = new THREE.Mesh(doorFrameGeo, trimMat);
+        dFrame.position.set(-4.48, 2.15, dz);
+        const door = new THREE.Mesh(doorGeo, doorMat);
+        door.position.set(-4.46, 2.10, dz);
+        const step = new THREE.Mesh(stepGeo, stoneCapMat);
+        step.position.set(-4.35, 1.04, dz);
+        sg.add(dFrame, door, step);
+      }
+
+      // 4 mullioned Victorian sash windows (platform side) + 2 rear gable windows
+      for (const wz of [-8.2, -6.0, 6.0, 8.2]) {
+        const wf = new THREE.Mesh(winFrameGeo, trimMat);
+        wf.position.set(-4.48, 2.62, wz);
+        const wp = new THREE.Mesh(winPaneGeo, winGlassMat);
+        wp.position.set(-4.46, 2.62, wz);
+        const mv = new THREE.Mesh(mullionVGeo, ironMat);
+        mv.position.set(-4.45, 2.62, wz);
+        const mh = new THREE.Mesh(mullionHGeo, ironMat);
+        mh.position.set(-4.45, 2.62, wz);
+        const sill = new THREE.Mesh(sillGeo, stoneCapMat);
+        sill.position.set(-4.44, 1.84, wz);
+        sg.add(wf, wp, mv, mh, sill);
+      }
+      // End-wall windows facing approaching trains
+      for (const ez of [-11.02, 11.02]) {
+        const ep = new THREE.Mesh(new THREE.BoxGeometry(1.32, 1.24, 0.14), winGlassMat);
+        ep.position.set(-6.1, 2.62, ez);
+        const ef = new THREE.Mesh(new THREE.BoxGeometry(1.56, 1.48, 0.10), trimMat);
+        ef.position.set(-6.1, 2.62, ez);
+        sg.add(ef, ep);
+      }
+      // Rear exterior wall (village/road side) — door + 4 glowing sash windows so 360° views stay rich
+      {
+        const rFrame = new THREE.Mesh(doorFrameGeo, trimMat);
+        rFrame.position.set(-7.70, 2.15, 0);
+        const rDoor = new THREE.Mesh(doorGeo, doorMat);
+        rDoor.position.set(-7.72, 2.10, 0);
+        const rStep = new THREE.Mesh(stepGeo, stoneCapMat);
+        rStep.position.set(-7.84, 1.04, 0);
+        sg.add(rFrame, rDoor, rStep);
+        for (const wz of [-8.0, -4.4, 4.4, 8.0]) {
+          const wf = new THREE.Mesh(winFrameGeo, trimMat);
+          wf.position.set(-7.70, 2.62, wz);
+          const wp = new THREE.Mesh(winPaneGeo, winGlassMat);
+          wp.position.set(-7.72, 2.62, wz);
+          const mv = new THREE.Mesh(mullionVGeo, ironMat);
+          mv.position.set(-7.73, 2.62, wz);
+          const mh = new THREE.Mesh(mullionHGeo, ironMat);
+          mh.position.set(-7.73, 2.62, wz);
+          const sill = new THREE.Mesh(sillGeo, stoneCapMat);
+          sill.position.set(-7.74, 1.84, wz);
+          sg.add(wf, wp, mv, mh, sill);
+        }
+      }
+
+      // Pitched slate roof behind canopy & twin stone chimneys with clay pots
+      const bRoofShape = new THREE.Shape();
+      bRoofShape.moveTo(-2.05, 0);
+      bRoofShape.lineTo(2.05, 0);
+      bRoofShape.lineTo(0, 1.65);
+      bRoofShape.closePath();
+      const bRoofGeo = new THREE.ExtrudeGeometry(bRoofShape, { depth: 23.0, bevelEnabled: false });
+      bRoofGeo.translate(0, 0, -11.5);
+      const bRoof = new THREE.Mesh(bRoofGeo, slateRoofMat);
+      bRoof.position.set(-6.1, 4.52, 0);
+      sg.add(bRoof);
+      for (const cz of [-7.6, 7.6]) {
+        const chim = new THREE.Mesh(new THREE.BoxGeometry(0.92, 1.9, 1.1), stoneMat);
+        chim.position.set(-6.45, 6.05, cz);
+        const capC = new THREE.Mesh(new THREE.BoxGeometry(1.08, 0.18, 1.26), stoneCapMat);
+        capC.position.set(-6.45, 7.04, cz);
+        sg.add(chim, capC);
+        for (const pz of [-0.26, 0.26]) {
+          const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.15, 0.45, 6), potMat);
+          pot.position.set(-6.45, 7.34, cz + pz);
+          sg.add(pot);
+        }
+      }
+      // Canopy cream fascia valance trim along the front edge
+      const valance = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.34, 28.0), trimMat);
+      valance.position.set(-1.94, 4.18, 0);
+      sg.add(valance);
+    }
 
     // Living Villages: Waiting passengers, stacked whisky casks & mail sacks!
     const coatCols = [0x2a3d52, 0x5c2e28, 0x2e4a38, 0x4e4236];
@@ -379,9 +501,22 @@ export function buildStructures(route: RouteData, textures: WorldTextures): Stru
     roofShape.closePath();
     const shedRoofGeo = new THREE.ExtrudeGeometry(roofShape, { depth: 14.9, bevelEnabled: false });
     shedRoofGeo.translate(0, 0, -7.45);
-    const shedRoof = new THREE.Mesh(shedRoofGeo, new THREE.MeshStandardMaterial({ color: 0x3b434c, roughness: 0.82 }));
+    const shedRoof = new THREE.Mesh(shedRoofGeo, slateRoofMat);
     shedRoof.position.set(st.sidingSide * 9.8, 4.18, 0);
     sg.add(shed, shedRoof);
+    if (isLegStation) {
+      // Sliding cargo door on track-facing side + gable loft window
+      const faceX = st.sidingSide * 9.8 - st.sidingSide * 3.12;
+      const gDoor = new THREE.Mesh(new THREE.BoxGeometry(0.16, 3.0, 3.2), doorMat);
+      gDoor.position.set(faceX, 1.45, 0);
+      const gRail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.16, 5.2), ironMat);
+      gRail.position.set(faceX, 3.10, 0.6);
+      const gLoft = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.0, 0.16), winGlassMat);
+      gLoft.position.set(st.sidingSide * 9.8, 4.9, 7.05);
+      const gLoft2 = gLoft.clone();
+      gLoft2.position.z = -7.05;
+      sg.add(gDoor, gRail, gLoft, gLoft2);
+    }
 
     group.add(sg);
   }
@@ -501,6 +636,7 @@ export function buildStructures(route: RouteData, textures: WorldTextures): Stru
       const lf = Math.max(0, Math.min(1, lampFactor));
       const sc = Math.max(0, Math.min(1, snowCover));
       lampGlowMat.color.copy(lampDim).lerp(lampBright, 0.35 + lf * 0.65);
+      winGlassMat.emissiveIntensity = 0.08 + lf * 0.95;
       for (const c of canopyMats) {
         c.mat.color.copy(c.base).lerp(snowCol, sc * 0.85);
         c.mat.emissive.setHex(0xd4e2f0).multiplyScalar(sc * 0.25);

@@ -28,7 +28,13 @@ export function buildVegetationAndLineFurniture(route: RouteData, quality: Quali
   const treeCountTarget = Math.min(2200, quality.treesPerChunk * 42);
   const rockCountTarget = Math.min(480, quality.rocksPerChunk * 32);
 
-  type TreeRec = { x: number; y: number; z: number; s: number; ry: number; color: THREE.Color };
+  const braeSt = route.stations.find((x) => x.id === 'braehead');
+  const glenSt = route.stations.find((x) => x.id === 'glenmore_bridge');
+  const legSMin = (braeSt ? braeSt.s : 1640) - 180;
+  const legSMax = (glenSt ? glenSt.s : 5784) + 220;
+
+  type TreeKind = 0 | 1 | 2; // 0: Highland Spruce, 1: Scots Pine, 2: Silver Birch
+  type TreeRec = { x: number; y: number; z: number; s: number; ry: number; color: THREE.Color; kind: TreeKind };
   const trees: TreeRec[] = [];
 
   // Scatter trees densely along the track corridor (visible from Cab/Chase/Drone!) + broad hillsides
@@ -63,27 +69,51 @@ export function buildVegetationAndLineFurniture(route: RouteData, quality: Quali
     const moorDist = Math.hypot((x + 500) * 0.68, z + 2250);
     if (moorDist < 1050 && rng.next() < 0.82) continue;
 
+    const inLeg = Boolean(near.sample && near.sample.s >= legSMin && near.sample.s <= legSMax);
+    const kind: TreeKind = inLeg
+      ? (rng.next() < 0.36 ? 0 : rng.next() < 0.55 ? 1 : 2)
+      : 0;
+
     const sc = rng.range(0.85, 1.95);
     const col = new THREE.Color();
     if (y > 142) {
       // Frosted snow-dusted alpine spruce near summit
       col.setHSL(0.32, 0.22, rng.range(0.28, 0.42));
+    } else if (kind === 1) {
+      // Warm deep Scots Pine umbrella crown
+      col.setHSL(0.26 + rng.range(-0.03, 0.03), rng.range(0.34, 0.48), rng.range(0.18, 0.27));
+    } else if (kind === 2) {
+      // Airy Highland Silver Birch olive-gold foliage
+      col.setHSL(0.21 + rng.range(-0.04, 0.04), rng.range(0.38, 0.52), rng.range(0.26, 0.38));
     } else {
-      col.setHSL(0.28 + rng.range(-0.04, 0.04), rng.range(0.34, 0.50), rng.range(0.15, 0.25));
+      col.setHSL(0.28 + rng.range(-0.04, 0.04), rng.range(0.34, 0.50), rng.range(0.17, 0.27));
     }
-    trees.push({ x, y, z, s: sc, ry: rng.range(0, Math.PI * 2), color: col });
+    trees.push({ x, y, z, s: sc, ry: rng.range(0, Math.PI * 2), color: col, kind });
   }
 
+  // Shape 0: Highland Spruce
   const trunkGeo = new THREE.CylinderGeometry(0.26, 0.48, 4.8, 5);
   const cone1Geo = new THREE.ConeGeometry(3.8, 7.6, 6);
   const cone2Geo = new THREE.ConeGeometry(2.8, 6.2, 6);
   const cone3Geo = new THREE.ConeGeometry(1.85, 4.8, 6);
+  // Shape 1: Scots Pine (tall slender trunk + wide flattened umbrella crown)
+  const pineTrunkGeo = new THREE.CylinderGeometry(0.22, 0.40, 8.6, 5);
+  const pineCrownLoGeo = new THREE.DodecahedronGeometry(3.9, 0);
+  pineCrownLoGeo.scale(1.22, 0.42, 1.15);
+  const pineCrownHiGeo = new THREE.DodecahedronGeometry(2.8, 0);
+  pineCrownHiGeo.scale(1.18, 0.38, 1.12);
+  // Shape 2: Silver Birch (pale slender trunk + airy rounded cluster crown)
+  const birchTrunkGeo = new THREE.CylinderGeometry(0.14, 0.26, 6.6, 5);
+  const birchCrownLoGeo = new THREE.IcosahedronGeometry(2.9, 0);
+  birchCrownLoGeo.scale(1.05, 0.88, 1.0);
+  const birchCrownHiGeo = new THREE.IcosahedronGeometry(2.1, 0);
+  birchCrownHiGeo.scale(1.0, 0.82, 0.96);
 
   const windUniforms = {
     uWindTime: { value: 0 },
     uWindAmp: { value: 0.22 },
   };
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x47301e, roughness: 0.94 });
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.94 });
   const leafMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, flatShading: true });
   leafMat.onBeforeCompile = (shader) => {
     shader.uniforms.uWindTime = windUniforms.uWindTime;
@@ -111,47 +141,107 @@ export function buildVegetationAndLineFurniture(route: RouteData, quality: Quali
     arr.push(t);
   }
 
+  const darkBark = new THREE.Color(0x4f3520);
+  const pineBark = new THREE.Color(0x6e472c);
+  const birchBark = new THREE.Color(0xd2d0c7);
   const dummy = new THREE.Object3D();
   const treeSectors: Array<{ cx: number; cz: number; grp: THREE.Group }> = [];
   for (const [k, list] of treeBuckets) {
     const [sx, sz] = k.split(',').map(Number);
     const sGrp = new THREE.Group();
-    const n = list.length;
-    const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, n);
-    const c1 = new THREE.InstancedMesh(cone1Geo, leafMat, n);
-    const c2 = new THREE.InstancedMesh(cone2Geo, leafMat, n);
-    const c3 = new THREE.InstancedMesh(cone3Geo, leafMat, n);
+    const spruces = list.filter((t) => t.kind === 0);
+    const pines = list.filter((t) => t.kind === 1);
+    const birches = list.filter((t) => t.kind === 2);
 
-    for (let i = 0; i < n; i++) {
-      const t = list[i];
-      dummy.rotation.set(0, t.ry, 0);
-      dummy.scale.setScalar(t.s);
+    const finalize = (meshes: THREE.InstancedMesh[]) => {
+      for (const m of meshes) {
+        m.instanceMatrix.needsUpdate = true;
+        if (m.instanceColor) m.instanceColor.needsUpdate = true;
+        m.computeBoundingSphere();
+        sGrp.add(m);
+      }
+    };
 
-      dummy.position.set(t.x, t.y + 2.0 * t.s, t.z);
-      dummy.updateMatrix();
-      trunks.setMatrixAt(i, dummy.matrix);
-
-      dummy.position.set(t.x, t.y + 6.0 * t.s, t.z);
-      dummy.updateMatrix();
-      c1.setMatrixAt(i, dummy.matrix);
-      c1.setColorAt(i, t.color);
-
-      dummy.position.set(t.x, t.y + 9.4 * t.s, t.z);
-      dummy.updateMatrix();
-      c2.setMatrixAt(i, dummy.matrix);
-      c2.setColorAt(i, t.color.clone().multiplyScalar(1.16));
-
-      dummy.position.set(t.x, t.y + 12.2 * t.s, t.z);
-      dummy.updateMatrix();
-      c3.setMatrixAt(i, dummy.matrix);
-      c3.setColorAt(i, t.color.clone().multiplyScalar(1.32));
+    if (spruces.length > 0) {
+      const n = spruces.length;
+      const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, n);
+      const c1 = new THREE.InstancedMesh(cone1Geo, leafMat, n);
+      const c2 = new THREE.InstancedMesh(cone2Geo, leafMat, n);
+      const c3 = new THREE.InstancedMesh(cone3Geo, leafMat, n);
+      for (let i = 0; i < n; i++) {
+        const t = spruces[i];
+        dummy.rotation.set(0, t.ry, 0);
+        dummy.scale.setScalar(t.s);
+        dummy.position.set(t.x, t.y + 2.0 * t.s, t.z);
+        dummy.updateMatrix();
+        trunks.setMatrixAt(i, dummy.matrix);
+        trunks.setColorAt(i, darkBark);
+        dummy.position.set(t.x, t.y + 6.0 * t.s, t.z);
+        dummy.updateMatrix();
+        c1.setMatrixAt(i, dummy.matrix);
+        c1.setColorAt(i, t.color);
+        dummy.position.set(t.x, t.y + 9.4 * t.s, t.z);
+        dummy.updateMatrix();
+        c2.setMatrixAt(i, dummy.matrix);
+        c2.setColorAt(i, t.color.clone().multiplyScalar(1.16));
+        dummy.position.set(t.x, t.y + 12.2 * t.s, t.z);
+        dummy.updateMatrix();
+        c3.setMatrixAt(i, dummy.matrix);
+        c3.setColorAt(i, t.color.clone().multiplyScalar(1.32));
+      }
+      finalize([trunks, c1, c2, c3]);
     }
-    for (const m of [trunks, c1, c2, c3]) {
-      m.instanceMatrix.needsUpdate = true;
-      if (m.instanceColor) m.instanceColor.needsUpdate = true;
-      m.computeBoundingSphere();
-      sGrp.add(m);
+
+    if (pines.length > 0) {
+      const n = pines.length;
+      const trunks = new THREE.InstancedMesh(pineTrunkGeo, trunkMat, n);
+      const crLo = new THREE.InstancedMesh(pineCrownLoGeo, leafMat, n);
+      const crHi = new THREE.InstancedMesh(pineCrownHiGeo, leafMat, n);
+      for (let i = 0; i < n; i++) {
+        const t = pines[i];
+        dummy.rotation.set(0, t.ry, 0);
+        dummy.scale.setScalar(t.s);
+        dummy.position.set(t.x, t.y + 4.1 * t.s, t.z);
+        dummy.updateMatrix();
+        trunks.setMatrixAt(i, dummy.matrix);
+        trunks.setColorAt(i, pineBark);
+        dummy.position.set(t.x, t.y + 8.6 * t.s, t.z);
+        dummy.updateMatrix();
+        crLo.setMatrixAt(i, dummy.matrix);
+        crLo.setColorAt(i, t.color);
+        dummy.position.set(t.x + Math.cos(t.ry) * 0.9 * t.s, t.y + 10.2 * t.s, t.z + Math.sin(t.ry) * 0.9 * t.s);
+        dummy.updateMatrix();
+        crHi.setMatrixAt(i, dummy.matrix);
+        crHi.setColorAt(i, t.color.clone().multiplyScalar(1.18));
+      }
+      finalize([trunks, crLo, crHi]);
     }
+
+    if (birches.length > 0) {
+      const n = birches.length;
+      const trunks = new THREE.InstancedMesh(birchTrunkGeo, trunkMat, n);
+      const crLo = new THREE.InstancedMesh(birchCrownLoGeo, leafMat, n);
+      const crHi = new THREE.InstancedMesh(birchCrownHiGeo, leafMat, n);
+      for (let i = 0; i < n; i++) {
+        const t = birches[i];
+        dummy.rotation.set(0, t.ry, 0);
+        dummy.scale.setScalar(t.s * 0.92);
+        dummy.position.set(t.x, t.y + 3.1 * t.s * 0.92, t.z);
+        dummy.updateMatrix();
+        trunks.setMatrixAt(i, dummy.matrix);
+        trunks.setColorAt(i, birchBark);
+        dummy.position.set(t.x, t.y + 6.8 * t.s * 0.92, t.z);
+        dummy.updateMatrix();
+        crLo.setMatrixAt(i, dummy.matrix);
+        crLo.setColorAt(i, t.color);
+        dummy.position.set(t.x + Math.sin(t.ry) * 1.1 * t.s * 0.92, t.y + 8.6 * t.s * 0.92, t.z + Math.cos(t.ry) * 0.8 * t.s * 0.92);
+        dummy.updateMatrix();
+        crHi.setMatrixAt(i, dummy.matrix);
+        crHi.setColorAt(i, t.color.clone().multiplyScalar(1.15));
+      }
+      finalize([trunks, crLo, crHi]);
+    }
+
     group.add(sGrp);
     treeSectors.push({ cx: (sx + 0.5) * TREE_SECTOR, cz: (sz + 0.5) * TREE_SECTOR, grp: sGrp });
   }
