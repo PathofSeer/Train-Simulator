@@ -4,6 +4,7 @@ import { SteamLayers, type LayerBuffers } from './layers';
 import { HighlandBagpipes } from './bagpipes';
 import type { SteamPhysicsState } from '../train/physics';
 import { clamp } from '../world/noise';
+import { readStorageJSON, writeStorageJSON } from '../core/storage';
 
 export interface AudioMixerSettings {
   master: number;
@@ -95,20 +96,17 @@ export class SteamAudioEngine {
   }
 
   private loadMixer(): void {
-    try {
-      const raw = localStorage.getItem(AUDIO_SAVE_KEY);
-      if (!raw) return;
-      const d = JSON.parse(raw) as Partial<AudioMixerSettings>;
-      if (typeof d.master === 'number') this.mixer.master = clamp(d.master, 0, 1);
-      if (typeof d.steam === 'number') this.mixer.steam = clamp(d.steam, 0, 1);
-      if (typeof d.whistle === 'number') this.mixer.whistle = clamp(d.whistle, 0, 1);
-      if (typeof d.env === 'number') this.mixer.env = clamp(d.env, 0, 1);
-      if (typeof d.muted === 'boolean') this.mixer.muted = d.muted;
-    } catch { /* ignore */ }
+    const d = readStorageJSON<Partial<AudioMixerSettings>>(AUDIO_SAVE_KEY);
+    if (!d) return;
+    if (typeof d.master === 'number') this.mixer.master = clamp(d.master, 0, 1);
+    if (typeof d.steam === 'number') this.mixer.steam = clamp(d.steam, 0, 1);
+    if (typeof d.whistle === 'number') this.mixer.whistle = clamp(d.whistle, 0, 1);
+    if (typeof d.env === 'number') this.mixer.env = clamp(d.env, 0, 1);
+    if (typeof d.muted === 'boolean') this.mixer.muted = d.muted;
   }
 
   private saveMixer(): void {
-    try { localStorage.setItem(AUDIO_SAVE_KEY, JSON.stringify(this.mixer)); } catch { /* ignore */ }
+    writeStorageJSON(AUDIO_SAVE_KEY, this.mixer);
   }
 
   public setMixer(patch: Partial<AudioMixerSettings>): void {

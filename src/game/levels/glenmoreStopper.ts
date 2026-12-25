@@ -46,8 +46,3 @@ export const GLENMORE_STOPPER: LevelDef = {
   },
 };
 
-export const LEVEL_CATALOG: LevelDef[] = [GLENMORE_STOPPER];
-
-export function getLevelById(id: string): LevelDef | undefined {
-  return LEVEL_CATALOG.find((l) => l.id === id);
-}

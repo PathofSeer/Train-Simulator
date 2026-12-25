@@ -1,6 +1,7 @@
 import type { FiremanMode } from '../career/fireman';
 import type { QualityTierId } from '../config/quality';
 import type { AudioMixerSettings } from '../audio/index';
+import { readStorageJSON, writeStorageJSON } from '../core/storage';
 
 export interface AccessibilitySettings {
   highContrast: boolean;
@@ -168,14 +169,12 @@ export class AccessibilityModal {
   }
 
   private load(): void {
-    try {
-      const raw = localStorage.getItem(ACC_KEY);
-      if (raw) this.settings = { ...this.settings, ...(JSON.parse(raw) as Partial<AccessibilitySettings>) };
-    } catch { /* ignore */ }
+    const saved = readStorageJSON<Partial<AccessibilitySettings>>(ACC_KEY);
+    if (saved) this.settings = { ...this.settings, ...saved };
   }
 
   private save(): void {
-    try { localStorage.setItem(ACC_KEY, JSON.stringify(this.settings)); } catch { /* ignore */ }
+    writeStorageJSON(ACC_KEY, this.settings);
   }
 
   public applyClasses(): void {
