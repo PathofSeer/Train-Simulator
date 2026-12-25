@@ -3,7 +3,7 @@ import type { SignalAspect } from '../world/operations';
 
 /**
  * Interactive Vintage Parchment SVG Route Map of the entire 20.44 km Highland loop:
- *  - Shows all 4 stations, Glenmore & Kestrel viaducts, Ben Kestrel Spiral Tunnel, Snowy Summit & Fishing Harbour
+ *  - Shows all 5 stations, Glenmore & Kestrel viaducts, Ben Kestrel Spiral Tunnel, Snowy Summit & Fishing Harbour
  *  - Live moving locomotive marker & colorblind-safe signal tag
  */
 export class RouteMapModal {
@@ -39,6 +39,12 @@ export class RouteMapModal {
       .map((sp, i) => `${i === 0 ? 'M' : 'L'} ${mapX(sp.pos.x).toFixed(1)} ${mapY(sp.pos.z).toFixed(1)}`)
       .join(' ') + ' Z';
 
+    const stationLabelOffsets: Record<string, { dx: number; dy: number; anchor: 'start' | 'end' | 'middle' }> = {
+      cairn_moor: { dx: 0, dy: -12, anchor: 'middle' },
+      pinecrest: { dx: -10, dy: 4, anchor: 'end' },
+      kestrel_falls: { dx: -10, dy: 4, anchor: 'end' },
+    };
+
     const stationMarks = route.stations.map((st) => {
       const sp = route.sampleAtS(st.s);
       const sx = mapX(sp.pos.x);
@@ -46,24 +52,27 @@ export class RouteMapModal {
       const fill = st.isWaterStop ? '#2d6fa8' : '#8c261b';
       const rDot = st.isWaterStop ? 5 : 6;
       const lbl = st.isWaterStop ? `${st.short} (Water)` : st.name;
+      const off = stationLabelOffsets[st.id] ?? (sx > W * 0.62
+        ? { dx: -10, dy: 4, anchor: 'end' as const }
+        : { dx: 9, dy: 4, anchor: 'start' as const });
       return `
         <circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="${rDot}" fill="${fill}" stroke="#f6edd4" stroke-width="2" />
-        <text x="${(sx + 9).toFixed(1)}" y="${(sy + 4).toFixed(1)}" font-family="Georgia,serif" font-size="10.5" font-weight="bold" fill="#2d1a0a">${lbl}</text>
+        <text x="${(sx + off.dx).toFixed(1)}" y="${(sy + off.dy).toFixed(1)}" text-anchor="${off.anchor}" font-family="Georgia,serif" font-size="10.5" font-weight="bold" fill="#2d1a0a">${lbl}</text>
       `;
     }).join('');
 
     const landmarkMarks = [
-      { label: 'Glenmore Viaduct', s: 4050, col: '#5c3c1c' },
-      { label: 'Ben Kestrel Tunnel', s: 12150, col: '#3a3430' },
-      { label: 'Kestrel Viaduct', s: 14100, col: '#5c3c1c' },
-      { label: 'Snowy Summit', s: 16400, col: '#2d5980' },
+      { label: 'Glenmore Viaduct', s: 4050, col: '#5c3c1c', dx: 8, dy: 4, anchor: 'start' as const },
+      { label: 'Ben Kestrel Tunnel', s: 12150, col: '#3a3430', dx: 0, dy: 15, anchor: 'middle' as const },
+      { label: 'Kestrel Viaduct', s: 14100, col: '#5c3c1c', dx: 8, dy: -8, anchor: 'middle' as const },
+      { label: 'Snowy Summit', s: 16400, col: '#2d5980', dx: -9, dy: 4, anchor: 'end' as const },
     ].map((lm) => {
       const sp = route.sampleAtS(lm.s);
       const lx = mapX(sp.pos.x);
       const ly = mapY(sp.pos.z);
       return `
         <rect x="${(lx - 4).toFixed(1)}" y="${(ly - 4).toFixed(1)}" width="8" height="8" fill="${lm.col}" stroke="#f6edd4" stroke-width="1.2" />
-        <text x="${(lx + 7).toFixed(1)}" y="${(ly - 6).toFixed(1)}" font-family="Georgia,serif" font-size="9.5" font-style="italic" fill="#4e341c">${lm.label}</text>
+        <text x="${(lx + lm.dx).toFixed(1)}" y="${(ly + lm.dy).toFixed(1)}" text-anchor="${lm.anchor}" font-family="Georgia,serif" font-size="9.5" font-style="italic" fill="#4e341c">${lm.label}</text>
       `;
     }).join('');
 
@@ -83,7 +92,7 @@ export class RouteMapModal {
           </div>
         </div>
         <div class="map-parchment">
-          <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;">
+          <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;max-height:64vh;display:block;">
             <rect width="${W}" height="${H}" fill="#efe3c4" stroke="#5c3c1c" stroke-width="3" rx="6" />
             <path d="${pathD}" fill="none" stroke="#47301b" stroke-width="4.5" stroke-linejoin="round" />
             <path d="${pathD}" fill="none" stroke="#d9bd7b" stroke-width="1.5" stroke-dasharray="6 5" />
