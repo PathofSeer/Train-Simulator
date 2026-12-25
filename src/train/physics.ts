@@ -281,7 +281,7 @@ export class SteamPhysics {
 
     // Steam pressure generation minus consumption & safety valve blow-off (Larger Boiler raises threshold!)
     const safetyPsi = SAFETY_VALVE_PSI + this.mods.boilerLvl * 10;
-    const heatGen = Math.max(0, (st.fireboxTempF - 380) / 560) * 6.4 * (1 + this.mods.boilerLvl * 0.12);
+    const heatGen = Math.max(0, (st.fireboxTempF - 380) / 560) * 4.2 * (1 + this.mods.boilerLvl * 0.12);
     const dryPenalty = st.criticalWater ? 0.22 : st.lowWaterWarn ? 0.72 : 1.0;
     const injCool = st.effInjector ? 1.1 : 0;
     const pressureCons = steamDraw * 4.9 + injCool;
