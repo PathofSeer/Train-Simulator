@@ -31,8 +31,8 @@ export class RouteMapModal {
     const pad = 42;
     const W = 520;
     const H = 360;
-    const mapX = (x: number) => pad + ((x - this.minX) / (this.maxX - this.minX)) * (W - pad * 2);
-    const mapY = (z: number) => pad + ((z - this.minZ) / (this.maxZ - this.minZ)) * (H - pad * 2);
+    const mapX = (x: number) => this.projectX(x, W, pad);
+    const mapY = (z: number) => this.projectY(z, H, pad);
 
     const pathD = route.samples
       .filter((_, i) => i % 16 === 0)
@@ -112,6 +112,14 @@ export class RouteMapModal {
     this.root.addEventListener('click', (e) => { if (e.target === this.root) this.setOpen(false); });
   }
 
+  private projectX(x: number, w = 520, pad = 42): number {
+    return pad + ((x - this.minX) / (this.maxX - this.minX)) * (w - pad * 2);
+  }
+
+  private projectY(z: number, h = 360, pad = 42): number {
+    return pad + ((z - this.minZ) / (this.maxZ - this.minZ)) * (h - pad * 2);
+  }
+
   public setColorblind(on: boolean): void {
     this.colorblind = on;
   }
@@ -119,15 +127,12 @@ export class RouteMapModal {
   public update(s: number, signalAspect?: SignalAspect): void {
     if (!this.isOpen) return;
     const sp = this.route.sampleAtS(s);
-    const pad = 42;
-    const W = 520;
-    const H = 360;
-    const mx = pad + ((sp.pos.x - this.minX) / (this.maxX - this.minX)) * (W - pad * 2);
-    const my = pad + ((sp.pos.z - this.minZ) / (this.maxZ - this.minZ)) * (H - pad * 2);
-    this.locoDot.setAttribute('cx', mx.toFixed(1));
-    this.locoDot.setAttribute('cy', my.toFixed(1));
-    this.locoRing.setAttribute('cx', mx.toFixed(1));
-    this.locoRing.setAttribute('cy', my.toFixed(1));
+    const mx = this.projectX(sp.pos.x).toFixed(1);
+    const my = this.projectY(sp.pos.z).toFixed(1);
+    this.locoDot.setAttribute('cx', mx);
+    this.locoDot.setAttribute('cy', my);
+    this.locoRing.setAttribute('cx', mx);
+    this.locoRing.setAttribute('cy', my);
 
     const sigTag = signalAspect
       ? (this.colorblind

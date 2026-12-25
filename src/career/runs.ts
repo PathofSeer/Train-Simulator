@@ -1,5 +1,6 @@
 import type { SeasonId, TimeOfDayPreset } from '../world/atmosphere';
 import type { WeatherPreset } from '../world/weather';
+import { readStorageJSON, writeStorageJSON } from '../core/storage';
 
 export interface UpgradeLevels {
   boiler: number;      // 0..3
@@ -232,24 +233,21 @@ export function defaultCareerSave(): CareerSave {
 
 export function loadCareerSave(): CareerSave {
   const base = defaultCareerSave();
-  try {
-    const raw = localStorage.getItem(CAREER_KEY);
-    if (!raw) return base;
-    const d = JSON.parse(raw) as Partial<CareerSave>;
-    if (typeof d.reputation === 'number') base.reputation = d.reputation;
-    if (d.medals) base.medals = d.medals;
-    if (d.bestScores) base.bestScores = d.bestScores;
-    if (Array.isArray(d.discoveredMoments)) base.discoveredMoments = d.discoveredMoments;
-    if (Array.isArray(d.logEntries)) base.logEntries = d.logEntries;
-    if (d.upgrades) base.upgrades = { ...base.upgrades, ...d.upgrades };
-    if (Array.isArray(d.ownedLocos) && d.ownedLocos.length) base.ownedLocos = d.ownedLocos;
-    if (typeof d.activeLocoId === 'string') base.activeLocoId = d.activeLocoId;
-  } catch { /* ignore */ }
+  const d = readStorageJSON<Partial<CareerSave>>(CAREER_KEY);
+  if (!d) return base;
+  if (typeof d.reputation === 'number') base.reputation = d.reputation;
+  if (d.medals) base.medals = d.medals;
+  if (d.bestScores) base.bestScores = d.bestScores;
+  if (Array.isArray(d.discoveredMoments)) base.discoveredMoments = d.discoveredMoments;
+  if (Array.isArray(d.logEntries)) base.logEntries = d.logEntries;
+  if (d.upgrades) base.upgrades = { ...base.upgrades, ...d.upgrades };
+  if (Array.isArray(d.ownedLocos) && d.ownedLocos.length) base.ownedLocos = d.ownedLocos;
+  if (typeof d.activeLocoId === 'string') base.activeLocoId = d.activeLocoId;
   return base;
 }
 
 export function saveCareer(save: CareerSave): void {
-  try { localStorage.setItem(CAREER_KEY, JSON.stringify(save)); } catch { /* ignore */ }
+  writeStorageJSON(CAREER_KEY, save);
 }
 
 export function getActiveLoco(save: CareerSave): LocoSpec {

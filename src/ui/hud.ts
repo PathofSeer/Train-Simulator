@@ -9,8 +9,23 @@ import type { MomentId } from '../career/moments';
 import { formatSignedStationDistance } from '../world/operationsLogic';
 import type { LevelHudSnapshot } from '../game/runner';
 import type { GradientStripSample } from '../game/scoring';
-
-export type CameraMode = 'cab' | 'chase' | 'trackside' | 'drone' | 'passenger';
+import { formatMMSS } from '../core/time';
+import type { Disposable } from '../core/lifecycle';
+import type { CameraMode } from '../core/types';
+export type { CameraMode };
+import {
+  buildBrassGaugeSVG,
+  createGradientStrip,
+  setClassName,
+  setInputValue,
+  setText,
+  setWidthPct,
+  updateGauge,
+  updateGradientStrip,
+  type BrassGaugeHandle,
+  type GradientStripHandle,
+} from './hudGauges';
+import { DevDrawer } from './devDrawer';
 
 export interface HudCallbacks {
   onCameraChange(mode: CameraMode): void;
@@ -77,137 +92,10 @@ export interface HudUpdateData {
   gradientAhead: GradientStripSample[];
 }
 
-interface BrassGaugeHandle {
-  needle: SVGLineElement;
-  readout: SVGTextElement;
-  minDeg: number;
-  maxDeg: number;
-  maxVal: number;
-}
-
-function buildBrassGaugeSVG(
-  svg: SVGSVGElement,
-  label: string,
-  unit: string,
-  maxVal: number,
-  dangerFrom?: number,
-  majorStep = 20
-): BrassGaugeHandle {
-  svg.innerHTML = '';
-  const ns = 'http://www.w3.org/2000/svg';
-  const el = (tag: string, attrs: Record<string, string | number>) => {
-    const node = document.createElementNS(ns, tag);
-    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
-    return node;
-  };
-
-  // Brass bezel & parchment dial face
-  const defs = el('defs', {});
-  const bezelG = el('linearGradient', { id: `bg_${label}`, x1: '0%', y1: '0%', x2: '100%', y2: '100%' });
-  bezelG.append(el('stop', { offset: '0%', 'stop-color': '#fae29e' }));
-  bezelG.append(el('stop', { offset: '55%', 'stop-color': '#b88329' }));
-  bezelG.append(el('stop', { offset: '100%', 'stop-color': '#5d3d10' }));
-  defs.appendChild(bezelG);
-  svg.appendChild(defs);
-
-  svg.appendChild(el('circle', { cx: 50, cy: 50, r: 48, fill: `url(#bg_${label})`, stroke: '#2c1805', 'stroke-width': 2 }));
-  svg.appendChild(el('circle', { cx: 50, cy: 50, r: 42, fill: '#f3e7c8', stroke: '#4c3211', 'stroke-width': 1.5 }));
-
-  const minDeg = -132;
-  const maxDeg = 132;
-
-  // Optional red danger arc
-  if (dangerFrom !== undefined) {
-    const a0 = ((minDeg + (dangerFrom / maxVal) * (maxDeg - minDeg)) - 90) * (Math.PI / 180);
-    const a1 = (maxDeg - 90) * (Math.PI / 180);
-    const r = 36;
-    const x0 = 50 + Math.cos(a0) * r;
-    const y0 = 50 + Math.sin(a0) * r;
-    const x1 = 50 + Math.cos(a1) * r;
-    const y1 = 50 + Math.sin(a1) * r;
-    svg.appendChild(el('path', {
-      d: `M ${x0.toFixed(1)} ${y0.toFixed(1)} A ${r} ${r} 0 0 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`,
-      fill: 'none',
-      stroke: '#c92f22',
-      'stroke-width': 5,
-      opacity: 0.72,
-    }));
-  }
-
-  // Dial ticks
-  for (let v = 0; v <= maxVal; v += majorStep / 2) {
-    const isMaj = v % majorStep === 0;
-    const deg = minDeg + (v / maxVal) * (maxDeg - minDeg);
-    const rad = (deg - 90) * (Math.PI / 180);
-    const rOut = 38;
-    const rIn = isMaj ? 30 : 34;
-    svg.appendChild(el('line', {
-      x1: (50 + Math.cos(rad) * rIn).toFixed(1),
-      y1: (50 + Math.sin(rad) * rIn).toFixed(1),
-      x2: (50 + Math.cos(rad) * rOut).toFixed(1),
-      y2: (50 + Math.sin(rad) * rOut).toFixed(1),
-      stroke: '#24160a',
-      'stroke-width': isMaj ? 2.2 : 1.1,
-    }));
-    if (isMaj && v % (majorStep * 2) === 0 || (maxVal <= 90 && isMaj)) {
-      const tr = 23;
-      const t = el('text', {
-        x: (50 + Math.cos(rad) * tr).toFixed(1),
-        y: (50 + Math.sin(rad) * tr + 3).toFixed(1),
-        'text-anchor': 'middle',
-        'font-family': 'Georgia, serif',
-        'font-size': 8.5,
-        'font-weight': 'bold',
-        fill: '#24160a',
-      });
-      t.textContent = String(v);
-      svg.appendChild(t);
-    }
-  }
-
-  const lblEl = el('text', {
-    x: 50, y: 69, 'text-anchor': 'middle',
-    'font-family': 'Georgia, serif', 'font-size': 7.5, 'font-weight': 'bold', fill: '#5c3415',
-  });
-  lblEl.textContent = unit;
-  svg.appendChild(lblEl);
-
-  const readout = el('text', {
-    x: 50, y: 80, 'text-anchor': 'middle',
-    'font-family': 'Georgia, serif', 'font-size': 11, 'font-weight': 'bold', fill: '#1d1007',
-  }) as SVGTextElement;
-  readout.textContent = '0';
-  svg.appendChild(readout);
-
-  const needle = el('line', {
-    x1: 50, y1: 50, x2: 50, y2: 14,
-    stroke: '#8f1e15', 'stroke-width': 2.6, 'stroke-linecap': 'round',
-    transform: `rotate(${minDeg} 50 50)`,
-  }) as SVGLineElement;
-  svg.appendChild(needle);
-  svg.appendChild(el('circle', { cx: 50, cy: 50, r: 4.5, fill: '#2a180a', stroke: '#e8c468', 'stroke-width': 1.2 }));
-
-  return { needle, readout, minDeg, maxDeg, maxVal };
-}
-
-function updateGauge(g: BrassGaugeHandle, val: number, textVal?: string): void {
-  const frac = Math.max(0, Math.min(1, val / g.maxVal));
-  const deg = g.minDeg + frac * (g.maxDeg - g.minDeg);
-  g.needle.setAttribute('transform', `rotate(${deg.toFixed(1)} 50 50)`);
-  g.readout.textContent = textVal ?? String(Math.round(val));
-}
-
-function fmtMMSS(sec: number): string {
-  const neg = sec < 0;
-  const s = Math.abs(Math.round(sec));
-  const m = Math.floor(s / 60);
-  const r = s % 60;
-  return `${neg ? '-' : ''}${m}:${r < 10 ? '0' : ''}${r}`;
-}
-
-export class DrivingHud {
+export class DrivingHud implements Disposable {
   private root: HTMLElement;
   private callbacks: HudCallbacks;
+  private devDrawer: DevDrawer | null = null;
 
   private ttCard: HTMLElement;
   private ttStation: HTMLElement;
@@ -222,13 +110,8 @@ export class DrivingHud {
   private hudLimit: HTMLElement;
 
   private btnMode: HTMLButtonElement;
-  private btnDev: HTMLButtonElement;
-  private devDrawer: HTMLElement;
-  private elFps: HTMLElement;
-  private elDrawCalls: HTMLElement;
-  private elDroneHint: HTMLElement;
-  private scrubber: HTMLInputElement;
-  private camBtns = new Map<CameraMode, HTMLButtonElement>();
+  private btnMobileMenu: HTMLButtonElement;
+  private topSecondaryWrap: HTMLElement;
 
   private onboardingHint: HTMLElement;
   private toastBanner: HTMLElement;
@@ -236,21 +119,23 @@ export class DrivingHud {
   private boardingPanel: HTMLElement;
   private boardingLabel: HTMLElement;
   private boardingFill: HTMLElement;
+  private callumCard: HTMLElement;
+  private callumText: HTMLElement;
+  private soundCaption: HTMLElement;
 
   private gSpeed: BrassGaugeHandle;
-  private vitalPills!: HTMLElement;
-  private pillBoilerVal!: HTMLElement;
-  private pillBrakeVal!: HTMLElement;
-  private pillTempVal!: HTMLElement;
-  private pillBoiler!: HTMLElement;
+  private gradStrip: GradientStripHandle;
+  private vitalPills: HTMLElement;
+  private pillBoiler: HTMLElement;
+  private pillBoilerVal: HTMLElement;
+  private pillBrakeVal: HTMLElement;
+  private pillTempVal: HTMLElement;
   private barWater: HTMLElement;
   private barCoal: HTMLElement;
   private barSand: HTMLElement;
   private lblWater: HTMLElement;
   private lblCoal: HTMLElement;
   private lblSand: HTMLElement;
-  private btnMobileMenu!: HTMLButtonElement;
-  private topSecondaryWrap!: HTMLElement;
 
   private easyPane: HTMLElement;
   private driverPane: HTMLElement;
@@ -267,36 +152,29 @@ export class DrivingHud {
   private btnSandersEasy: HTMLButtonElement;
   private btnSandersDrv: HTMLButtonElement;
   private btnSetBack: HTMLButtonElement;
-  private btnLevelRetry!: HTMLButtonElement;
-  private levelStrip!: HTMLElement;
-  private gradStripSvg!: SVGSVGElement;
-  private comfortFill!: HTMLElement;
-  private comfortLbl!: HTMLElement;
-  private approachBanner!: HTMLElement;
-  private promptBanner!: HTMLElement;
+  private btnLevelRetry: HTMLButtonElement;
+  private levelStrip: HTMLElement;
+  private comfortFill: HTMLElement;
+  private comfortLbl: HTMLElement;
+  private approachBanner: HTMLElement;
+  private promptBanner: HTMLElement;
   private btnInjector: HTMLButtonElement;
   private btnEmergency: HTMLButtonElement;
   private btnWhistleEasy: HTMLButtonElement;
   private btnWhistleDrv: HTMLButtonElement;
-
   private tooltip: HTMLElement;
-  private isScrubbing = false;
-  private tipTimer: number | null = null;
 
-  private elAudioZone!: HTMLElement;
-  private elAudioState!: HTMLElement;
-  private btnMute!: HTMLButtonElement;
-  private slAudMaster!: HTMLInputElement;
-  private slAudSteam!: HTMLInputElement;
-  private slAudWhistle!: HTMLInputElement;
-  private slAudEnv!: HTMLInputElement;
-  private mChuff!: HTMLElement;
-  private mRail!: HTMLElement;
-  private mFlange!: HTMLElement;
-  private mWhistle!: HTMLElement;
-  private mAux!: HTMLElement;
-  private devMode: boolean;
-  private isDraggingAudioSlider = false;
+  private tipTimer: number | null = null;
+  private callumTimer: number | null = null;
+  private capTimer: number | null = null;
+  private colorblindSignals = false;
+  private visualCaptionsOn = false;
+  private lastSandersOn = false;
+
+  private readonly onWindowPointerDown: (e: PointerEvent) => void;
+  private readonly onWindowResize = (): void => {
+    if (window.innerWidth < 600) this.ttCard.classList.add('collapsed');
+  };
 
   constructor(
     root: HTMLElement,
@@ -309,7 +187,6 @@ export class DrivingHud {
     callbacks: HudCallbacks
   ) {
     this.root = root;
-    this.devMode = devMode;
     this.callbacks = callbacks;
 
     root.innerHTML = `
@@ -382,111 +259,6 @@ export class DrivingHud {
           <span id="callum-text"></span>
         </div>
         <div id="sound-caption" class="hidden"></div>
-      </div>
-
-      <div id="dev-drawer" class="panel hidden">
-        <div class="dev-row">
-          <span class="dev-lbl">Performance</span>
-          <div style="display:flex;align-items:center;gap:6px;">
-            <span id="fps-badge">-- FPS</span>
-            <span id="drawcall-badge" style="font-size:10px;color:#d6c394;white-space:nowrap;">DC --</span>
-            <select id="quality-select" aria-label="Quality Tier">
-              <option value="high">High (60 FPS)</option>
-              <option value="medium">Medium (60 FPS)</option>
-              <option value="low">Low (Battery)</option>
-              <option value="mobile">Mobile (30 FPS)</option>
-            </select>
-          </div>
-        </div>
-        <div class="dev-row">
-          <span class="dev-lbl">Camera</span>
-          <div id="cam-group" style="display:flex;gap:4px;flex-wrap:wrap;">
-            <button class="brass-btn biome-btn" data-cam="cab" type="button">1 · Cab</button>
-            <button class="brass-btn biome-btn active" data-cam="chase" type="button">2 · Chase</button>
-            <button class="brass-btn biome-btn" data-cam="trackside" type="button">3 · Side</button>
-            <button class="brass-btn biome-btn" data-cam="drone" type="button">4 · Drone</button>
-            <button class="brass-btn biome-btn" data-cam="passenger" type="button">5 · Coach</button>
-          </div>
-        </div>
-        <span id="drone-hint">Drone: WASD move • Q/E up/down • Drag look</span>
-        <div class="dev-row">
-          <span class="dev-lbl">Sky</span>
-          <div id="time-group" style="display:flex;gap:3px;flex-wrap:wrap;">
-            <button class="brass-btn biome-btn active" data-time="dawn" type="button">Dawn</button>
-            <button class="brass-btn biome-btn" data-time="golden" type="button">Gold</button>
-            <button class="brass-btn biome-btn" data-time="dusk" type="button">Dusk</button>
-            <button class="brass-btn biome-btn" data-time="night" type="button">Night</button>
-            <button id="btn-auto-sky" class="brass-btn biome-btn" type="button" title="Auto cycle time of day">Auto</button>
-          </div>
-        </div>
-        <div class="dev-row">
-          <span class="dev-lbl">Season</span>
-          <div id="season-group" style="display:flex;gap:3px;flex-wrap:wrap;">
-            <button class="brass-btn biome-btn" data-season="spring" type="button">Spr</button>
-            <button class="brass-btn biome-btn active" data-season="summer" type="button">Sum</button>
-            <button class="brass-btn biome-btn" data-season="autumn" type="button">Aut</button>
-            <button class="brass-btn biome-btn" data-season="winter" type="button">Win</button>
-          </div>
-        </div>
-        <div class="dev-row">
-          <span class="dev-lbl">Weather</span>
-          <div id="weather-group" style="display:flex;gap:3px;flex-wrap:wrap;">
-            <button class="brass-btn biome-btn" data-weather="clear" type="button">Clear</button>
-            <button class="brass-btn biome-btn active" data-weather="mist" type="button">Mist</button>
-            <button class="brass-btn biome-btn" data-weather="rain" type="button">Rain</button>
-            <button class="brass-btn biome-btn" data-weather="snow" type="button">Snow</button>
-            <button id="btn-auto-wx" class="brass-btn biome-btn" type="button" title="Auto rolling weather">Roll</button>
-          </div>
-        </div>
-        <div class="dev-row">
-          <span class="dev-lbl">Moments</span>
-          <div id="moments-group" style="display:flex;gap:3px;flex-wrap:wrap;">
-            <button class="brass-btn biome-btn" data-moment="deer" type="button">Deer</button>
-            <button class="brass-btn biome-btn" data-moment="snowdrift" type="button">Drift</button>
-            <button class="brass-btn biome-btn" data-moment="aurora" type="button">Aurora</button>
-            <button class="brass-btn biome-btn" data-moment="ghost" type="button">Ghost</button>
-            <button class="brass-btn biome-btn" data-moment="piper" type="button">Piper</button>
-          </div>
-        </div>
-        <div class="dev-row">
-          <span class="dev-lbl">20 km</span>
-          <input id="route-scrubber" type="range" min="0" max="${Math.round(totalLength)}" step="5" value="0" aria-label="Route scrubber" />
-        </div>
-        <div id="biome-group" style="display:flex;gap:4px;flex-wrap:wrap;"></div>
-        <div class="dev-row">
-          <span class="dev-lbl">Next Signal</span>
-          <div style="display:flex;gap:4px;">
-            <button id="btn-sig-g" class="brass-btn biome-btn" type="button">Green</button>
-            <button id="btn-sig-y" class="brass-btn biome-btn" type="button">Yellow</button>
-            <button id="btn-sig-r" class="brass-btn biome-btn" type="button">Red</button>
-            <button id="btn-reset-save" class="brass-btn biome-btn danger" type="button">Reset £</button>
-          </div>
-        </div>
-        <div id="audio-panel">
-          <div class="dev-row">
-            <div style="display:flex;align-items:center;gap:6px;">
-              <span class="dev-lbl">Audio</span>
-              <span id="audio-zone-badge" class="CAB">CAB</span>
-            </div>
-            <div style="display:flex;align-items:center;gap:6px;">
-              <span id="audio-state" style="font-size:9px;color:#d6c79c;">locked · 0/6</span>
-              <button id="btn-mute" class="brass-btn biome-btn" type="button">Mute</button>
-            </div>
-          </div>
-          <div class="audio-mixer-grid">
-            <label class="audio-sl"><span>Master</span><input id="sl-aud-master" type="range" min="0" max="1" step="0.02" value="0.78" /></label>
-            <label class="audio-sl"><span>Steam</span><input id="sl-aud-steam" type="range" min="0" max="1" step="0.02" value="0.90" /></label>
-            <label class="audio-sl"><span>Whistle</span><input id="sl-aud-whistle" type="range" min="0" max="1" step="0.02" value="0.85" /></label>
-            <label class="audio-sl"><span>Env</span><input id="sl-aud-env" type="range" min="0" max="1" step="0.02" value="0.75" /></label>
-          </div>
-          <div class="audio-meters">
-            <div class="meter-col"><span>Chuff</span><div class="meter-track"><div id="m-chuff" class="meter-fill"></div></div></div>
-            <div class="meter-col"><span>Rail</span><div class="meter-track"><div id="m-rail" class="meter-fill"></div></div></div>
-            <div class="meter-col"><span>Flange</span><div class="meter-track"><div id="m-flange" class="meter-fill"></div></div></div>
-            <div class="meter-col"><span>Whst</span><div class="meter-track"><div id="m-whistle" class="meter-fill"></div></div></div>
-            <div class="meter-col"><span>Aux</span><div class="meter-track"><div id="m-aux" class="meter-fill"></div></div></div>
-          </div>
-        </div>
       </div>
 
       <div id="hud-console" class="panel">
@@ -571,7 +343,6 @@ export class DrivingHud {
       <div id="hud-tooltip"></div>
     `;
 
-    // Query refs
     this.ttCard = root.querySelector('#timetable-card')!;
     this.ttStation = root.querySelector('#tt-station')!;
     this.ttPounds = root.querySelector('#tt-pounds')!;
@@ -585,12 +356,8 @@ export class DrivingHud {
     this.hudLimit = root.querySelector('#hud-limit')!;
 
     this.btnMode = root.querySelector('#btn-mode-toggle')!;
-    this.btnDev = root.querySelector('#btn-dev-toggle')!;
-    this.devDrawer = root.querySelector('#dev-drawer')!;
-    this.elFps = root.querySelector('#fps-badge')!;
-    this.elDrawCalls = root.querySelector('#drawcall-badge')!;
-    this.elDroneHint = root.querySelector('#drone-hint')!;
-    this.scrubber = root.querySelector('#route-scrubber') as HTMLInputElement;
+    this.btnMobileMenu = root.querySelector('#btn-mobile-menu')!;
+    this.topSecondaryWrap = root.querySelector('#top-secondary-wrap')!;
 
     this.onboardingHint = root.querySelector('#onboarding-hint')!;
     this.toastBanner = root.querySelector('#toast-banner')!;
@@ -598,15 +365,17 @@ export class DrivingHud {
     this.boardingPanel = root.querySelector('#boarding-panel')!;
     this.boardingLabel = root.querySelector('#boarding-label')!;
     this.boardingFill = root.querySelector('#boarding-fill')!;
+    this.callumCard = root.querySelector('#callum-card')!;
+    this.callumText = root.querySelector('#callum-text')!;
+    this.soundCaption = root.querySelector('#sound-caption')!;
 
     this.gSpeed = buildBrassGaugeSVG(root.querySelector('#g-speed')!, 'spd', 'MPH', 70, 58, 10);
+    this.gradStrip = createGradientStrip(root.querySelector('#grad-strip-svg')!, 15);
     this.vitalPills = root.querySelector('#vital-pills')!;
     this.pillBoiler = root.querySelector('#pill-boiler')!;
     this.pillBoilerVal = root.querySelector('#pill-boiler-val')!;
     this.pillBrakeVal = root.querySelector('#pill-brake-val')!;
     this.pillTempVal = root.querySelector('#pill-temp-val')!;
-    this.btnMobileMenu = root.querySelector('#btn-mobile-menu')!;
-    this.topSecondaryWrap = root.querySelector('#top-secondary-wrap')!;
     this.barWater = root.querySelector('#bar-water')!;
     this.barCoal = root.querySelector('#bar-coal')!;
     this.barSand = root.querySelector('#bar-sand')!;
@@ -631,7 +400,6 @@ export class DrivingHud {
     this.btnSetBack = root.querySelector('#btn-setback')!;
     this.btnLevelRetry = root.querySelector('#btn-level-retry')!;
     this.levelStrip = root.querySelector('#level-hud-strip')!;
-    this.gradStripSvg = root.querySelector('#grad-strip-svg')!;
     this.comfortFill = root.querySelector('#comfort-fill')!;
     this.comfortLbl = root.querySelector('#comfort-lbl')!;
     this.approachBanner = root.querySelector('#approach-banner')!;
@@ -642,25 +410,25 @@ export class DrivingHud {
     this.btnWhistleDrv = root.querySelector('#btn-whistle-drv')!;
     this.tooltip = root.querySelector('#hud-tooltip')!;
 
-    this.elAudioZone = root.querySelector('#audio-zone-badge')!;
-    this.elAudioState = root.querySelector('#audio-state')!;
-    this.btnMute = root.querySelector('#btn-mute')!;
-    this.slAudMaster = root.querySelector('#sl-aud-master') as HTMLInputElement;
-    this.slAudSteam = root.querySelector('#sl-aud-steam') as HTMLInputElement;
-    this.slAudWhistle = root.querySelector('#sl-aud-whistle') as HTMLInputElement;
-    this.slAudEnv = root.querySelector('#sl-aud-env') as HTMLInputElement;
-    this.mChuff = root.querySelector('#m-chuff')!;
-    this.mRail = root.querySelector('#m-rail')!;
-    this.mFlange = root.querySelector('#m-flange')!;
-    this.mWhistle = root.querySelector('#m-whistle')!;
-    this.mAux = root.querySelector('#m-aux')!;
-
-    this.bindEvents(bookmarks, initialQuality);
-    this.setModeVisual(initialMode);
-    if (!devMode) {
-      this.btnDev.remove();
-      this.devDrawer.remove();
+    const btnDev = root.querySelector('#btn-dev-toggle') as HTMLButtonElement;
+    if (devMode) {
+      this.devDrawer = new DevDrawer(root, btnDev, totalLength, bookmarks, initialQuality, callbacks);
+    } else {
+      btnDev.remove();
     }
+
+    const closeMobileMenu = () => {
+      this.topSecondaryWrap.classList.remove('open');
+      this.btnMobileMenu.setAttribute('aria-expanded', 'false');
+    };
+    this.onWindowPointerDown = (e: PointerEvent) => {
+      if (!this.topSecondaryWrap.contains(e.target as Node) && e.target !== this.btnMobileMenu) {
+        closeMobileMenu();
+      }
+    };
+
+    this.bindEvents(closeMobileMenu);
+    this.setModeVisual(initialMode);
   }
 
   private bindPointerHold(btn: HTMLButtonElement, onChange: (down: boolean) => void): void {
@@ -684,20 +452,12 @@ export class DrivingHud {
     btn.addEventListener('lostpointercapture', end);
   }
 
-  private bindEvents(bookmarks: BiomeBookmark[], initialQuality: QualityTierId): void {
-    // Collapsible pocket-watch timetable
+  private bindEvents(closeMobileMenu: () => void): void {
     this.root.querySelector('#tt-header')!.addEventListener('click', () => {
       this.ttCard.classList.toggle('collapsed');
     });
-
-    // Mode toggle & Dev drawer toggle
     this.btnMode.addEventListener('click', () => this.callbacks.onModeToggle());
-    this.btnDev.addEventListener('click', () => {
-      this.devDrawer.classList.toggle('hidden');
-      this.btnDev.classList.toggle('active', !this.devDrawer.classList.contains('hidden'));
-    });
 
-    // Fullscreen toggle with graceful iOS fallback
     const btnFs = this.root.querySelector('#btn-fullscreen') as HTMLButtonElement;
     if (!document.documentElement.requestFullscreen) {
       btnFs.style.display = 'none';
@@ -711,57 +471,27 @@ export class DrivingHud {
       });
     }
 
-    // Quality tier select
-    const qualitySel = this.root.querySelector('#quality-select') as HTMLSelectElement;
-    qualitySel.value = initialQuality;
-    qualitySel.addEventListener('change', () => {
-      this.callbacks.onQualityChange(qualitySel.value as QualityTierId);
-    });
-
-    // Mobile secondary menu dropdown
-    const closeMobileMenu = () => {
-      this.topSecondaryWrap.classList.remove('open');
-      this.btnMobileMenu.setAttribute('aria-expanded', 'false');
-    };
     this.btnMobileMenu.addEventListener('click', (e) => {
       e.stopPropagation();
       const willOpen = !this.topSecondaryWrap.classList.contains('open');
       this.topSecondaryWrap.classList.toggle('open', willOpen);
       this.btnMobileMenu.setAttribute('aria-expanded', String(willOpen));
     });
-    this.topSecondaryWrap.addEventListener('click', () => closeMobileMenu());
-    window.addEventListener('pointerdown', (e) => {
-      if (!this.topSecondaryWrap.contains(e.target as Node) && e.target !== this.btnMobileMenu) {
-        closeMobileMenu();
-      }
-    });
+    this.topSecondaryWrap.addEventListener('click', closeMobileMenu);
+    window.addEventListener('pointerdown', this.onWindowPointerDown);
 
-    // Cameras & top-bar M6 buttons
-    this.root.querySelector('#btn-logbook')!.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.callbacks.onLogbookToggle();
-      closeMobileMenu();
-    });
-    this.root.querySelector('#btn-depot')!.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.callbacks.onDepotToggle();
-      closeMobileMenu();
-    });
-    this.root.querySelector('#btn-map')!.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.callbacks.onMapToggle();
-      closeMobileMenu();
-    });
-    this.root.querySelector('#btn-access')!.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.callbacks.onAccessToggle();
-      closeMobileMenu();
-    });
-    this.root.querySelectorAll<HTMLButtonElement>('#moments-group [data-moment]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        this.callbacks.onTriggerMoment(btn.dataset.moment as MomentId);
+    const bindMenuBtn = (sel: string, cb: () => void) => {
+      this.root.querySelector(sel)!.addEventListener('click', (e) => {
+        e.stopPropagation();
+        cb();
+        closeMobileMenu();
       });
-    });
+    };
+    bindMenuBtn('#btn-logbook', () => this.callbacks.onLogbookToggle());
+    bindMenuBtn('#btn-depot', () => this.callbacks.onDepotToggle());
+    bindMenuBtn('#btn-map', () => this.callbacks.onMapToggle());
+    bindMenuBtn('#btn-access', () => this.callbacks.onAccessToggle());
+
     this.root.querySelector('#btn-cam-cycle')!.addEventListener('click', (e) => {
       e.stopPropagation();
       this.callbacks.onCameraCycle();
@@ -770,107 +500,7 @@ export class DrivingHud {
       e.stopPropagation();
       this.callbacks.onPhotoModeToggle();
     });
-    this.root.querySelectorAll<HTMLButtonElement>('#cam-group button').forEach((btn) => {
-      const mode = btn.dataset.cam as CameraMode;
-      this.camBtns.set(mode, btn);
-      btn.addEventListener('click', () => {
-        this.setActiveCamera(mode);
-        this.callbacks.onCameraChange(mode);
-      });
-    });
 
-    // Sky / Time of Day presets
-    const timeBtns = this.root.querySelectorAll<HTMLButtonElement>('#time-group [data-time]');
-    timeBtns.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const p = btn.dataset.time as TimeOfDayPreset;
-        timeBtns.forEach((b) => b.classList.toggle('active', b === btn));
-        this.callbacks.onTimePreset(p);
-      });
-    });
-    const btnAutoSky = this.root.querySelector('#btn-auto-sky') as HTMLButtonElement;
-    btnAutoSky.addEventListener('click', () => {
-      const on = btnAutoSky.classList.toggle('active');
-      this.callbacks.onAutoCycleToggle(on);
-    });
-
-    // Four Seasons
-    const seasonBtns = this.root.querySelectorAll<HTMLButtonElement>('#season-group [data-season]');
-    seasonBtns.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const s = btn.dataset.season as SeasonId;
-        seasonBtns.forEach((b) => b.classList.toggle('active', b === btn));
-        this.callbacks.onSeasonChange(s);
-      });
-    });
-
-    // Dynamic Rolling Weather
-    const wxBtns = this.root.querySelectorAll<HTMLButtonElement>('#weather-group [data-weather]');
-    wxBtns.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const w = btn.dataset.weather as WeatherPreset;
-        wxBtns.forEach((b) => b.classList.toggle('active', b === btn));
-        this.callbacks.onWeatherPreset(w);
-      });
-    });
-    const btnAutoWx = this.root.querySelector('#btn-auto-wx') as HTMLButtonElement;
-    btnAutoWx.addEventListener('click', () => {
-      const on = btnAutoWx.classList.toggle('active');
-      this.callbacks.onAutoWeatherToggle(on);
-    });
-
-    // Route scrubber
-    this.scrubber.addEventListener('pointerdown', () => { this.isScrubbing = true; });
-    this.scrubber.addEventListener('input', () => {
-      this.callbacks.onScrubS(Number(this.scrubber.value));
-    });
-    const endScrub = () => { this.isScrubbing = false; };
-    window.addEventListener('pointerup', endScrub);
-    window.addEventListener('pointercancel', endScrub);
-
-    // Biome jump buttons inside Dev/Inspect drawer
-    const biomeGroup = this.root.querySelector('#biome-group')!;
-    for (const bm of bookmarks) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'brass-btn biome-btn';
-      b.textContent = bm.label;
-      b.addEventListener('click', () => this.callbacks.onJumpToS(bm.s, bm.defaultCam));
-      biomeGroup.appendChild(b);
-    }
-
-    // Dev signal aspect & reset save
-    this.root.querySelector('#btn-sig-g')!.addEventListener('click', () => this.callbacks.onForceSignal('green'));
-    this.root.querySelector('#btn-sig-y')!.addEventListener('click', () => this.callbacks.onForceSignal('yellow'));
-    this.root.querySelector('#btn-sig-r')!.addEventListener('click', () => this.callbacks.onForceSignal('red'));
-    this.root.querySelector('#btn-reset-save')!.addEventListener('click', () => this.callbacks.onResetSave());
-
-    // Audio Mixer controls (isolated from canvas drag-look)
-    const audioSliders: Array<[HTMLInputElement, 'master' | 'steam' | 'whistle' | 'env']> = [
-      [this.slAudMaster, 'master'],
-      [this.slAudSteam, 'steam'],
-      [this.slAudWhistle, 'whistle'],
-      [this.slAudEnv, 'env'],
-    ];
-    for (const [inp, key] of audioSliders) {
-      inp.addEventListener('pointerdown', (e) => {
-        e.stopPropagation();
-        this.isDraggingAudioSlider = true;
-      });
-      inp.addEventListener('input', () => {
-        this.callbacks.onAudioMixer({ [key]: Number(inp.value) });
-      });
-    }
-    const endAudioDrag = () => { this.isDraggingAudioSlider = false; };
-    window.addEventListener('pointerup', endAudioDrag);
-    window.addEventListener('pointercancel', endAudioDrag);
-    this.btnMute.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const nextMuted = !this.btnMute.classList.contains('active');
-      this.callbacks.onAudioMixer({ muted: nextMuted });
-    });
-
-    // Easy & Driver sliders (isolated pointer events so drag-look never conflicts!)
     const stopProp = (e: Event) => e.stopPropagation();
     for (const inp of [this.easyLever, this.regSlider, this.revSlider, this.brkSlider, this.dmpSlider]) {
       inp.addEventListener('pointerdown', stopProp);
@@ -881,12 +511,8 @@ export class DrivingHud {
     this.brkSlider.addEventListener('input', () => this.callbacks.onBrake(Number(this.brkSlider.value)));
     this.dmpSlider.addEventListener('input', () => this.callbacks.onDamper(Number(this.dmpSlider.value)));
 
-    // Multi-touch buttons
-    let sandOn = false;
-    const toggleSand = () => {
-      sandOn = !sandOn;
-      this.callbacks.onSandersToggle(sandOn);
-    };
+    // Toggle from authoritative lastSandersOn so keyboard X / cab lever never desyncs HUD button
+    const toggleSand = () => this.callbacks.onSandersToggle(!this.lastSandersOn);
     this.btnSandersEasy.addEventListener('click', toggleSand);
     this.btnSandersDrv.addEventListener('click', toggleSand);
     this.btnSetBack.addEventListener('click', () => this.callbacks.onSetBackToggle());
@@ -901,21 +527,15 @@ export class DrivingHud {
     this.bindPointerHold(this.btnWhistleEasy, (down) => this.callbacks.onWhistle(down));
     this.bindPointerHold(this.btnWhistleDrv, (down) => this.callbacks.onWhistle(down));
 
-    // Hover & tap tooltips on every gauge and control
-    const showTip = (el: HTMLElement, x: number, y: number) => {
-      const txt = el.dataset.tip;
-      if (!txt) return;
-      this.setFloatingTip(txt, x, y);
-    };
     const hideTip = () => this.setFloatingTip(null, 0, 0);
     this.root.querySelectorAll<HTMLElement>('[data-tip]').forEach((el) => {
       el.addEventListener('pointerenter', (e) => {
-        if (e.pointerType === 'mouse') showTip(el, e.clientX, e.clientY);
+        if (e.pointerType === 'mouse' && el.dataset.tip) this.setFloatingTip(el.dataset.tip, e.clientX, e.clientY);
       });
       el.addEventListener('pointerleave', hideTip);
       el.addEventListener('click', (e) => {
-        if ((e as PointerEvent).pointerType === 'touch') {
-          showTip(el, e.clientX, e.clientY);
+        if ((e as PointerEvent).pointerType === 'touch' && el.dataset.tip) {
+          this.setFloatingTip(el.dataset.tip, e.clientX, e.clientY);
           if (this.tipTimer !== null) window.clearTimeout(this.tipTimer);
           this.tipTimer = window.setTimeout(hideTip, 2200);
         } else {
@@ -924,12 +544,7 @@ export class DrivingHud {
       });
     });
 
-    // Carry-over M2 polish: auto-collapse timetable on narrow resize so banners never overlap
-    window.addEventListener('resize', () => {
-      if (window.innerWidth < 600) {
-        this.ttCard.classList.add('collapsed');
-      }
-    });
+    window.addEventListener('resize', this.onWindowResize);
   }
 
   public setFloatingTip(text: string | null, x: number, y: number): void {
@@ -937,17 +552,12 @@ export class DrivingHud {
       this.tooltip.classList.remove('visible');
       return;
     }
-    this.tooltip.textContent = text;
+    setText(this.tooltip, text);
     this.tooltip.style.left = `${Math.max(8, Math.min(window.innerWidth - 236, x - 90))}px`;
     const topPos = y < 90 ? y + 26 : y - 50;
     this.tooltip.style.top = `${Math.max(8, Math.min(window.innerHeight - 60, topPos))}px`;
     this.tooltip.classList.add('visible');
   }
-
-  private callumTimer: number | null = null;
-  private capTimer: number | null = null;
-  private colorblindSignals = false;
-  private visualCaptionsOn = false;
 
   public setColorblindSignals(on: boolean): void {
     this.colorblindSignals = on;
@@ -955,147 +565,109 @@ export class DrivingHud {
 
   public setVisualCaptions(on: boolean): void {
     this.visualCaptionsOn = on;
-    if (!on) this.root.querySelector('#sound-caption')?.classList.add('hidden');
+    if (!on) this.soundCaption.classList.add('hidden');
   }
 
   public showFiremanLine(text: string): void {
-    const card = this.root.querySelector('#callum-card') as HTMLElement | null;
-    const span = this.root.querySelector('#callum-text') as HTMLElement | null;
-    if (!card || !span) return;
-    span.textContent = text;
-    card.classList.remove('hidden');
+    setText(this.callumText, text);
+    this.callumCard.classList.remove('hidden');
     if (this.callumTimer !== null) window.clearTimeout(this.callumTimer);
-    this.callumTimer = window.setTimeout(() => card.classList.add('hidden'), 6200);
+    this.callumTimer = window.setTimeout(() => this.callumCard.classList.add('hidden'), 6200);
   }
 
   public showSoundCaption(text: string): void {
     if (!this.visualCaptionsOn) return;
-    const el = this.root.querySelector('#sound-caption') as HTMLElement | null;
-    if (!el) return;
-    el.textContent = text;
-    el.classList.remove('hidden');
+    setText(this.soundCaption, text);
+    this.soundCaption.classList.remove('hidden');
     if (this.capTimer !== null) window.clearTimeout(this.capTimer);
-    this.capTimer = window.setTimeout(() => el.classList.add('hidden'), 2600);
+    this.capTimer = window.setTimeout(() => this.soundCaption.classList.add('hidden'), 2600);
   }
 
   public setModeVisual(mode: ControlMode): void {
     const isEasy = mode === 'easy';
     this.easyPane.classList.toggle('hidden', !isEasy);
     this.driverPane.classList.toggle('hidden', isEasy);
-    this.btnMode.textContent = isEasy ? 'Easy Mode' : 'Driver Mode';
+    setText(this.btnMode, isEasy ? 'Easy Mode' : 'Driver Mode');
     this.btnMode.classList.toggle('active', !isEasy);
   }
 
   public setActiveCamera(mode: CameraMode): void {
-    for (const [m, btn] of this.camBtns) btn.classList.toggle('active', m === mode);
-    this.elDroneHint.classList.toggle('visible', mode === 'drone');
+    this.devDrawer?.setActiveCamera(mode);
   }
 
   public update(d: HudUpdateData): void {
     const p = d.physics;
     const ops = d.ops;
+    this.lastSandersOn = d.sanders;
 
     // Timetable card
-    this.ttStation.textContent = ops.nextStation.name;
-    this.ttPounds.textContent = `£${ops.pounds}`;
-    this.ttDist.textContent = formatSignedStationDistance(ops.signedDistanceToStationM);
+    setText(this.ttStation, ops.nextStation.name);
+    setText(this.ttPounds, `£${ops.pounds}`);
+    setText(this.ttDist, formatSignedStationDistance(ops.signedDistanceToStationM));
     this.ttDist.classList.toggle('late', ops.overshootM > 0.5);
     const dueSec = d.level ? d.level.bookedTimeSec - d.level.elapsedSec : ops.countdownSec;
-    this.ttTime.textContent = fmtMMSS(dueSec);
+    setText(this.ttTime, formatMMSS(dueSec));
     this.ttTime.classList.toggle('late', dueSec < 0);
 
     if (Math.abs(d.gradePct) < 0.25) {
-      this.ttGrade.textContent = 'LEVEL';
-      this.ttGrade.className = 'tt-v';
+      setText(this.ttGrade, 'LEVEL');
+      setClassName(this.ttGrade, 'tt-v');
     } else if (d.gradePct > 0) {
-      this.ttGrade.textContent = `▲ ${d.gradePct.toFixed(1)}%`;
-      this.ttGrade.className = 'tt-v up';
+      setText(this.ttGrade, `▲ ${d.gradePct.toFixed(1)}%`);
+      setClassName(this.ttGrade, 'tt-v up');
     } else {
-      this.ttGrade.textContent = `▼ ${Math.abs(d.gradePct).toFixed(1)}%`;
-      this.ttGrade.className = 'tt-v dn';
+      setText(this.ttGrade, `▼ ${Math.abs(d.gradePct).toFixed(1)}%`);
+      setClassName(this.ttGrade, 'tt-v dn');
     }
-    this.ttBiome.textContent = d.biomeLabel;
+    setText(this.ttBiome, d.biomeLabel);
 
     if (ops.upcomingSignal) {
-      this.ttSigDot.className = `sig-dot ${ops.upcomingSignal.aspect}`;
+      setClassName(this.ttSigDot, `sig-dot ${ops.upcomingSignal.aspect}`);
       const cb = this.colorblindSignals
         ? (ops.upcomingSignal.aspect === 'green' ? '[CLR] ' : ops.upcomingSignal.aspect === 'yellow' ? '[CAU] ' : '[STP] ')
         : '';
+      const dist = Math.round(ops.upcomingSignal.distanceM);
       const lbl = ops.upcomingSignal.aspect === 'red'
         ? (ops.upcomingSignal.waitingSec > 0.1
             ? `${cb}RED — Clearing ${(4 - ops.upcomingSignal.waitingSec).toFixed(1)}s`
-            : `${cb}STOP • ${Math.round(ops.upcomingSignal.distanceM)} m`)
+            : `${cb}STOP • ${dist} m`)
         : ops.upcomingSignal.aspect === 'yellow'
-          ? `${cb}CAUTION • ${Math.round(ops.upcomingSignal.distanceM)} m`
-          : `${cb}CLEAR • ${Math.round(ops.upcomingSignal.distanceM)} m`;
-      this.ttSigText.textContent = lbl;
+          ? `${cb}CAUTION • ${dist} m`
+          : `${cb}CLEAR • ${dist} m`;
+      setText(this.ttSigText, lbl);
     } else {
-      this.ttSigDot.className = 'sig-dot green';
-      this.ttSigText.textContent = this.colorblindSignals ? '[CLR] Line Clear' : 'Line Clear';
+      setClassName(this.ttSigDot, 'sig-dot green');
+      setText(this.ttSigText, this.colorblindSignals ? '[CLR] Line Clear' : 'Line Clear');
     }
 
-    // Speed limit plaque
-    this.hudLimit.textContent = String(ops.speedLimitMPH);
+    setText(this.hudLimit, String(ops.speedLimitMPH));
     this.limitPlaque.classList.toggle('overspeed', ops.overspeeding);
 
-    // FPS & draw-call badge inside Dev drawer
-    if (this.devMode) {
-      this.elFps.textContent = `${d.fps} FPS`;
-      this.elFps.style.color = d.fps >= 45 ? '#8bf09e' : d.fps >= 24 ? '#f6d16d' : '#ff8c7a';
-      const dc = d.drawCalls ?? 0;
-      const trisK = ((d.triangles ?? 0) / 1000).toFixed(1);
-      this.elDrawCalls.textContent = `DC ${dc} • ${trisK}k`;
-      if (!this.isScrubbing) this.scrubber.value = String(Math.round(p.s));
-    }
-
-    // Phase 4 Level HUD widgets (gradient strip, comfort meter, 500m signed countdown, first-run prompts)
+    // Level HUD widgets (cached SVG gradient strip — zero innerHTML churn)
     const lvl = d.level;
     this.btnLevelRetry.classList.toggle('hidden', !lvl);
     this.levelStrip.classList.toggle('hidden', !lvl);
     if (lvl) {
-      this.comfortLbl.textContent = `${lvl.comfortPct}%`;
-      this.comfortFill.style.width = `${lvl.comfortPct}%`;
+      setText(this.comfortLbl, `${lvl.comfortPct}%`);
+      setWidthPct(this.comfortFill, lvl.comfortPct);
       this.comfortFill.classList.toggle('low', lvl.comfortPct < 60);
+      updateGradientStrip(this.gradStrip, d.gradientAhead);
 
-      // Build compact 15-bar 1.5 km gradient strip SVG
-      const bars = d.gradientAhead;
-      const bw = 150 / Math.max(1, bars.length);
-      let svgHtml = '<line x1="0" y1="14" x2="150" y2="14" stroke="rgba(243,210,133,0.35)" stroke-width="0.8"/>';
-      for (let i = 0; i < bars.length; i++) {
-        const g = bars[i].gradePct;
-        const mag = Math.min(12, Math.max(1.8, Math.abs(g) * 4.5));
-        const x = (i * bw + 0.6).toFixed(1);
-        const w = Math.max(1, bw - 1.2).toFixed(1);
-        const y = (g >= 0 ? 14 - mag : 14).toFixed(1);
-        const fill = bars[i].isStop
-          ? '#5eff87'
-          : bars[i].onBridge
-            ? '#7fd8ff'
-            : Math.abs(g) >= 2.2
-              ? '#e05a47'
-              : g > 0.35
-                ? '#e6b84d'
-                : '#72b86a';
-        svgHtml += `<rect x="${x}" y="${y}" width="${w}" height="${mag.toFixed(1)}" rx="1" fill="${fill}"/>`;
-      }
-      this.gradStripSvg.innerHTML = svgHtml;
-
-      // Signed approach countdown from 500 m out
       if (lvl.showApproachCountdown && !lvl.finished) {
         const off = lvl.signedDistToFinishM;
         this.approachBanner.classList.remove('hidden');
         this.approachBanner.classList.toggle('past', off < -0.5);
-        this.approachBanner.textContent = off < -0.5
-          ? `${Math.round(-off)} m PAST STOP`
-          : `${Math.round(Math.max(0, off))} m to STOP`;
+        setText(
+          this.approachBanner,
+          off < -0.5 ? `${Math.round(-off)} m PAST STOP` : `${Math.round(Math.max(0, off))} m to STOP`,
+        );
       } else {
         this.approachBanner.classList.add('hidden');
       }
 
-      // First-run contextual prompt
       if (lvl.activePrompt && !lvl.finished) {
         this.promptBanner.classList.remove('hidden');
-        this.promptBanner.textContent = lvl.activePrompt.text;
+        setText(this.promptBanner, lvl.activePrompt.text);
       } else {
         this.promptBanner.classList.add('hidden');
       }
@@ -1104,106 +676,109 @@ export class DrivingHud {
       this.promptBanner.classList.add('hidden');
     }
 
-    // Banners
     this.onboardingHint.classList.toggle('hidden', Boolean(lvl) || d.onboardingComplete || p.absSpeedMPH >= 1.2);
     if (p.slipActive) {
       this.slipBanner.classList.remove('hidden');
-      this.slipBanner.textContent = d.sanders
-        ? 'SANDING RAILS — Easing wheelslip…'
-        : 'WHEELSLIP! Ease power or engage Sanders';
+      setText(
+        this.slipBanner,
+        d.sanders ? 'SANDING RAILS — Easing wheelslip…' : 'WHEELSLIP! Ease power or engage Sanders',
+      );
     } else if (p.lowWaterWarn) {
       this.slipBanner.classList.remove('hidden');
-      this.slipBanner.textContent = p.criticalWater
-        ? 'CRITICAL LOW WATER! Engage Injector now!'
-        : 'Low boiler water (<25%) — open Injector';
+      setText(
+        this.slipBanner,
+        p.criticalWater ? 'CRITICAL LOW WATER! Engage Injector now!' : 'Low boiler water (<25%) — open Injector',
+      );
     } else {
       this.slipBanner.classList.add('hidden');
     }
 
     if (ops.toast) {
-      this.toastBanner.className = `hud-banner ${ops.toast.kind}`;
-      this.toastBanner.textContent = ops.toast.text;
+      setClassName(this.toastBanner, `hud-banner ${ops.toast.kind}`);
+      setText(this.toastBanner, ops.toast.text);
     } else {
-      this.toastBanner.className = 'hud-banner hidden';
+      setClassName(this.toastBanner, 'hud-banner hidden');
     }
 
     this.boardingPanel.classList.toggle('hidden', !ops.boardingActive);
     if (ops.boardingActive) {
-      this.boardingLabel.textContent = `Boarding at ${ops.nextStation.name}… ${Math.round(ops.boardingProgress * 100)}%`;
-      this.boardingFill.style.width = `${Math.round(ops.boardingProgress * 100)}%`;
+      const pct = Math.round(ops.boardingProgress * 100);
+      setText(this.boardingLabel, `Boarding at ${ops.nextStation.name}… ${pct}%`);
+      setWidthPct(this.boardingFill, pct);
     }
 
-    // Hero speed gauge + compact Driver-mode numeric pills (no duplicated 3D backhead dials in Easy mode)
     updateGauge(this.gSpeed, p.absSpeedMPH, String(Math.round(p.absSpeedMPH)));
     this.vitalPills.classList.toggle('hidden', d.mode === 'easy');
-    this.pillBoilerVal.textContent = `${Math.round(p.boilerPSI)} PSI`;
+    setText(this.pillBoilerVal, `${Math.round(p.boilerPSI)} PSI`);
     this.pillBoiler.classList.toggle('warn', p.safetyValveActive || p.boilerPSI < 140);
-    this.pillBrakeVal.textContent = `${Math.round(p.brakePipePSI)} PSI`;
-    this.pillTempVal.textContent = p.safetyValveActive
-      ? `VENT ${Math.round(p.fireboxTempF)}°F`
-      : `${Math.round(p.fireboxTempF)}°F`;
+    setText(this.pillBrakeVal, `${Math.round(p.brakePipePSI)} PSI`);
+    setText(
+      this.pillTempVal,
+      p.safetyValveActive ? `VENT ${Math.round(p.fireboxTempF)}°F` : `${Math.round(p.fireboxTempF)}°F`,
+    );
 
-    this.barWater.style.width = `${Math.round(p.waterLevel)}%`;
+    const wPct = Math.round(p.waterLevel);
+    const cPct = Math.round(p.coalBed);
+    const sPct = Math.round(p.sandLevel);
+    setWidthPct(this.barWater, wPct);
     this.barWater.classList.toggle('low', p.lowWaterWarn);
-    this.lblWater.textContent = `${Math.round(p.waterLevel)}%`;
-    this.barCoal.style.width = `${Math.round(p.coalBed)}%`;
-    this.lblCoal.textContent = `${Math.round(p.coalBed)}%`;
-    this.barSand.style.width = `${Math.round(p.sandLevel)}%`;
-    this.lblSand.textContent = `${Math.round(p.sandLevel)}%`;
+    setText(this.lblWater, `${wPct}%`);
+    setWidthPct(this.barCoal, cPct);
+    setText(this.lblCoal, `${cPct}%`);
+    setWidthPct(this.barSand, sPct);
+    setText(this.lblSand, `${sPct}%`);
 
-    // Sync sliders cleanly with keyboard/gamepad changes
-    this.easyLever.value = String(d.easyLever.toFixed(2));
+    setInputValue(this.easyLever, d.easyLever.toFixed(2));
     if (d.easyLever > 0.04) {
       const pct = Math.round(((d.easyLever - 0.04) / 0.96) * 100);
-      this.easyLabel.textContent = d.easySetBack ? `SET BACK ${pct}%` : `POWER ${pct}%`;
-      this.easyLabel.className = d.easySetBack ? 'lbl-brake' : 'lbl-power';
+      setText(this.easyLabel, d.easySetBack ? `SET BACK ${pct}%` : `POWER ${pct}%`);
+      setClassName(this.easyLabel, d.easySetBack ? 'lbl-brake' : 'lbl-power');
     } else if (d.easyLever < -0.04) {
-      this.easyLabel.textContent = `BRAKE ${Math.round(((-d.easyLever - 0.04) / 0.96) * 100)}%`;
-      this.easyLabel.className = 'lbl-brake';
+      setText(this.easyLabel, `BRAKE ${Math.round(((-d.easyLever - 0.04) / 0.96) * 100)}%`);
+      setClassName(this.easyLabel, 'lbl-brake');
     } else {
-      this.easyLabel.textContent = d.easySetBack ? 'SET BACK READY' : 'COAST';
-      this.easyLabel.className = 'lbl-coast';
+      setText(this.easyLabel, d.easySetBack ? 'SET BACK READY' : 'COAST');
+      setClassName(this.easyLabel, 'lbl-coast');
     }
 
     const showSetBack = d.mode === 'easy' && (d.easySetBack || (ops.canSetBack && p.absSpeedMPH < 0.85));
     this.btnSetBack.classList.toggle('hidden', !showSetBack);
     this.btnSetBack.classList.toggle('active', d.easySetBack);
-    this.btnSetBack.textContent = d.easySetBack ? 'Cancel Set Back' : 'Set Back (≤10 MPH)';
+    setText(this.btnSetBack, d.easySetBack ? 'Cancel Set Back' : 'Set Back (≤10 MPH)');
 
-    this.regSlider.value = String(d.regulator.toFixed(2));
-    this.regVal.textContent = `${Math.round(d.regulator * 100)}%`;
-    this.revSlider.value = String(d.reverser.toFixed(2));
-    this.revVal.textContent = `${d.reverser >= 0 ? '+' : ''}${Math.round(d.reverser * 100)}%`;
-    this.brkSlider.value = String(d.brakeCmd.toFixed(2));
-    this.brkVal.textContent = `${Math.round(d.brakeCmd * 100)}%`;
-    this.dmpSlider.value = String(d.damper.toFixed(2));
-    this.dmpVal.textContent = `${Math.round(d.damper * 100)}%`;
+    setInputValue(this.regSlider, d.regulator.toFixed(2));
+    setText(this.regVal, `${Math.round(d.regulator * 100)}%`);
+    setInputValue(this.revSlider, d.reverser.toFixed(2));
+    setText(this.revVal, `${d.reverser >= 0 ? '+' : ''}${Math.round(d.reverser * 100)}%`);
+    setInputValue(this.brkSlider, d.brakeCmd.toFixed(2));
+    setText(this.brkVal, `${Math.round(d.brakeCmd * 100)}%`);
+    setInputValue(this.dmpSlider, d.damper.toFixed(2));
+    setText(this.dmpVal, `${Math.round(d.damper * 100)}%`);
 
     this.btnSandersEasy.classList.toggle('active', d.sanders);
     this.btnSandersDrv.classList.toggle('active', d.sanders);
     this.btnInjector.classList.toggle('active', d.injector);
     this.btnEmergency.classList.toggle('active', d.emergencyBrake);
 
-    // Live Audio Mixer & Acoustic Telemetry (inside Dev drawer)
-    if (this.devMode) {
-      const aud = d.audio;
-      this.elAudioZone.textContent = aud.zone;
-      this.elAudioZone.className = aud.zone;
-      this.elAudioState.textContent = `${aud.contextState} · ${aud.samplesLoaded}/${aud.samplesTotal}`;
-      this.elAudioState.style.color = aud.contextState === 'running' ? '#8bf09e' : '#f6d16d';
-      this.btnMute.classList.toggle('active', d.audioMixer.muted);
-      this.btnMute.textContent = d.audioMixer.muted ? 'Muted' : 'Mute';
-      if (!this.isDraggingAudioSlider) {
-        this.slAudMaster.value = String(d.audioMixer.master.toFixed(2));
-        this.slAudSteam.value = String(d.audioMixer.steam.toFixed(2));
-        this.slAudWhistle.value = String(d.audioMixer.whistle.toFixed(2));
-        this.slAudEnv.value = String(d.audioMixer.env.toFixed(2));
-      }
-      this.mChuff.style.width = `${Math.round(Math.min(1, aud.chuff) * 100)}%`;
-      this.mRail.style.width = `${Math.round(Math.min(1, aud.railJoints) * 100)}%`;
-      this.mFlange.style.width = `${Math.round(Math.min(1, aud.flange) * 100)}%`;
-      this.mWhistle.style.width = `${Math.round(Math.min(1, aud.whistleEcho) * 100)}%`;
-      this.mAux.style.width = `${Math.round(Math.min(1, aud.fireboxAux) * 100)}%`;
+    if (this.devDrawer) {
+      this.devDrawer.update({
+        s: p.s,
+        fps: d.fps,
+        drawCalls: d.drawCalls ?? 0,
+        triangles: d.triangles ?? 0,
+        audio: d.audio,
+        audioMixer: d.audioMixer,
+      });
     }
+  }
+
+  public dispose(): void {
+    window.removeEventListener('pointerdown', this.onWindowPointerDown);
+    window.removeEventListener('resize', this.onWindowResize);
+    if (this.tipTimer !== null) window.clearTimeout(this.tipTimer);
+    if (this.callumTimer !== null) window.clearTimeout(this.callumTimer);
+    if (this.capTimer !== null) window.clearTimeout(this.capTimer);
+    this.devDrawer?.dispose();
+    this.root.innerHTML = '';
   }
 }

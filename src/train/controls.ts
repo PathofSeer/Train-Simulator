@@ -1,4 +1,5 @@
 import { clamp } from '../world/noise';
+import { readStorageString, writeStorageString } from '../core/storage';
 import type { ControlMode, PhysicsInput } from './physics';
 
 export interface ControlsSnapshot extends PhysicsInput {
@@ -47,21 +48,14 @@ export class TrainControls {
     this.onModeChange = opts.onModeChange;
     this.onWhistleStart = opts.onWhistleStart;
 
-    let saved: string | null = null;
-    try { saved = localStorage.getItem(MODE_STORAGE_KEY); } catch { /* ignore */ }
+    const saved = readStorageString(MODE_STORAGE_KEY);
     this.mode = saved === 'driver' ? 'driver' : 'easy';
 
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
     window.addEventListener('blur', this.clearHeld);
-    window.addEventListener('gamepadconnected', (e) => {
-      this.gamepadConnected = true;
-      this.gamepadName = e.gamepad.id || 'Gamepad';
-    });
-    window.addEventListener('gamepaddisconnected', () => {
-      this.gamepadConnected = false;
-      this.gamepadName = '';
-    });
+    window.addEventListener('gamepadconnected', this.handleGamepadConnected);
+    window.addEventListener('gamepaddisconnected', this.handleGamepadDisconnected);
   }
 
   public setDroneInputLocked(locked: boolean): void {
@@ -89,7 +83,7 @@ export class TrainControls {
     }
     this.mode = mode;
     this.easySetBack = false;
-    try { localStorage.setItem(MODE_STORAGE_KEY, mode); } catch { /* ignore */ }
+    writeStorageString(MODE_STORAGE_KEY, mode);
     this.onModeChange?.(mode);
   }
 
@@ -258,9 +252,21 @@ export class TrainControls {
     if (!this.uiWhistleHeld) this.whistle = false;
   };
 
+  private handleGamepadConnected = (e: GamepadEvent): void => {
+    this.gamepadConnected = true;
+    this.gamepadName = e.gamepad.id || 'Gamepad';
+  };
+
+  private handleGamepadDisconnected = (): void => {
+    this.gamepadConnected = false;
+    this.gamepadName = '';
+  };
+
   public dispose(): void {
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
     window.removeEventListener('blur', this.clearHeld);
+    window.removeEventListener('gamepadconnected', this.handleGamepadConnected);
+    window.removeEventListener('gamepaddisconnected', this.handleGamepadDisconnected);
   }
 }
