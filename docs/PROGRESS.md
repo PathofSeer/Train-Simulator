@@ -1,8 +1,8 @@
 # Highland Steam 1936 — Progress Log
 
 ## Current Status
-- **Active phase:** Phase 10 — correctness, career clarity & atmospheric polish (**complete**)
-- **Next phase:** Playtest, real-device tuning & Phase 11 (hero locomotive/coach remeshing)
+- **Active phase:** Phase 11 — shared PBR lighting, hero 1936 train (5 carriages) & grounded track (**complete**)
+- **Next phase:** Phase 12 — Highland world cohesion (lineside heather/gorse flora, hillside tree grounding, terrain/boulder polish)
 
 ## Phase History
 
@@ -127,3 +127,37 @@
 - **Inside-cab driving UX** (`Digit1` toggle) — raycast lever reachability and gauge readability
 - **Audio bus separation** (rain on Environment vs. sanders on Steam) & **procedural foley fallbacks** (`F` shovel, lever clank)
 - **Gamepad `Y` 3-state cycle**, **touch controls**, and **high-DPR async postcard PNG export**
+
+### Phase 11: shared PBR lighting, hero 1936 train (5 carriages) & grounded track
+- **Cached sky IBL & grounded shadows** (`96c13e2`): Added `bakeEnvironment()` in `src/world/atmosphere.ts` (radius-`10` offscreen IBL sky sphere inside `PMREMGenerator.fromScene()`'s frustum, lower hemisphere blended to `hemiGround` so undersides don't glow) assigned to `scene.environment` across all tiers and dimmed to `0.10` inside Ben Kestrel Spiral Tunnel (`0.72` open air). Replaced `PCFSoftShadowMap` with `THREE.PCFShadowMap` (`1024×1024` on `high`/`medium`, off on `low`/`mobile`), centered `sun.target` `32 m` behind the locomotive with `±54 m` (`high`) / `±48 m` (`medium`) frustum covering the full train, and added `?quality=` dev override in `src/main.ts`.
+- **High-craft PBR textures** (`6574805`): Upgraded `scripts/generate-pbr-textures.mjs` (`ballast` Voronoi crushed granite + dark centerline oil/soot/rust stain at `u ≈ 0.36..0.64`; neutralized high-value riveted `loco_green` for clean tinting across all 4 liveries; double gold/black waist lining on `coach_crimson`; added `coach_cream` upper lacquer panels with door seams & eaves shadow). Updated `highland42.boilerHex` to true Brunswick Green (`0x1e4d33`) in `src/career/runs.ts` and documented in `ASSETS.md`.
+- **Hero 4-6-0 locomotive** (`644a786`): Tapered `LatheGeometry` boiler barrel stepping into curved-shoulder Belpaire firebox, flared copper-capped chimney capped at `y = 4.00 m` (`chimneyLocal = (0, 4.02, -7.35)`), skirted cast steam dome, Ross Pop safety bonnet, twin chime whistle, unobstructed riveted black smokebox door & dart handles with compact `HIGHLAND EXPRESS` headboard low above buffer beam, curved splashers w/ brass beading, `TubeGeometry` handrails on brass stanchions, external curved steam pipes, detailed buffer beam (vacuum hose, coupling link, flanged buffers), exterior cab shell cleared from `cab.ts` (`x = ±1.38`, thickness `0.07`, handrails `±1.40`), crescent balance weights on spoked driving wheels, `castShadow`/`receiveShadow` on primary meshes, and exported `LOCO_BOUNDS`.
+- **Hero 6-wheel tender & 5 tumblehome carriages** (`82945a9` + roof/DC fix): Upgraded tender with flared coal coping, panelled sides, outside axleboxes/leaf springs, rear ladder/buffers, instanced spoked wheels (`r = 0.54`), preserved dynamic `coalPileMesh`, and `setLivery(boilerHex)` wired in `src/main.ts`. Expanded consist to 5 articulated carriages (`NO. 4201 • FIRST` `13.2 m`, `NO. 4202 • THIRD` `13.2 m`, `NO. 4203 • DINING` `13.2 m`, `NO. 4204 • THIRD` `13.2 m`, `NO. 4205 • BRAKE THIRD` `11.4 m`, `64.2 m` rake, `0.78 m` gangways) with extruded curved tumblehome bodies, planar Z-Y UVs, recessed multi-pane compartment windows (dark reflective glass + warm dusk glow), corrugated gangways, bogie sideframes/springs, underframe truss rods, and instanced spoked wheels (`r = 0.46`). **Browser-caught fix:** replaced sideways-rotated `CylinderGeometry` coach roof with an explicit extruded elliptical arch centered at `x = 0` pointing `+Y`, and consolidated `winFrameMat`/`bellowsMat` into `crimsonMat`/`ironMat` (`-10 DC` across the 5 carriages).
+- **Railhead vertex colors & shadow receivers** (`dcdb88b`): Differentiated gleaming steel railhead (`#d8e0e8`) vs. weathered rusty web/foot (`#5c4338`) via vertex colors (`0` extra DC) propagated in **both** `buildChunkedRibbon()` and `buildOffsetTrack()` (station sidings). Enabled `receiveShadow = true` on mainline/bridge/siding ballast, instanced sleepers, viaducts, and station platforms.
+- **Tests**: Added `tests/phase11.test.ts` (4 new headless contract tests — **50/50 passing**).
+
+#### Before → After Draw Calls & Triangles
+| View | Phase 10 (`0c898b2`) | Phase 11 | Notes |
+| --- | ---: | ---: | --- |
+| `s=1640` Cab (`640×360`, lean-out) | `164 • 87.4k` | **`166 • 117.4k`** | `+2 DC` (hero loco detail, unobstructed) |
+| `s=1640` Cab (`640×360`, inside-cab) | `165 • 87.4k` | **`184 • 118.2k`** | `<= 185 DC`, gauges & levers clear |
+| `s=1640` Chase (`1280×720`, `?quality=high`, shadows+IBL) | `185 • 88.6k` *(640px, no shadow)* | **`237 • 187.6k`** | Includes `1024×1024` shadow pass + 5 spoked carriages |
+| `s=2580` Chase Golden Hour (`1280×720`, `?quality=high`) | — | **`182 • 186.0k`** | Fixed roof arch, right-side livery + shadows crisp |
+| `s=19572` Fishing Harbour Dusk Rain (`1280×720`, `?quality=high`) | `154 • 87.0k` *(640px)* | **`242 • 192.4k`** | Warm dusk windows + wet IBL + rain |
+| `s=1640` Coach Window (`1280×720`, `cam=passenger`) | — | **`271 • 169.6k`** | Roof fix cleared Camera 5 view |
+| `s=12164` Ben Kestrel Tunnel (`1280×720`) | — | **`247 • 200.4k`** | Zero clipping, dimmed `0.10` IBL |
+| `s=1640` Mobile (`390×844`, Chase Dawn Mist) | `119 • 85.0k` | **`144 • 117.4k`** | `+4 DC` over `140` target (5 carriages + spoked wheels) |
+
+## Verification Summary (End of Phase 11)
+- `npm run assets`: passed (regenerated all 14 PBR texture sets including new `coach_cream`).
+- `npm run typecheck:all`: passed (zero errors across `src/`, `tests/`, `scripts/`).
+- `npm run build`: passed (`dist/assets/index-B7jmhMYw.js` `889K`, `index-B7xUsQGB.css` `24K`).
+- `npm test`: **50/50 passed** (all 5 Driver-mode autopilots unchanged: `95 Gold / 94 Gold / 82 Silver / 93 Gold / 93 Gold`, **0 SPADs**).
+- `npm run sim`: passed deterministically (identical to Phase 10: `843.0 s`, `54.2 / 87.5 MPH`, all braking/boiler probes unchanged).
+- Browser check (`http://localhost:4173`, `0` non-audio console errors; expected `403` on `/assets/audio/*.wav`): visually verified hero 4-6-0 silhouette, copper chimney, spoked driving/tender/bogie wheels, Brunswick green + Crimson Lake & Cream 5-carriage rake, fixed centered extruded roofs on both sides, Voronoi oil-stained ballast, gleaming railheads vs. rusty webs, grounded shadows, dimmed tunnel IBL, and clear Camera 5. **Phase 12 note:** a couple of low-poly trees on the steep hillside above `s=2580` float slightly — good target for Phase 12 (Highland world cohesion).
+
+## Manual Checks Still Needed (User)
+- **Real-device desktop & mobile FPS** with `PMREM` sky IBL + `1024×1024` `PCFShadowMap` + 5 spoked carriages (check whether mobile `144 DC` feels smooth or needs further coach-batch merging)
+- **Depot livery switch visual check** across all 4 locomotives (`Highland No. 42`, `Caledonian Express No. 123`, `Ben Nevis Mogul No. 88`, `Golden Sovereign No. 1`) confirming tender matches locomotive cleanly
+- **Confirm zero `PCFSoftShadowMap` deprecation warnings** in real browser DevTools console (sandbox webview HUD only surfaces errors)
+- **Audio & controls**: valve-gear/exhaust sync visually vs. chuff cadence, touch controls, gamepad `Y` 3-state cycle, and postcard PNG export

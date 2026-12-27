@@ -245,7 +245,6 @@ export function buildArticulatedConsist(textures: WorldTextures): ArticulatedCon
     emissive: 0x3b2c12,
     emissiveIntensity: 0.30,
   });
-  const winFrameMat = new THREE.MeshStandardMaterial({ color: 0x5c2618, roughness: 0.46, metalness: 0.14 });
   const coalMat = new THREE.MeshStandardMaterial({
     map: textures.coalPile.map,
     normalMap: textures.coalPile.normalMap,
@@ -254,7 +253,8 @@ export function buildArticulatedConsist(textures: WorldTextures): ArticulatedCon
     metalness: 0.08,
   });
   const bufferRed = new THREE.MeshStandardMaterial({ color: 0x8f2218, roughness: 0.46, metalness: 0.22 });
-  const bellowsMat = new THREE.MeshStandardMaterial({ color: 0x262629, roughness: 0.90, metalness: 0.10 });
+  const winFrameMat = crimsonMat;
+  const bellowsMat = ironMat;
   const wheelHubMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(0x1e4d33).multiplyScalar(0.38).getHex(),
     roughness: 0.54,
@@ -413,17 +413,28 @@ export function buildArticulatedConsist(textures: WorldTextures): ArticulatedCon
     batch.addMesh(new THREE.Mesh(lowerGeo, crimsonMat));
     batch.addMesh(new THREE.Mesh(upperGeo, creamMat));
 
-    // Arched elliptical roof (strictly <= 3.96 m loading gauge) + rain strips + torpedo vents
-    const rGeo = new THREE.CylinderGeometry(1.94, 1.94, len + 0.16, 16, 1, false, -0.78, 1.56);
-    rGeo.rotateZ(Math.PI / 2);
-    rGeo.rotateY(Math.PI / 2);
+    // Arched elliptical roof (explicit XY arch extruded along Z -> guaranteed centered at x=0, pointing +Y!)
+    // Base eaves at y = 3.34..3.36, crown at y = 3.90 (strictly <= 3.96 m loading gauge)
+    const roofShape = new THREE.Shape();
+    roofShape.moveTo(-1.39, 3.34);
+    roofShape.lineTo(-1.39, 3.40);
+    roofShape.quadraticCurveTo(-1.32, 3.74, -0.78, 3.86);
+    roofShape.quadraticCurveTo(0.0, 3.93, 0.78, 3.86);
+    roofShape.quadraticCurveTo(1.32, 3.74, 1.39, 3.40);
+    roofShape.lineTo(1.39, 3.34);
+    roofShape.closePath();
+    const rGeo = new THREE.ExtrudeGeometry(roofShape, {
+      depth: len + 0.16,
+      bevelEnabled: false,
+      curveSegments: 8,
+    });
+    rGeo.translate(0, 0, -(len + 0.16) * 0.5);
     const roof = new THREE.Mesh(rGeo, roofMat);
-    roof.position.set(0, 1.96, 0); // top = 1.96 + 1.94 = 3.90 m
     batch.addMesh(roof);
 
     for (const sx of [-1.02, 1.02]) {
       const strip = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.045, len + 0.06), roofMat);
-      strip.position.set(sx, 3.60, 0);
+      strip.position.set(sx, 3.74, 0);
       batch.addMesh(strip);
     }
     const ventCount = cfg.isBrakeVan ? 3 : 4;
