@@ -636,6 +636,7 @@ class HighlandSteamApp implements GameLifecycle {
     const spec = this.session.applyPhysicsModifiers(this.physics);
     this.operations.setSpeedBonusMPH(spec.speedBonusMPH);
     this.loco.setLivery(spec.boilerHex);
+    this.consist.setLivery(spec.boilerHex);
     this.cab.setWoodAndNameplate(spec.cabWoodHex, spec.plateTitle, spec.plateSub);
   }
 
