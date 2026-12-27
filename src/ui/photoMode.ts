@@ -223,9 +223,14 @@ export class PhotoModeOverlay {
     }
 
     const slug = this.lastInfo.landmark.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-    const a = document.createElement('a');
-    a.download = `highland-steam-1936-${slug}.png`;
-    a.href = out.toDataURL('image/png');
-    a.click();
+    out.toBlob((blob) => {
+      if (!blob) return;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.download = `highland-steam-1936-${slug}.png`;
+      a.href = url;
+      a.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }, 'image/png');
   }
 }

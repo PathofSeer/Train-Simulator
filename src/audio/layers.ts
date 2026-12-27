@@ -52,6 +52,7 @@ export class SteamLayers {
   private safetyGain: GainNode;
   private injGain: GainNode;
   private sandGain: GainNode;
+  private rainGain: GainNode;
   private hissSrc: AudioBufferSourceNode;
 
   private lastQuarterIdx = 0;
@@ -147,6 +148,15 @@ export class SteamLayers {
     sndBp.connect(this.sandGain);
     this.sandGain.connect(this.steamBus);
 
+    const rainBp = ctx.createBiquadFilter();
+    rainBp.type = 'highpass';
+    rainBp.frequency.value = 2400;
+    this.rainGain = ctx.createGain();
+    this.rainGain.gain.value = 0;
+    this.hissSrc.connect(rainBp);
+    rainBp.connect(this.rainGain);
+    this.rainGain.connect(this.envBus);
+
     this.hissSrc.start();
     this.attachLoopBuffers(buffers);
   }
@@ -234,37 +244,76 @@ export class SteamLayers {
   }
 
   public playShovelCoal(): void {
-    if (!this.buffers.shovelCoal) return;
     const now = this.ctx.currentTime;
     const g = this.ctx.createGain();
-    g.gain.value = 0.38;
     g.connect(this.steamBus);
     const src = this.ctx.createBufferSource();
-    src.buffer = this.buffers.shovelCoal;
-    src.onended = () => {
-      src.disconnect();
-      g.disconnect();
-    };
-    src.connect(g);
-    src.start(now);
+    if (this.buffers.shovelCoal) {
+      g.gain.value = 0.38;
+      src.buffer = this.buffers.shovelCoal;
+      src.onended = () => {
+        src.disconnect();
+        g.disconnect();
+      };
+      src.connect(g);
+      src.start(now);
+    } else {
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(920, now);
+      bp.frequency.exponentialRampToValueAtTime(340, now + 0.24);
+      bp.Q.value = 0.9;
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(0.28, now + 0.025);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+      src.buffer = this.noiseBuf;
+      src.connect(bp);
+      bp.connect(g);
+      src.onended = () => {
+        src.disconnect();
+        bp.disconnect();
+        g.disconnect();
+      };
+      src.start(now);
+      src.stop(now + 0.30);
+    }
     this.meters.fireboxAux = 1.0;
   }
 
   public playLeverClank(pitch = 1.0): void {
-    if (!this.buffers.leverClank) return;
     const now = this.ctx.currentTime;
+    const p = clamp(pitch, 0.72, 1.38);
     const g = this.ctx.createGain();
-    g.gain.value = 0.26;
     g.connect(this.steamBus);
     const src = this.ctx.createBufferSource();
-    src.buffer = this.buffers.leverClank;
-    src.playbackRate.value = clamp(pitch, 0.72, 1.38);
-    src.onended = () => {
-      src.disconnect();
-      g.disconnect();
-    };
-    src.connect(g);
-    src.start(now);
+    if (this.buffers.leverClank) {
+      g.gain.value = 0.26;
+      src.buffer = this.buffers.leverClank;
+      src.playbackRate.value = p;
+      src.onended = () => {
+        src.disconnect();
+        g.disconnect();
+      };
+      src.connect(g);
+      src.start(now);
+    } else {
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1450 * p, now);
+      bp.Q.value = 3.2;
+      g.gain.setValueAtTime(0.22, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+      src.buffer = this.noiseBuf;
+      src.connect(bp);
+      bp.connect(g);
+      src.onended = () => {
+        src.disconnect();
+        bp.disconnect();
+        g.disconnect();
+      };
+      src.start(now);
+      src.stop(now + 0.095);
+    }
   }
 
   public update(
@@ -325,12 +374,13 @@ export class SteamLayers {
     const brakeHiss = clamp(dpDt / 120, 0, 1);
     this.brakeHissGain.gain.setTargetAtTime(brakeHiss * 0.16, now, 0.04);
 
-    // 7. Safety valve blow-off, injector roar, and sander grit + subtle rain patter
+    // 7. Safety valve blow-off, injector roar, sander grit (steamBus) & rain patter (envBus)
     this.safetyGain.gain.setTargetAtTime(phys.safetyValveActive ? 0.085 : 0, now, 0.08);
     this.injGain.gain.setTargetAtTime(phys.effInjector && phys.boilerPSI > 85 ? 0.07 : 0, now, 0.12);
     const sandLevel = sandersOn && phys.sandLevel > 0 ? 0.045 : 0;
     const rainPatter = rainAmount * (isCabCam ? 0.022 : 0.065);
-    this.sandGain.gain.setTargetAtTime(sandLevel + rainPatter, now, 0.08);
+    this.sandGain.gain.setTargetAtTime(sandLevel, now, 0.08);
+    this.rainGain.gain.setTargetAtTime(rainPatter, now, 0.12);
 
     // Decay transient meters smoothly for live HUD display
     this.meters.chuff = Math.max(0, this.meters.chuff - dt * 2.2);
