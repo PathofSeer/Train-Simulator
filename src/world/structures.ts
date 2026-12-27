@@ -190,7 +190,8 @@ export function buildStructures(route: RouteData, textures: WorldTextures): Stru
       }
     }
 
-    vBatch.flushInto(vGroup, `viaduct_${v.name}`);
+    const vMeshes = vBatch.flushInto(vGroup, `viaduct_${v.name}`);
+    for (const vm of vMeshes) vm.receiveShadow = true;
     group.add(vGroup);
     const mid = route.sampleAtS((v.sStart + v.sEnd) * 0.5).pos;
     cullGroups.push({ cx: mid.x, cz: mid.z, maxDist: 2200, obj: vGroup });
@@ -560,7 +561,8 @@ export function buildStructures(route: RouteData, textures: WorldTextures): Stru
       }
     }
 
-    sBatch.flushInto(sg, `station_${st.id}`);
+    const sMeshes = sBatch.flushInto(sg, `station_${st.id}`);
+    for (const sm of sMeshes) sm.receiveShadow = true;
 
     const sign = new THREE.Mesh(
       new THREE.PlaneGeometry(6.2, 1.75),

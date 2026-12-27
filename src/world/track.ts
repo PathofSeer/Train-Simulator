@@ -7,15 +7,59 @@ import { StaticMeshBatcher } from './geometryMerge';
 export const STANDARD_GAUGE = 1.435;
 export const HALF_GAUGE = STANDARD_GAUGE * 0.5;
 
+/** Polished steel running railhead vs. weathered rusty rail web/foot (zero extra draw calls). */
+export const RAIL_HEAD_COLOR_HEX = 0xd8e0e8;
+export const RAIL_WEB_COLOR_HEX = 0x5c4338;
+
+export function buildRailCrossSection(centerX: number, halfFoot: number): Array<[number, number, number]> {
+  return [
+    [centerX - halfFoot, -0.125, 0],
+    [centerX - 0.048, -0.02, 0.3],
+    [centerX - 0.042, 0.0, 0.45],
+    [centerX + 0.042, 0.0, 0.55],
+    [centerX + 0.048, -0.02, 0.7],
+    [centerX + halfFoot, -0.125, 1],
+  ];
+}
+
+export function buildRailCrossSectionColors(): Array<[number, number, number]> {
+  const head = new THREE.Color(RAIL_HEAD_COLOR_HEX);
+  const web = new THREE.Color(RAIL_WEB_COLOR_HEX);
+  return [
+    [web.r, web.g, web.b],   // left foot
+    [web.r, web.g, web.b],   // left web top
+    [head.r, head.g, head.b], // left head top
+    [head.r, head.g, head.b], // right head top
+    [web.r, web.g, web.b],   // right web top
+    [web.r, web.g, web.b],   // right foot
+  ];
+}
+
+export function computeTrackSurfaceState(snowCover: number, railWetness: number): {
+  railRoughness: number;
+  ballastRoughness: number;
+  sleeperRoughness: number;
+} {
+  const w = Math.max(0, Math.min(1, railWetness));
+  void snowCover;
+  return {
+    railRoughness: 0.24 - w * 0.16,
+    ballastRoughness: 0.96 - w * 0.40,
+    sleeperRoughness: 0.92 - w * 0.40,
+  };
+}
+
 function buildRibbonFromSamples(
   samples: RouteSample[],
   crossSection: Array<[number, number, number]>, // [offsetRight, offsetUp, u]
   closed: boolean,
-  skipFn?: (s: RouteSample) => boolean
+  skipFn?: (s: RouteSample) => boolean,
+  crossSectionColors?: Array<[number, number, number]>
 ): THREE.BufferGeometry {
   const nSec = crossSection.length;
   const positions: number[] = [];
   const uvs: number[] = [];
+  const colors: number[] = [];
   const indices: number[] = [];
 
   const total = closed ? samples.length + 1 : samples.length;
@@ -39,6 +83,10 @@ function buildRibbonFromSamples(
         smp.pos.z + smp.right.z * cx + smp.up.z * cy
       );
       uvs.push(cu, vAcc * 0.08);
+      if (crossSectionColors) {
+        const [cr, cg, cb] = crossSectionColors[k];
+        colors.push(cr, cg, cb);
+      }
     }
 
     if (i > 0 && valid && prevValid) {
@@ -57,6 +105,9 @@ function buildRibbonFromSamples(
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  if (crossSectionColors) {
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  }
   geo.setIndex(indices);
   geo.computeVertexNormals();
   return geo;
@@ -73,12 +124,14 @@ function buildChunkedRibbon(
   crossSection: Array<[number, number, number]>,
   closed: boolean,
   sectorSize: number,
-  skipFn?: (s: RouteSample) => boolean
+  skipFn?: (s: RouteSample) => boolean,
+  crossSectionColors?: Array<[number, number, number]>
 ): Map<string, THREE.BufferGeometry> {
-  const fullGeo = buildRibbonFromSamples(samples, crossSection, closed, skipFn);
+  const fullGeo = buildRibbonFromSamples(samples, crossSection, closed, skipFn, crossSectionColors);
   const fullPos = fullGeo.attributes.position as THREE.BufferAttribute;
   const fullNorm = fullGeo.attributes.normal as THREE.BufferAttribute;
   const fullUv = fullGeo.attributes.uv as THREE.BufferAttribute;
+  const fullColor = fullGeo.attributes.color as THREE.BufferAttribute | undefined;
   const fullIdx = fullGeo.index!;
   const nSec = crossSection.length;
   const segTris = (nSec - 1) * 2;
@@ -89,6 +142,7 @@ function buildChunkedRibbon(
     positions: number[];
     normals: number[];
     uvs: number[];
+    colors: number[];
     indices: number[];
     remap: Map<number, number>;
   }>();
@@ -109,7 +163,7 @@ function buildChunkedRibbon(
       const key = `${Math.floor(mx / sectorSize)},${Math.floor(mz / sectorSize)}`;
       let b = buckets.get(key);
       if (!b) {
-        b = { positions: [], normals: [], uvs: [], indices: [], remap: new Map() };
+        b = { positions: [], normals: [], uvs: [], colors: [], indices: [], remap: new Map() };
         buckets.set(key, b);
       }
       const start = ringIdx * segIndices;
@@ -123,6 +177,9 @@ function buildChunkedRibbon(
             b.positions.push(fullPos.getX(origV), fullPos.getY(origV), fullPos.getZ(origV));
             b.normals.push(fullNorm.getX(origV), fullNorm.getY(origV), fullNorm.getZ(origV));
             b.uvs.push(fullUv.getX(origV), fullUv.getY(origV));
+            if (fullColor) {
+              b.colors.push(fullColor.getX(origV), fullColor.getY(origV), fullColor.getZ(origV));
+            }
           }
           b.indices.push(localV);
         }
@@ -141,6 +198,9 @@ function buildChunkedRibbon(
     geo.setAttribute('position', new THREE.Float32BufferAttribute(b.positions, 3));
     geo.setAttribute('normal', new THREE.Float32BufferAttribute(b.normals, 3));
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(b.uvs, 2));
+    if (fullColor) {
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(b.colors, 3));
+    }
     geo.setIndex(b.indices);
     geo.computeBoundingSphere();
     out.set(key, geo);
@@ -196,19 +256,21 @@ function buildOffsetTrack(
     [1.55, -0.14, 0.75],
     [2.5, -1.25, 1],
   ], false);
-  parent.add(new THREE.Mesh(bGeo, ballastMat));
+  const sidingBallast = new THREE.Mesh(bGeo, ballastMat);
+  sidingBallast.receiveShadow = true;
+  parent.add(sidingBallast);
 
-  // Twin steel rails along siding merged into 1 draw call
+  // Twin steel rails along siding merged into 1 draw call (matching vertex colors!)
+  const railColors = buildRailCrossSectionColors();
   for (const rs of [-1, 1]) {
     const rx = rs * HALF_GAUGE;
-    const rGeo = buildRibbonFromSamples(subSamples, [
-      [rx - 0.065, -0.12, 0],
-      [rx - 0.045, -0.02, 0.3],
-      [rx - 0.04, 0.0, 0.45],
-      [rx + 0.04, 0.0, 0.55],
-      [rx + 0.045, -0.02, 0.7],
-      [rx + 0.065, -0.12, 1],
-    ], false);
+    const rGeo = buildRibbonFromSamples(
+      subSamples,
+      buildRailCrossSection(rx, 0.065),
+      false,
+      undefined,
+      railColors
+    );
     batcher.add(rGeo, railMat);
     rGeo.dispose();
   }
@@ -217,6 +279,7 @@ function buildOffsetTrack(
   const slCount = Math.floor(length / 0.95);
   const slGeo = new THREE.BoxGeometry(2.38, 0.13, 0.24);
   const sleepers = new THREE.InstancedMesh(slGeo, sleeperMat, slCount);
+  sleepers.receiveShadow = true;
   const dummy = new THREE.Object3D();
   const mat = new THREE.Matrix4();
   const negTan = new THREE.Vector3();
@@ -309,8 +372,9 @@ export function buildTrackSystem(route: RouteData, textures: WorldTextures): Tra
   });
 
   const railMat = new THREE.MeshStandardMaterial({
-    color: 0xb0b8c0,
-    roughness: 0.25,
+    color: 0xffffff,
+    vertexColors: true,
+    roughness: 0.24,
     metalness: 0.92,
   });
 
@@ -351,6 +415,7 @@ export function buildTrackSystem(route: RouteData, textures: WorldTextures): Tra
   ];
   for (const [key, geo] of buildChunkedRibbon(route.samples, ballastCross, true, SECTOR, (s) => s.onBridge)) {
     const m = new THREE.Mesh(geo, ballastMat);
+    m.receiveShadow = true;
     m.matrixAutoUpdate = false;
     m.updateMatrix();
     group.add(m);
@@ -366,6 +431,7 @@ export function buildTrackSystem(route: RouteData, textures: WorldTextures): Tra
   ];
   for (const [key, geo] of buildChunkedRibbon(route.samples, bridgeBallastCross, true, SECTOR, (s) => !s.onBridge)) {
     const m = new THREE.Mesh(geo, ballastMat);
+    m.receiveShadow = true;
     m.matrixAutoUpdate = false;
     m.updateMatrix();
     group.add(m);
@@ -373,18 +439,13 @@ export function buildTrackSystem(route: RouteData, textures: WorldTextures): Tra
   }
 
   // Continuous twin steel I-profile rails across entire 20.5 km loop merged per 600 m sector (1 DC/sector)
+  // Vertex colors differentiate gleaming railhead (#d8e0e8) vs. weathered rusty web/foot (#5c4338)
   const railBatches = new Map<string, StaticMeshBatcher>();
+  const railColors = buildRailCrossSectionColors();
   for (const side of [-1, 1]) {
     const rx = side * HALF_GAUGE;
-    const railCross: Array<[number, number, number]> = [
-      [rx - 0.072, -0.125, 0],
-      [rx - 0.048, -0.02, 0.3],
-      [rx - 0.042, 0.0, 0.45],
-      [rx + 0.042, 0.0, 0.55],
-      [rx + 0.048, -0.02, 0.7],
-      [rx + 0.072, -0.125, 1],
-    ];
-    for (const [key, geo] of buildChunkedRibbon(route.samples, railCross, true, SECTOR)) {
+    const railCross = buildRailCrossSection(rx, 0.072);
+    for (const [key, geo] of buildChunkedRibbon(route.samples, railCross, true, SECTOR, undefined, railColors)) {
       let b = railBatches.get(key);
       if (!b) {
         b = new StaticMeshBatcher();
@@ -436,6 +497,7 @@ export function buildTrackSystem(route: RouteData, textures: WorldTextures): Tra
 
   for (const [key, items] of buckets) {
     const inst = new THREE.InstancedMesh(slGeo, sleeperMat, items.length);
+    inst.receiveShadow = true;
     for (let i = 0; i < items.length; i++) {
       inst.setMatrixAt(i, items[i].mat);
       inst.setColorAt(i, items[i].col);
@@ -495,9 +557,10 @@ export function buildTrackSystem(route: RouteData, textures: WorldTextures): Tra
     ballastMat.emissive.copy(frostEmissive).lerp(snowGlow, s * 0.42);
     sleeperMat.emissive.copy(frostEmissive).lerp(snowGlow, s * 0.40);
 
-    railMat.roughness = 0.25 - w * 0.17;
-    ballastMat.roughness = 0.96 - w * 0.40;
-    sleeperMat.roughness = 0.92 - w * 0.40;
+    const surf = computeTrackSurfaceState(s, w);
+    railMat.roughness = surf.railRoughness;
+    ballastMat.roughness = surf.ballastRoughness;
+    sleeperMat.roughness = surf.sleeperRoughness;
   };
 
   return {
