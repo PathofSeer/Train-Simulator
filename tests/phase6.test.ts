@@ -48,6 +48,16 @@ function runLevelAutopilot(level: LevelDef) {
 
     let targetMPH = lookLimit - 1.2;
 
+    // Respect approach-controlled red signals (slow < 20 MPH within approach distance so they clear to yellow)
+    for (const sig of runner.signals) {
+      if (sig.aspect === 'red' && sig.approachClearBelowMPH !== undefined) {
+        const dSig = computeSignedStationOffset(st.s, sig.s, route.totalLength);
+        if (dSig > 0 && dSig < (sig.approachClearDistM ?? 420) + 180) {
+          targetMPH = Math.min(targetMPH, Math.max(10, sig.approachClearBelowMPH - 2.5));
+        }
+      }
+    }
+
     if (distLeft <= 460 && distLeft > -10) {
       if (distLeft > 220) {
         targetMPH = Math.min(targetMPH, 22 + (distLeft - 220) * 0.08);
@@ -155,10 +165,12 @@ test('All 5 full-loop levels complete via Driver-mode autopilot scoring Silver o
         offM: Math.round(res.stopOffsetM * 10) / 10,
         comfortPct: res.comfortPct,
         disc: res.discipline,
+        spads: res.spadCount,
         shovels: res.shovelsUsed,
       }),
     );
     assert.equal(res.failed, false, `${lvl.id} failed unexpectedly: ${res.failReason}`);
+    assert.equal(res.spadCount, 0, `${lvl.id} recorded ${res.spadCount} SPAD(s)`);
     assert.ok(
       res.total >= 75,
       `${lvl.id} scored ${res.total} (${res.medal}), expected >= 75 (t=${res.elapsedSec.toFixed(1)}s vs booked ${lvl.bookedTimeSec}s, off=${res.stopOffsetM.toFixed(1)}m)`,

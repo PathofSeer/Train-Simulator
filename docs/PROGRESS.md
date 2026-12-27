@@ -1,8 +1,8 @@
 # Highland Steam 1936 — Progress Log
 
 ## Current Status
-- **Active phase:** Phase 9 — full-line visual polish & authentic steam stakes (**complete**)
-- **Next phase:** Playtest, real-device tuning & Drive backup refresh (manual checks below)
+- **Active phase:** Phase 10 — correctness, career clarity & atmospheric polish (**complete**)
+- **Next phase:** Playtest, real-device tuning & Phase 11 (hero locomotive/coach remeshing)
 
 ## Phase History
 
@@ -96,15 +96,34 @@
 
 - `npm run sim`: Full-Power Easy Lap `869.9 s → 843.0 s`, avg/max **`52.6 / 67.1 → 54.2 / 87.5 MPH`** (true `-3.4%` runaway); all braking distances, boiler probes, and 5 autopilots (`95 / 95 / 88 / 93 / 93`) unchanged.
 
-## Verification Summary (End of Phase 9)
+### Phase 10: correctness, career clarity & atmospheric polish
+- **Seam, scoring, camera safety & modal pause** (`60dfbad`): Fixed `sampleGradientAhead()` wraparound seam with `wrapMod` + `computeSignedStationOffset`; added largest-remainder `maxStop`/`maxPunctuality`/`maxComfort`/`maxDiscipline` (always summing to `100`) to `LevelScoreBreakdown` and `ResultsModal`; unified `syncPausedState()` across all 6 modals (`photoMode`, `logbook`, `depot`, `resultsModal`, `routeMap`, `accessibility`); clamped `chase`/`trackside` camera Y above terrain (`+1.8 m`) outside tunnels and replaced `Math.random()` cab `slipShake` with time-accumulated multi-sine oscillation; switched `moments.ts` proximity checks to `computeSignedStationOffset`.
+- **Audio routing & async postcard export** (`1b26a8c`): Split rain patter onto dedicated `rainGain` routed to `envBus` (keeping `sandGain` solely on `steamBus`); added procedural noise-envelope fallbacks in `playShovelCoal()` and `playLeverClank()`; switched `PhotoModeOverlay` PNG export to async `out.toBlob()` + `URL.createObjectURL()` cleanup.
+- **Career ranks, pace delta & 3-state mode** (`8185f98`): Added `rewardBonus: 100` to `GLENMORE_STOPPER`; derived `getDriverRank()` (`0+`/`150+`/`350+`/`600+`) and `getDiscountedCost()` applied consistently in `GameSession` and `DepotModal`; clarified `LogbookModal` sections & weight badges; added `legLengthM`, live signed `±M:SS` `paceDeltaSec` (after `8 s`), lateness-only `40 s` Ghost Signal allowance on `peat_moor_run`, `comfortDropPulse` animation on `#comfort-fill`, and 3-state mode cycle (`Easy Mode` → `Driver + Callum` → `Full Manual` / `Driver (No AI)`) wired to both HUD button and Gamepad `Y` (`onModeCycle`), synced with `AccessibilityModal`.
+- **Approach-controlled red signals & cab peek-out toggle** (`8865937`): Added `approachClearBelowMPH`/`approachClearDistM` on level signals (`sig_cairn_app` & `sig_pine_app`: `'red'`, clear to `'yellow'` below `20 MPH` within `420 m`); added null-initialized `prevS` and deduplicated `spadSignalIds` SPAD detection in `LevelRunner`, live `setSignalAspect()` sync in `RailwayOperations` (disabling Free-Roam 4 s red timer in `scriptedMode`); added smoothly blended `cabLeanOut` toggle (`Digit1` while in `cab`, with brief toast).
+- **Triplanar cliffs, PBR pruning & sky-dome clouds** (`8f0e892`): Pruned 6 unbound terrain maps (`grass/peat/snow` normals + all 4 terrain roughness maps) from `loadWorldTextures()`; bound `textures.rock.normalMap` with triplanar rock sampling & sign-aware Whiteout normal blending (`rockMask > 0.08`) + slope cavity shading in `terrain.ts`; replaced 12 `THREE.Sprite` clouds with 2-octave wind-drifted procedural fBM clouds in `atmosphere.ts`.
+- **GPU-advected precipitation, wet rails & batched deer** (`9ef8ea9`): Replaced CPU `THREE.Points` with 2 GPU-advected `THREE.InstancedMesh` quad shaders (wrapped CPU drift `uOffset`, camera-centered vertex wrapping, `uRelVel` streak tilting, zero per-frame JS loops/uploads); added `TrackSystem.setRailWetness()` unified with `setSnowCover()` via `applySurfaceState()`; batched Red Deer with shared materials via `StaticMeshBatcher` (`4` DC total) with bounding leap + pitch tilt animation.
+- **Tests**: Added `tests/phase10.test.ts` (6 new tests) and updated `tests/phase6.test.ts` autopilot to obey approach-controlled red signals (`0` SPADs across all 5 levels).
+
+#### Before → After Draw Calls & Triangles
+| View | Phase 9 (`a1530ac`) | Phase 10 | Delta |
+| --- | ---: | ---: | ---: |
+| `s=1640` Cab (`640×360`, lean-out) | `185 • 87.4k` | **`164 • 87.4k`** | **-21 DC** |
+| `s=1640` Cab (`640×360`, inside-cab) | — | **`165 • 87.4k`** | *(new view)* |
+| `s=1640` Chase (`640×360`, dawn mist) | `206 • 88.6k` | **`185 • 88.6k`** | **-21 DC** |
+| `s=4157` Glenmore Viaduct (`640×360`, golden clear) | — | **`142 • 89.3k`** | *(new view)* |
+| `s=19572` Fishing Harbour (`640×360`, dusk rain) | `158 • 86.4k` | **`154 • 87.0k`** | **-4 DC** |
+| `s=1640` Mobile Driver (`390×844`) | `140 • 85.0k` | **`119 • 85.0k`** | **-21 DC** |
+
+## Verification Summary (End of Phase 10)
 - `npm run typecheck:all`: passed (zero errors across `src/`, `tests/`, `scripts/`).
-- `npm run build`: passed (`dist/assets/index-BVHyqT5i.js`, `891.76 kB` / `238.81 kB` gzip).
-- `npm test`: **40/40 passed** (on `a1530ac`; zero existing assertions weakened).
-- `npm run sim`: passed deterministically.
-- Browser check (`http://localhost:4173`, zero unexpected JS/page errors; expected HTTP `403` on `/assets/audio/*.wav` in sandbox): Leg 1 (`Cab`, `Chase`, `Glenmore`), `Peat Moor`, `Fishing Harbour`, and Mobile `390×844` Driver Mode (`#pill-brake` `90 / R112`, `☰` right edge `384 px <= 390 px`) all verified clean.
+- `npm run build`: passed (`dist/assets/index-BDF9L4DI.js`, `895.02 kB`, `index-B7xUsQGB.css`, `24.57 kB`).
+- `npm test`: **46/46 passed** (all 5 Driver-mode autopilots: `glenmore_stopper` 95 Gold, `peat_moor_run` 94 Gold, `spiral_ascent` 82 Silver, `summit_descent` 93 Gold, `harbour_loop` 93 Gold — **0 SPADs**).
+- `npm run sim`: passed deterministically (identical to Phase 9 baseline: `843.0 s`, `54.2 / 87.5 MPH`, all braking/boiler probes unchanged).
+- Browser check (`http://localhost:4173`, zero unexpected JS/page errors; expected HTTP `403` on `/assets/audio/*.wav` in sandbox): Cab lean-out & `Digit1` interior view, Chase sky-dome clouds, Glenmore cliffs, Fishing Harbour dusk rain streaks & wet rails, and Mobile `390×844` 3-state mode cycle + `Route Map`/`Settings` modal pause all verified clean.
 
 ## Manual Checks Still Needed (User)
-- **Real-device frame rate** & visual feel across Peat Moor, Spiral Ascent, Summit Descent, and Harbour Loop
-- **Brake-fanning feel & compressor recovery** on the `-3.4%` Summit Descent
-- **3D cab sight-glass slosh** on grades & **fusible-plug warning / Callum voice line**
-- **Physical gamepad**, **touch controls**, and **Web Audio / WAV playback**
+- **Real-device frame rate** & feel across GPU rain/snow, triplanar cliffs, and procedural sky-dome clouds
+- **Inside-cab driving UX** (`Digit1` toggle) — raycast lever reachability and gauge readability
+- **Audio bus separation** (rain on Environment vs. sanders on Steam) & **procedural foley fallbacks** (`F` shovel, lever clank)
+- **Gamepad `Y` 3-state cycle**, **touch controls**, and **high-DPR async postcard PNG export**
