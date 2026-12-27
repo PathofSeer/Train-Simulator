@@ -140,6 +140,12 @@ class HighlandSteamApp implements GameLifecycle {
   }
 
   public async init(): Promise<void> {
+    const qParam = new URLSearchParams(window.location.search).get('quality') as QualityTierId | null;
+    if (qParam && qParam in QUALITY_PRESETS) {
+      this.qualityId = qParam;
+      this.quality = QUALITY_PRESETS[qParam];
+    }
+
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.canvas,
       antialias: this.quality.antialias,
@@ -151,11 +157,12 @@ class HighlandSteamApp implements GameLifecycle {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.95;
     this.renderer.shadowMap.enabled = this.qualityId === 'high' || this.qualityId === 'medium';
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
     this.scene = new THREE.Scene();
     this.scene.fog = new THREE.FogExp2(this.fogColor, this.quality.fogDensity);
     this.scene.background = this.fogColor;
+    this.scene.environmentIntensity = 0.72;
 
     this.camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.18, this.quality.cameraFar);
 
@@ -171,12 +178,14 @@ class HighlandSteamApp implements GameLifecycle {
 
     this.hemi = new THREE.HemisphereLight(0xadc2dc, 0x5c4c42, 1.05);
     this.sun = new THREE.DirectionalLight(0xffd2a1, 1.55);
-    this.sun.position.copy(this.atmosphere.state.sunDir).multiplyScalar(1200);
+    this.sun.position.copy(this.atmosphere.state.sunDir).multiplyScalar(180);
     this.sun.castShadow = this.renderer.shadowMap.enabled;
     this.sun.shadow.mapSize.set(1024, 1024);
-    this.sun.shadow.camera.near = 200;
-    this.sun.shadow.camera.far = 2200;
-    const shD = 120;
+    this.sun.shadow.camera.near = 40;
+    this.sun.shadow.camera.far = 420;
+    this.sun.shadow.bias = -0.0005;
+    this.sun.shadow.normalBias = 0.03;
+    const shD = this.qualityId === 'high' ? 54 : 48;
     this.sun.shadow.camera.left = -shD;
     this.sun.shadow.camera.right = shD;
     this.sun.shadow.camera.top = shD;
@@ -643,6 +652,12 @@ class HighlandSteamApp implements GameLifecycle {
     const useShadows = id === 'high' || id === 'medium';
     this.renderer.shadowMap.enabled = useShadows;
     this.sun.castShadow = useShadows;
+    const shD = id === 'high' ? 54 : 48;
+    this.sun.shadow.camera.left = -shD;
+    this.sun.shadow.camera.right = shD;
+    this.sun.shadow.camera.top = shD;
+    this.sun.shadow.camera.bottom = -shD;
+    this.sun.shadow.camera.updateProjectionMatrix();
     this.camera.far = this.quality.cameraFar;
     this.camera.updateProjectionMatrix();
     const fog = this.scene.fog as THREE.FogExp2;
@@ -892,10 +907,16 @@ class HighlandSteamApp implements GameLifecycle {
       sp.inTunnel,
     );
 
+    const shadowTarget = this.route.sampleAtS(wrapMod(this.physics.state.s - 32, this.route.totalLength)).pos;
     this.sun.color.copy(atm.sunColor);
     this.sun.intensity = atm.sunIntensity;
-    this.sun.position.copy(sp.pos).addScaledVector(atm.sunDir, 900);
-    this.sun.target.position.copy(sp.pos);
+    this.sun.position.copy(shadowTarget).addScaledVector(atm.sunDir, 180);
+    this.sun.target.position.copy(shadowTarget);
+    const envTex = this.atmosphere.bakeEnvironment(this.renderer);
+    if (envTex && this.scene.environment !== envTex) {
+      this.scene.environment = envTex;
+    }
+    this.scene.environmentIntensity = sp.inTunnel ? 0.10 : 0.72;
     this.hemi.color.copy(atm.hemiSky);
     this.hemi.groundColor.copy(atm.hemiGround);
     this.hemi.intensity = atm.hemiIntensity;
@@ -1031,6 +1052,7 @@ class HighlandSteamApp implements GameLifecycle {
     this.hud?.dispose();
     this.controls?.dispose();
     this.audio?.dispose();
+    this.atmosphere?.dispose();
     this.renderer?.dispose();
   }
 }

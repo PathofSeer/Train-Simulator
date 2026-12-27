@@ -136,7 +136,9 @@ export interface AtmosphereSystem {
   setSeason(season: SeasonId): void;
   setAutoCycle(on: boolean): void;
   setAuroraOpacity(opacity: number): void;
+  bakeEnvironment(renderer: THREE.WebGLRenderer, force?: boolean): THREE.Texture | null;
   update(dt: number, cameraPos: THREE.Vector3, rainAmount: number, mistAmount: number, baseFogDensity: number, inTunnel: boolean): AtmosphereState;
+  dispose(): void;
 }
 
 export function createAtmosphereSystem(
@@ -365,6 +367,96 @@ export function createAtmosphereSystem(
     targetFoliage.setHex(p.foliage);
   }
 
+  // Lazy offscreen sky-only sphere (radius 10, well inside PMREMGenerator far=100) for cached IBL
+  let pmrem: THREE.PMREMGenerator | null = null;
+  let envRT: THREE.WebGLRenderTarget | null = null;
+  let envFailed = false;
+  let lastBakePreset = '';
+  let lastBakeOvercast = -1;
+  let lastBakeTime = -99;
+  let currentOvercast = 0.16;
+
+  const iblScene = new THREE.Scene();
+  const iblGeo = new THREE.SphereGeometry(10, 16, 12);
+  const iblMat = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    uniforms: {
+      uTopColor: { value: new THREE.Color(0x355c8b) },
+      uMidColor: { value: new THREE.Color(0x989fb6) },
+      uHorizonColor: { value: new THREE.Color(0xe8c4aa) },
+      uGroundColor: { value: new THREE.Color(0x5c5246) },
+      uSunDir: { value: new THREE.Vector3(0.55, 0.24, -0.78).normalize() },
+      uSunColor: { value: new THREE.Color(0xffd5a6) },
+    },
+    vertexShader: /* glsl */ `
+      varying vec3 vDir;
+      void main() {
+        vDir = normalize(position);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uTopColor;
+      uniform vec3 uMidColor;
+      uniform vec3 uHorizonColor;
+      uniform vec3 uGroundColor;
+      uniform vec3 uSunDir;
+      uniform vec3 uSunColor;
+      varying vec3 vDir;
+      void main() {
+        vec3 d = normalize(vDir);
+        vec3 col;
+        if (d.y >= 0.0) {
+          col = mix(uHorizonColor, uMidColor, smoothstep(0.0, 0.28, d.y));
+          col = mix(col, uTopColor, smoothstep(0.24, 0.85, d.y));
+          float sunAmt = max(dot(d, normalize(uSunDir)), 0.0);
+          col += uSunColor * pow(sunAmt, 10.0) * 0.35;
+        } else {
+          // Darken lower hemisphere to hemiGround so boiler/wheel undersides don't glow from below
+          col = mix(uHorizonColor * 0.45, uGroundColor, smoothstep(0.0, -0.25, d.y));
+        }
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+  const iblSphere = new THREE.Mesh(iblGeo, iblMat);
+  iblScene.add(iblSphere);
+
+  function bakeEnvironment(renderer: THREE.WebGLRenderer, force = false): THREE.Texture | null {
+    if (envFailed) return null;
+    const overcastBucket = Math.round(currentOvercast * 4);
+    const presetChanged = state.timePreset !== lastBakePreset;
+    const overcastChanged = overcastBucket !== lastBakeOvercast;
+    const autoReady = state.autoCycle && skyTime - lastBakeTime >= 2.0;
+    if (!force && envRT && !presetChanged && !overcastChanged && !autoReady) {
+      return envRT.texture;
+    }
+    try {
+      if (!pmrem) {
+        pmrem = new THREE.PMREMGenerator(renderer);
+        pmrem.compileEquirectangularShader();
+      }
+      iblMat.uniforms.uTopColor.value.copy(skyMat.uniforms.uTopColor.value);
+      iblMat.uniforms.uMidColor.value.copy(skyMat.uniforms.uMidColor.value);
+      iblMat.uniforms.uHorizonColor.value.copy(skyMat.uniforms.uHorizonColor.value);
+      iblMat.uniforms.uGroundColor.value.copy(state.hemiGround).multiplyScalar(0.65);
+      iblMat.uniforms.uSunDir.value.copy(state.sunDir);
+      iblMat.uniforms.uSunColor.value.copy(state.sunColor);
+
+      const nextRT = pmrem.fromScene(iblScene, 0.03);
+      if (envRT) envRT.dispose();
+      envRT = nextRT;
+      lastBakePreset = state.timePreset;
+      lastBakeOvercast = overcastBucket;
+      lastBakeTime = skyTime;
+      return envRT.texture;
+    } catch {
+      envFailed = true;
+      return null;
+    }
+  }
+
   function update(
     dt: number,
     cameraPos: THREE.Vector3,
@@ -398,6 +490,7 @@ export function createAtmosphereSystem(
     state.sunDir.set(Math.sin(az) * Math.cos(elev), Math.sin(elev), -Math.cos(az) * Math.cos(elev)).normalize();
 
     const overcast = clamp(rainAmount * 0.65 + mistAmount * 0.35, 0, 0.85);
+    currentOvercast = overcast;
     skyMat.uniforms.uSunDir.value.copy(state.sunDir);
     skyMat.uniforms.uTopColor.value.copy(cA.setHex(k0.top)).lerp(cB.setHex(k1.top), t).lerp(cB.setHex(0x525c66), overcast * 0.55);
     skyMat.uniforms.uMidColor.value.copy(cA.setHex(k0.mid)).lerp(cB.setHex(k1.mid), t).lerp(cB.setHex(0x7c8691), overcast * 0.6);
@@ -458,6 +551,15 @@ export function createAtmosphereSystem(
     setAuroraOpacity: (opacity: number) => {
       skyMat.uniforms.uAuroraOpacity.value = Math.max(0, Math.min(1, opacity));
     },
+    bakeEnvironment,
     update,
+    dispose() {
+      envRT?.dispose();
+      envRT = null;
+      pmrem?.dispose();
+      pmrem = null;
+      iblGeo.dispose();
+      iblMat.dispose();
+    },
   };
 }
