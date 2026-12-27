@@ -29,7 +29,7 @@ export const PEAT_MOOR_RUN: LevelDef = {
   signals: [
     { id: 'sig_glen_dep', label: 'Glenmore Starter', anchor: 'start', offsetM: 260, aspect: 'green' },
     { id: 'sig_moor_mid', label: 'Peat Moor Box', anchor: 'abs', offsetM: 8800, aspect: 'yellow' },
-    { id: 'sig_cairn_app', label: 'Cairn Moor Home', anchor: 'end', offsetM: -280, aspect: 'yellow' },
+    { id: 'sig_cairn_app', label: 'Cairn Moor Home', anchor: 'end', offsetM: -280, aspect: 'red', approachClearBelowMPH: 20, approachClearDistM: 420 },
   ],
   events: [
     { id: 'ghost', s: ROUTE_LANDMARKS.ghostS, description: '1919 pale-blue Ghost Signal on the peat moor — optional mysterious stop.' },

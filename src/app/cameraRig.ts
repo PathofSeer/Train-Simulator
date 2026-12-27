@@ -20,6 +20,8 @@ export class CameraRig {
   public droneYaw = 0;
   public dronePitch = -0.25;
   public readonly heldDroneKeys = new Set<string>();
+  public cabLeanOut = true;
+  private cabLeanBlend = 1;
   private slipPhase = 0;
 
   // Scratch math objects reused every frame
@@ -36,6 +38,11 @@ export class CameraRig {
   constructor(route: RouteData, startS: number) {
     this.route = route;
     this.tracksideAnchorS = wrapMod(startS + 90, route.totalLength);
+  }
+
+  public toggleCabLeanOut(): boolean {
+    this.cabLeanOut = !this.cabLeanOut;
+    return this.cabLeanOut;
   }
 
   public setMode(mode: CameraMode, currentS: number): void {
@@ -116,19 +123,32 @@ export class CameraRig {
       const swayX = Math.sin(phys.cabSwayPhase * 0.7) * swayAmt + slipShake;
       const swayY = Math.abs(Math.sin(phys.cabSwayPhase * 1.4)) * swayAmt * 0.6;
 
-      // Driver leaning slightly out the right cab window for a crisp unobstructed view of the line ahead
+      // Smoothly blend between leaning out the right cab window (1) and inside cab interior (0)
+      const targetLean = this.cabLeanOut ? 1 : 0;
+      this.cabLeanBlend += (targetLean - this.cabLeanBlend) * Math.min(1, dt * 8);
+      const b = this.cabLeanBlend;
+
       const isNarrowPortrait = camera.aspect < 0.85;
-      const eyeRight = isNarrowPortrait ? 1.44 : 1.50;
-      const eyeTan = isNarrowPortrait ? -1.66 : -1.48;
-      const yawBase = isNarrowPortrait ? 0.02 : 0.03;
+      const outRight = isNarrowPortrait ? 1.44 : 1.50;
+      const outTan = isNarrowPortrait ? -1.66 : -1.48;
+      const outYaw = isNarrowPortrait ? 0.02 : 0.03;
+      const inRight = isNarrowPortrait ? 0.42 : 0.50;
+      const inTan = isNarrowPortrait ? -2.06 : -1.96;
+      const inYaw = 0.05;
+
+      const eyeRight = inRight + (outRight - inRight) * b;
+      const eyeTan = inTan + (outTan - inTan) * b;
+      const eyeY = 2.68 + (2.86 - 2.68) * b;
+      const yawBase = inYaw + (outYaw - inYaw) * b;
+      const pitchBase = -0.06 + (-0.045 - (-0.06)) * b;
 
       this.tmpVecA.copy(sp.pos)
         .addScaledVector(sp.right, eyeRight + swayX)
-        .addScaledVector(sp.up, 2.86 + swayY)
+        .addScaledVector(sp.up, eyeY + swayY)
         .addScaledVector(sp.tan, eyeTan);
       camera.position.copy(this.tmpVecA);
       this.tmpQuatA.setFromRotationMatrix(basisMat);
-      this.tmpEuler.set(this.lookPitch - 0.045, this.lookYaw + yawBase, 0, 'YXZ');
+      this.tmpEuler.set(this.lookPitch + pitchBase, this.lookYaw + yawBase, 0, 'YXZ');
       this.tmpQuatB.setFromEuler(this.tmpEuler);
       camera.quaternion.copy(this.tmpQuatA).multiply(this.tmpQuatB);
       return;

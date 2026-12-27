@@ -29,7 +29,7 @@ export const SPIRAL_ASCENT: LevelDef = {
     { id: 'sig_tun_app', label: 'Ben Kestrel Lower', anchor: 'tunnel', offsetM: -240, aspect: 'yellow' },
     { id: 'sig_tun_exit', label: 'Ben Kestrel Upper', anchor: 'tunnel', offsetM: 1822, aspect: 'green' },
     { id: 'sig_kest_v_app', label: 'Kestrel Gorge', anchor: 'viaduct1', offsetM: -220, aspect: 'green' },
-    { id: 'sig_pine_app', label: 'Pinecrest Home', anchor: 'end', offsetM: -320, aspect: 'yellow' },
+    { id: 'sig_pine_app', label: 'Pinecrest Home', anchor: 'end', offsetM: -320, aspect: 'red', approachClearBelowMPH: 20, approachClearDistM: 420 },
   ],
   events: [],
   prompts: [

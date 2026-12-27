@@ -807,9 +807,9 @@ class HighlandSteamApp implements GameLifecycle {
     const opsTel = this.operations.update(
       this.isPaused ? 0 : dt,
       this.physics,
-      () => {
+      (sigId) => {
         this.controls.triggerEmergencyBrake(true);
-        this.session.activeLevelRunner?.recordSpad();
+        this.session.activeLevelRunner?.recordSpad(sigId);
       },
       () => { this.controls.easyLever = 0; this.controls.regulator = 0; this.controls.easySetBack = false; },
       () => { this.controls.easySetBack = false; },
@@ -824,6 +824,7 @@ class HighlandSteamApp implements GameLifecycle {
       this.session.lastLevelSnap = this.session.activeLevelRunner.step(dt, this.physics.state, {
         onCallumSay: (line) => this.sayCallum(line),
         onPromptSeen: this.session.persistPromptSeen,
+        onSignalAspect: (sigId, aspect) => this.operations.setSignalAspect(sigId, aspect),
         onFinish: (res) => {
           this.session.persistLevelResult(
             res,

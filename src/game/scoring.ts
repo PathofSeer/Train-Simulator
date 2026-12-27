@@ -294,7 +294,14 @@ export function resolveLevelSignals(level: LevelDef, route: RouteData): Resolved
   const len = route.totalLength;
   return level.signals.map((sg) => {
     const base = resolveAnchor(level, route, sg.anchor);
-    return { id: sg.id, label: sg.label, s: wrapMod(base + sg.offsetM, len), aspect: sg.aspect };
+    return {
+      id: sg.id,
+      label: sg.label,
+      s: wrapMod(base + sg.offsetM, len),
+      aspect: sg.aspect,
+      approachClearBelowMPH: sg.approachClearBelowMPH,
+      approachClearDistM: sg.approachClearDistM,
+    };
   });
 }
 

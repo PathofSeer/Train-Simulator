@@ -22,6 +22,8 @@ export interface LevelSignalDef {
   anchor: LevelAnchor;
   offsetM: number;
   aspect: SignalAspect;
+  approachClearBelowMPH?: number;
+  approachClearDistM?: number;
 }
 
 export interface LevelEventDef {
@@ -119,4 +121,6 @@ export interface ResolvedSignal {
   label: string;
   s: number;
   aspect: SignalAspect;
+  approachClearBelowMPH?: number;
+  approachClearDistM?: number;
 }

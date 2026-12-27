@@ -36,6 +36,7 @@ export interface LevelRunnerCallbacks {
   onCallumSay(line: string): void;
   onPromptSeen(promptId: string): void;
   onFinish(result: LevelScoreBreakdown): void;
+  onSignalAspect?(signalId: string, aspect: ResolvedSignal['aspect']): void;
 }
 
 /**
@@ -64,6 +65,8 @@ export class LevelRunner {
   private stopHoldSec = 0;
   private lastComfortRef = 100;
   private comfortPulseTimer = 0;
+  private prevS: number | null = null;
+  private spadSignalIds = new Set<string>();
   private calloutsDone = new Set<string>();
   private seenPrompts: Set<string>;
   private activePrompt: { id: string; text: string } | null = null;
@@ -111,13 +114,24 @@ export class LevelRunner {
     this.stopHoldSec = 0;
     this.lastComfortRef = 100;
     this.comfortPulseTimer = 0;
+    this.prevS = null;
+    this.spadSignalIds.clear();
+    const fresh = resolveLevelSignals(this.level, this.route);
+    for (let i = 0; i < this.signals.length && i < fresh.length; i++) {
+      this.signals[i].aspect = fresh[i].aspect;
+    }
     this.calloutsDone.clear();
     this.activePrompt = null;
     this.comfort.reset();
   }
 
-  public recordSpad(): void {
-    if (!this.finished) this.spadCount += 1;
+  public recordSpad(signalId?: string): void {
+    if (this.finished) return;
+    if (signalId) {
+      if (this.spadSignalIds.has(signalId)) return;
+      this.spadSignalIds.add(signalId);
+    }
+    this.spadCount += 1;
   }
 
   public recordDeerHit(): void {
@@ -147,10 +161,13 @@ export class LevelRunner {
     phys: SteamPhysicsState,
     cb: LevelRunnerCallbacks,
   ): LevelHudSnapshot {
-    const signedDist = computeSignedStationOffset(phys.s, this.endS, this.route.totalLength);
+    const total = this.route.totalLength;
+    const prevS = this.prevS ?? phys.s;
+    this.prevS = phys.s;
+    const signedDist = computeSignedStationOffset(phys.s, this.endS, total);
     const limitMPH = this.getSpeedLimitMPH(phys.s);
     const deerEvt = this.level.events.find((e) => e.id === 'deer');
-    const distToDeer = deerEvt ? computeSignedStationOffset(phys.s, deerEvt.s, this.route.totalLength) : Infinity;
+    const distToDeer = deerEvt ? computeSignedStationOffset(phys.s, deerEvt.s, total) : Infinity;
 
     if (!this.finished) {
       if (!this.started && (phys.distanceDrivenM > 0.5 || phys.absSpeedMPH > 0.4)) {
@@ -158,6 +175,27 @@ export class LevelRunner {
       }
       if (this.started) {
         this.elapsedSec += dt;
+      }
+
+      // Approach-controlled scripted signals & deduplicated wrap-safe SPAD check
+      for (const sig of this.signals) {
+        const currD = wrapMod(sig.s - phys.s, total);
+        if (
+          sig.aspect === 'red'
+          && sig.approachClearBelowMPH !== undefined
+          && currD > 0
+          && currD <= (sig.approachClearDistM ?? 420)
+          && phys.absSpeedMPH < sig.approachClearBelowMPH
+        ) {
+          sig.aspect = 'yellow';
+          cb.onSignalAspect?.(sig.id, 'yellow');
+          this.callOnce(`sig_clear_${sig.id}`, `${sig.label} cleared to Caution — carry on carefully!`, cb);
+        }
+        const prevD = wrapMod(sig.s - prevS, total);
+        const crossed = prevD < 60 && currD > total - 60 && phys.speedMs > 0.2;
+        if (crossed && sig.aspect === 'red') {
+          this.recordSpad(sig.id);
+        }
       }
 
       const prevComfort = this.comfort.scorePct;

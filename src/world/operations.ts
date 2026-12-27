@@ -585,10 +585,20 @@ export class RailwayOperations {
     }
   }
 
+  public setSignalAspect(id: string, aspect: SignalAspect): void {
+    const sig = this.signals.find((sg) => sg.id === id);
+    if (!sig) return;
+    sig.aspect = aspect;
+    sig.clearedByStop = false;
+    sig.redWaitTimer = 0;
+    sig.spadTriggered = false;
+    this.applySignalVisual(sig);
+  }
+
   public update(
     dt: number,
     physics: SteamPhysics,
-    onSpadEmergency: () => void,
+    onSpadEmergency: (signalId: string) => void,
     onStationComplete: () => void,
     onStationMissed?: () => void
   ): OperationsTelemetry {
@@ -618,7 +628,7 @@ export class RailwayOperations {
       }
     }
 
-    // Find nearest upcoming signal & handle RED 4-second clearing / SPAD detection
+    // Find nearest upcoming signal & handle RED 4-second clearing (Free Roam only) / SPAD detection
     let upcoming: OperationsTelemetry['upcomingSignal'] = null;
     let bestSigDist = Infinity;
     for (const sig of this.signals) {
@@ -628,8 +638,8 @@ export class RailwayOperations {
         upcoming = { label: sig.label, aspect: sig.aspect, distanceM: d, waitingSec: sig.redWaitTimer };
       }
 
-      // Safe 4-second stop before RED signal clears it to GREEN!
-      if (sig.aspect === 'red' && d > 2 && d <= 85 && speedMPH < 0.8) {
+      // Safe 4-second stop before RED signal clears it to GREEN (Free Roam only; scripted levels own aspects)
+      if (!this.scriptedMode && sig.aspect === 'red' && d > 2 && d <= 85 && speedMPH < 0.8) {
         sig.redWaitTimer += dt;
         if (sig.redWaitTimer >= 4.0) {
           sig.aspect = 'green';
@@ -638,7 +648,7 @@ export class RailwayOperations {
           this.applySignalVisual(sig);
           this.showToast(`Signal CLEAR — ${sig.label} lowered to Green.`, 'good', 4.0);
         }
-      } else if (d > 95 || d < 2) {
+      } else if (this.scriptedMode || d > 95 || d < 2) {
         sig.redWaitTimer = 0;
       }
 
@@ -652,7 +662,7 @@ export class RailwayOperations {
         this.violations++;
         this.stopViolations++;
         this.save();
-        onSpadEmergency();
+        onSpadEmergency(sig.id);
         this.showToast(`SPAD! Passed RED signal (${sig.label}) — Emergency Brake & -£40`, 'bad', 6.0);
       }
       // Reset flag well behind player

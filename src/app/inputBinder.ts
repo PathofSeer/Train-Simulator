@@ -15,6 +15,7 @@ export interface InputBinderDeps {
   getPhysicsState(): SteamPhysicsState;
   onUnlockAudio(): void;
   onSetCameraMode(mode: CameraMode): void;
+  onCabLeanToggle?(leaningOut: boolean): void;
   onTogglePhoto(): void;
   onToggleLogbook(): void;
   onToggleDepot(): void;
@@ -75,7 +76,14 @@ export class InputBinder implements Disposable {
   private readonly onKeyDown = (e: KeyboardEvent): void => {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
     this.deps.cameraRig.heldDroneKeys.add(e.code);
-    if (e.code === 'Digit1') this.deps.onSetCameraMode('cab');
+    if (e.code === 'Digit1') {
+      if (this.deps.cameraRig.mode === 'cab') {
+        const leaning = this.deps.cameraRig.toggleCabLeanOut();
+        this.deps.onCabLeanToggle?.(leaning);
+      } else {
+        this.deps.onSetCameraMode('cab');
+      }
+    }
     else if (e.code === 'Digit2') this.deps.onSetCameraMode('chase');
     else if (e.code === 'Digit3') this.deps.onSetCameraMode('trackside');
     else if (e.code === 'Digit4') this.deps.onSetCameraMode('drone');
