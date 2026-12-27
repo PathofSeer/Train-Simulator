@@ -20,6 +20,7 @@ export class CameraRig {
   public droneYaw = 0;
   public dronePitch = -0.25;
   public readonly heldDroneKeys = new Set<string>();
+  private slipPhase = 0;
 
   // Scratch math objects reused every frame
   private readonly tmpVecA = new THREE.Vector3();
@@ -102,7 +103,16 @@ export class CameraRig {
     if (this.mode === 'cab') {
       const motionScale = reducedMotion ? 0.12 : 1.0;
       const swayAmt = Math.min(0.05, phys.absSpeedMPH * 0.001) * motionScale;
-      const slipShake = phys.slipActive ? (Math.random() - 0.5) * 0.045 * phys.wheelSlip * motionScale : 0;
+      let slipShake = 0;
+      if (phys.slipActive) {
+        this.slipPhase += dt;
+        const slipWave = Math.sin(this.slipPhase * 37) * 0.55
+          + Math.sin(this.slipPhase * 61) * 0.30
+          + Math.sin(this.slipPhase * 89) * 0.15;
+        slipShake = slipWave * 0.024 * phys.wheelSlip * motionScale;
+      } else {
+        this.slipPhase = 0;
+      }
       const swayX = Math.sin(phys.cabSwayPhase * 0.7) * swayAmt + slipShake;
       const swayY = Math.abs(Math.sin(phys.cabSwayPhase * 1.4)) * swayAmt * 0.6;
 
@@ -143,6 +153,8 @@ export class CameraRig {
         .addScaledVector(sp.tan, -Math.cos(yaw) * orbitDist)
         .addScaledVector(sp.flatRight, Math.sin(yaw) * orbitDist)
         .addScaledVector(WORLD_UP, upOff - 2.4);
+      const minY = sampleTerrainHeight(this.route, this.tmpVecB.x, this.tmpVecB.z) + 1.8;
+      if (this.tmpVecB.y < minY) this.tmpVecB.y = minY;
       camera.position.copy(this.tmpVecB);
       camera.lookAt(this.tmpVecA);
       return;
@@ -157,6 +169,10 @@ export class CameraRig {
       const side = ts.inTunnel ? 0 : 12;
       const upOff = ts.inTunnel ? 3.2 : 5.2;
       camera.position.copy(ts.pos).addScaledVector(ts.flatRight, side).addScaledVector(WORLD_UP, upOff);
+      if (!ts.inTunnel) {
+        const minY = sampleTerrainHeight(this.route, camera.position.x, camera.position.z) + 1.8;
+        if (camera.position.y < minY) camera.position.y = minY;
+      }
       camera.lookAt(sp.pos.x, sp.pos.y + 2.2, sp.pos.z);
       return;
     }

@@ -18,9 +18,11 @@ export class RouteMapModal {
   private maxX = -Infinity;
   private minZ = Infinity;
   private maxZ = -Infinity;
+  private onTogglePause?: (paused: boolean) => void;
 
-  constructor(container: HTMLElement, route: RouteData) {
+  constructor(container: HTMLElement, route: RouteData, onTogglePause?: (paused: boolean) => void) {
     this.route = route;
+    this.onTogglePause = onTogglePause;
     for (const sp of route.samples) {
       if (sp.pos.x < this.minX) this.minX = sp.pos.x;
       if (sp.pos.x > this.maxX) this.maxX = sp.pos.x;
@@ -143,8 +145,10 @@ export class RouteMapModal {
   }
 
   public setOpen(open: boolean): void {
+    if (this.isOpen === open) return;
     this.isOpen = open;
     this.root.classList.toggle('hidden', !open);
+    this.onTogglePause?.(open);
   }
 
   public toggle(): void {

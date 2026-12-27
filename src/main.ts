@@ -376,14 +376,17 @@ class HighlandSteamApp implements GameLifecycle {
     });
   }
 
+  private syncPausedState(): void {
+    this.isPaused = this.photoMode.isOpen
+      || this.logbook.isOpen
+      || this.depot.isOpen
+      || this.resultsModal.isOpen
+      || this.routeMap.isOpen
+      || this.accessibility.isOpen;
+  }
+
   private initUiModals(): void {
-    const syncPause = (paused: boolean) => {
-      this.isPaused = paused
-        || this.photoMode.isOpen
-        || this.logbook.isOpen
-        || this.depot.isOpen
-        || this.resultsModal.isOpen;
-    };
+    const syncPause = () => this.syncPausedState();
 
     this.momentCallbacks = {
       onSpeak: (line) => this.sayCallum(line),
@@ -400,7 +403,7 @@ class HighlandSteamApp implements GameLifecycle {
 
     this.photoMode = new PhotoModeOverlay(document.body, {
       onTogglePause: (paused) => {
-        this.isPaused = paused;
+        this.syncPausedState();
         if (paused) {
           const spNow = this.route.sampleAtS(this.physics.state.s);
           let landmark = BIOME_LABELS[spNow.biome];
@@ -456,7 +459,7 @@ class HighlandSteamApp implements GameLifecycle {
       onTogglePause: syncPause,
     });
 
-    this.routeMap = new RouteMapModal(document.body, this.route);
+    this.routeMap = new RouteMapModal(document.body, this.route, syncPause);
 
     this.accessibility = new AccessibilityModal(document.body, {
       initialQuality: this.qualityId,
@@ -474,6 +477,7 @@ class HighlandSteamApp implements GameLifecycle {
         this.audio.setMixer(patch);
       },
       onBeforeOpen: () => this.accessibility.syncControls(this.audio.mixer, this.qualityId),
+      onTogglePause: syncPause,
       onResetCareer: () => {
         this.session.resetCareer();
         this.operations.resetSave();
@@ -699,7 +703,7 @@ class HighlandSteamApp implements GameLifecycle {
     this.structures.update(sp.pos);
     this.operations.showToast(`${level.title} — Booked ${formatMMSS(level.bookedTimeSec)}`, 'good', 4.0);
     this.sayCallum(level.briefCallout ?? `Morning, driver! ${level.title} — ${level.subtitle}. Mind the speed boards and land a smooth stop!`);
-    this.isPaused = false;
+    this.syncPausedState();
   }
 
   private exitLevelToFreeRoam(): void {
@@ -711,7 +715,7 @@ class HighlandSteamApp implements GameLifecycle {
       this.weather.state.preset,
       this.atmosphere.state.timePreset,
     );
-    this.isPaused = false;
+    this.syncPausedState();
   }
 
   private startCareerRun(run: CareerRunDef): void {

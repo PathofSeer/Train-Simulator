@@ -1,4 +1,5 @@
 import { clamp, wrapMod } from '../world/noise';
+import { computeSignedStationOffset } from '../world/operationsLogic';
 import type { RouteData } from '../world/routeData';
 import type {
   LevelAnchor,
@@ -165,16 +166,21 @@ export function scoreLevelRun(input: ScoreRunInput): LevelScoreBreakdown {
 
   const sw = input.level.smoothWeight ?? 1;
   const pw = input.level.punctualityWeight ?? 1;
-  const wStop = 40;
-  const wPunc = 20 * pw;
-  const wComf = 25 * sw;
-  const wDisc = 15;
-  const wScale = sw === 1 && pw === 1 ? 1 : 100 / (wStop + wPunc + wComf + wDisc);
+  const rawWeights: [number, number, number, number] = [40, 20 * pw, 25 * sw, 15];
+  const wSum = rawWeights[0] + rawWeights[1] + rawWeights[2] + rawWeights[3];
+  const exact = rawWeights.map((w) => (w / wSum) * 100);
+  const maxes = exact.map((v) => Math.floor(v));
+  let rem = 100 - (maxes[0] + maxes[1] + maxes[2] + maxes[3]);
+  const order = [0, 1, 2, 3].sort((a, b) => (exact[b] - maxes[b]) - (exact[a] - maxes[a]));
+  for (let i = 0; i < rem; i++) {
+    maxes[order[i % 4]] += 1;
+  }
+  const [maxStop, maxPunctuality, maxComfort, maxDiscipline] = maxes;
 
-  const stopAccuracy = Math.round(stopFrac * wStop * wScale);
-  const punctuality = Math.round(puncFrac * wPunc * wScale);
-  const comfort = Math.round(comfortFrac * wComf * wScale);
-  const discipline = Math.round(discFrac * wDisc * wScale);
+  const stopAccuracy = Math.min(maxStop, Math.round(stopFrac * maxStop));
+  const punctuality = Math.min(maxPunctuality, Math.round(puncFrac * maxPunctuality));
+  const comfort = Math.min(maxComfort, Math.round(comfortFrac * maxComfort));
+  const discipline = Math.min(maxDiscipline, Math.round(discFrac * maxDiscipline));
 
   const total = input.failed ? 0 : clamp(stopAccuracy + punctuality + comfort + discipline, 0, 100);
   const medal = resolveMedal(total, input.level.medals, input.failed);
@@ -198,12 +204,16 @@ export function scoreLevelRun(input: ScoreRunInput): LevelScoreBreakdown {
     total,
     medal,
     stopAccuracy,
+    maxStop,
     stopOffsetM: input.stopOffsetM,
     punctuality,
+    maxPunctuality,
     timeDeltaSec,
     comfort,
+    maxComfort,
     comfortPct,
     discipline,
+    maxDiscipline,
     overspeedSec: input.overspeedSec,
     spadCount: input.spadCount,
     deerHit: input.deerHit,
@@ -300,9 +310,9 @@ export function sampleGradientAhead(
   const out: GradientStripSample[] = [];
   for (let i = 0; i < steps; i++) {
     const distM = i * stepM;
-    const sampleS = s + distM;
+    const sampleS = wrapMod(s + distM, route.totalLength);
     const smp = route.sampleAtS(sampleS);
-    const isStop = Math.abs(sampleS - endStationS) <= stepM * 0.6;
+    const isStop = Math.abs(computeSignedStationOffset(sampleS, endStationS, route.totalLength)) <= stepM * 0.6;
     out.push({
       distM,
       gradePct: smp.grade * 100,

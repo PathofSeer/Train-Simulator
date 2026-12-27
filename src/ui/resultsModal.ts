@@ -113,10 +113,10 @@ export class ResultsModal {
         <span class="res-best">Best: ${bestScore}/100 • <span style="color:${repColor};font-weight:bold;">${repTxt}</span>${bonusTxt}</span>
       </div>
       <div class="res-parts">
-        ${partRow('Stop Accuracy', r.stopAccuracy, 40, fmtSignedM(r.stopOffsetM), r.weakestCategory === 'stopAccuracy')}
-        ${partRow('Punctuality', r.punctuality, 20, fmtSignedSec(r.timeDeltaSec), r.weakestCategory === 'punctuality')}
-        ${partRow('Comfort', r.comfort, 25, `${r.comfortPct}% smooth`, r.weakestCategory === 'comfort')}
-        ${partRow('Line Discipline', r.discipline, 15, `${r.spadCount ? `${r.spadCount} SPAD` : ''}${r.deerHit ? ' Deer hit' : ''}${r.overspeedSec > 0.5 ? ` ${Math.round(r.overspeedSec)}s over` : (!r.spadCount && !r.deerHit ? 'Clean' : '')}`.trim(), r.weakestCategory === 'discipline')}
+        ${partRow('Stop Accuracy', r.stopAccuracy, r.maxStop, fmtSignedM(r.stopOffsetM), r.weakestCategory === 'stopAccuracy')}
+        ${partRow('Punctuality', r.punctuality, r.maxPunctuality, fmtSignedSec(r.timeDeltaSec), r.weakestCategory === 'punctuality')}
+        ${partRow('Comfort', r.comfort, r.maxComfort, `${r.comfortPct}% smooth`, r.weakestCategory === 'comfort')}
+        ${partRow('Line Discipline', r.discipline, r.maxDiscipline, `${r.spadCount ? `${r.spadCount} SPAD` : ''}${r.deerHit ? ' Deer hit' : ''}${r.overspeedSec > 0.5 ? ` ${Math.round(r.overspeedSec)}s over` : (!r.spadCount && !r.deerHit ? 'Clean' : '')}`.trim(), r.weakestCategory === 'discipline')}
       </div>
       ${fireNote}
       <div class="res-tip"><span class="callum-name">Callum:</span> ${r.callumTip}</div>

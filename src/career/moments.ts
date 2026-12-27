@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { RouteData } from '../world/routeData';
 import type { SteamPhysicsState } from '../train/physics';
 import { clamp, lerp } from '../world/noise';
+import { computeSignedStationOffset } from '../world/operationsLogic';
 
 export type MomentId = 'deer' | 'snowdrift' | 'aurora' | 'ghost' | 'piper';
 
@@ -347,9 +348,11 @@ export class HighlandMoments {
       }
     }
 
+    const total = this.route.totalLength;
+
     // 1. Red Deer scatter behavior on whistle (and reputation penalty on collision!)
     if (this.deerActive) {
-      const dist = this.deerBaseS - phys.s;
+      const dist = computeSignedStationOffset(phys.s, this.deerBaseS, total);
       if (dist > -20 && dist < 130 && whistleOn && !this.deerScattering && !this.deerHit) {
         this.deerScattering = true;
         cb.onSpeak("Grand blow on the chime! Off they bound into the heather.");
@@ -358,8 +361,8 @@ export class HighlandMoments {
       } else if (
         !this.deerScattering &&
         !this.deerHit &&
-        phys.s >= this.deerBaseS - 4 &&
-        phys.s <= this.deerBaseS + 14 &&
+        dist <= 4 &&
+        dist >= -14 &&
         phys.absSpeedMPH >= 2
       ) {
         this.deerHit = true;
@@ -381,13 +384,13 @@ export class HighlandMoments {
 
     // 2. Snowdrift drag near summit cutting
     if (this.driftActive && !this.driftCleared) {
-      const d = Math.abs(phys.s - this.driftS);
-      if (d < 14) {
+      const dSigned = computeSignedStationOffset(phys.s, this.driftS, total);
+      if (Math.abs(dSigned) < 14) {
         this.state.snowdriftDragN = 210_000;
       } else {
         this.state.snowdriftDragN = 0;
       }
-      if (phys.s > this.driftS + 10 && phys.s < this.driftS + 60) {
+      if (dSigned < -10 && dSigned > -60) {
         this.driftCleared = true;
         this.driftGroup.visible = false;
         this.state.snowdriftDragN = 0;
@@ -411,7 +414,7 @@ export class HighlandMoments {
 
     // 4. Foggy-Night Ghost Signal respectful stop check
     if (this.ghostActive && !this.ghostLogged) {
-      const d = this.ghostS - phys.s;
+      const d = computeSignedStationOffset(phys.s, this.ghostS, total);
       if (d > -10 && d < 65 && phys.absSpeedMPH < 1.2) {
         this.ghostWaitSec += dt;
         if (this.ghostWaitSec >= 2.2) {
@@ -424,7 +427,7 @@ export class HighlandMoments {
     }
 
     // 5. Natural Glenmore Viaduct Sunrise Piper trigger
-    if (!this.piperPlayed && timePreset === 'dawn' && mistAmount > 0.3 && Math.abs(phys.s - this.piperS) < 95) {
+    if (!this.piperPlayed && timePreset === 'dawn' && mistAmount > 0.3 && Math.abs(computeSignedStationOffset(phys.s, this.piperS, total)) < 95) {
       this.piperPlayed = true;
       cb.onTriggerBagpipes();
       cb.onCaption('[Highland Bagpipes]');

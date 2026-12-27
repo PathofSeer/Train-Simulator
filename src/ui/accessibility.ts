@@ -35,6 +35,7 @@ export class AccessibilityModal {
   private onAudioMixer: (patch: Partial<AudioMixerSettings>) => void;
   private onResetCareer: () => void;
   private onBeforeOpen?: () => void;
+  private onTogglePause?: (paused: boolean) => void;
 
   constructor(
     container: HTMLElement,
@@ -46,6 +47,7 @@ export class AccessibilityModal {
       onAudioMixer: (patch: Partial<AudioMixerSettings>) => void;
       onResetCareer: () => void;
       onBeforeOpen?: () => void;
+      onTogglePause?: (paused: boolean) => void;
     }
   ) {
     this.onChange = opts.onChange;
@@ -53,6 +55,7 @@ export class AccessibilityModal {
     this.onAudioMixer = opts.onAudioMixer;
     this.onResetCareer = opts.onResetCareer;
     this.onBeforeOpen = opts.onBeforeOpen;
+    this.onTogglePause = opts.onTogglePause;
     this.load();
 
     this.root = document.createElement('div');
@@ -183,9 +186,11 @@ export class AccessibilityModal {
   }
 
   public setOpen(open: boolean): void {
+    if (this.isOpen === open) return;
     if (open) this.onBeforeOpen?.();
     this.isOpen = open;
     this.root.classList.toggle('hidden', !open);
+    this.onTogglePause?.(open);
   }
 
   public toggle(): void {

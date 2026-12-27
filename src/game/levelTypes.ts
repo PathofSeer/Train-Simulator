@@ -84,13 +84,17 @@ export interface LevelScoreBreakdown {
   failReason?: string;
   total: number;
   medal: MedalId;
-  stopAccuracy: number;   // 0..40 (or normalized)
+  stopAccuracy: number;   // 0..maxStop
+  maxStop: number;
   stopOffsetM: number;    // signed: + short, - past
-  punctuality: number;    // 0..20 (or normalized)
+  punctuality: number;    // 0..maxPunctuality
+  maxPunctuality: number;
   timeDeltaSec: number;   // signed: + late, - early
-  comfort: number;        // 0..25 (or normalized)
+  comfort: number;        // 0..maxComfort
+  maxComfort: number;
   comfortPct: number;     // 0..100
-  discipline: number;     // 0..15 (or normalized)
+  discipline: number;     // 0..maxDiscipline
+  maxDiscipline: number;
   overspeedSec: number;
   spadCount: number;
   deerHit: boolean;
