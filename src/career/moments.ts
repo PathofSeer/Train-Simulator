@@ -3,6 +3,7 @@ import type { RouteData } from '../world/routeData';
 import type { SteamPhysicsState } from '../train/physics';
 import { clamp, lerp } from '../world/noise';
 import { computeSignedStationOffset } from '../world/operationsLogic';
+import { StaticMeshBatcher } from '../world/geometryMerge';
 
 export type MomentId = 'deer' | 'snowdrift' | 'aurora' | 'ghost' | 'piper';
 
@@ -21,37 +22,48 @@ export interface MomentsState {
   activeLabel: string | null;
 }
 
+const DEER_COAT_MAT = new THREE.MeshStandardMaterial({ color: 0x7c4a28, roughness: 0.9 });
+const DEER_ANTLER_MAT = new THREE.MeshStandardMaterial({ color: 0x3b2a1a, roughness: 0.85 });
+
 function buildStylizedDeer(isStag: boolean): THREE.Group {
   const g = new THREE.Group();
-  const coat = new THREE.MeshStandardMaterial({ color: 0x7c4a28, roughness: 0.9 });
-  const antler = new THREE.MeshStandardMaterial({ color: 0x3b2a1a, roughness: 0.85 });
+  const temp = new THREE.Group();
 
-  const body = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.52, 1.25), coat);
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.52, 1.25), DEER_COAT_MAT);
   body.position.y = 1.05;
-  const neck = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.62, 0.28), coat);
+  const neck = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.62, 0.28), DEER_COAT_MAT);
   neck.position.set(0, 1.48, -0.52);
   neck.rotation.x = -0.35;
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.26, 0.42), coat);
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.26, 0.42), DEER_COAT_MAT);
   head.position.set(0, 1.76, -0.72);
-  g.add(body, neck, head);
+  temp.add(body, neck, head);
 
   for (const [lx, lz] of [[-0.18, -0.45], [0.18, -0.45], [-0.18, 0.45], [0.18, 0.45]]) {
-    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.92, 0.11), coat);
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.92, 0.11), DEER_COAT_MAT);
     leg.position.set(lx, 0.46, lz);
-    g.add(leg);
+    temp.add(leg);
   }
   if (isStag) {
     for (const sx of [-1, 1]) {
-      const a1 = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, 0.58, 5), antler);
+      const a1 = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, 0.58, 5), DEER_ANTLER_MAT);
       a1.position.set(sx * 0.18, 2.08, -0.68);
       a1.rotation.z = sx * -0.42;
       a1.rotation.x = -0.25;
-      const a2 = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.34, 4), antler);
+      const a2 = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.34, 4), DEER_ANTLER_MAT);
       a2.position.set(sx * 0.32, 2.18, -0.74);
       a2.rotation.z = sx * -0.8;
-      g.add(a1, a2);
+      temp.add(a1, a2);
     }
   }
+
+  const batcher = new StaticMeshBatcher();
+  for (const child of temp.children) {
+    if (child instanceof THREE.Mesh) {
+      batcher.addMesh(child);
+      child.geometry.dispose();
+    }
+  }
+  batcher.flushInto(g, isStag ? 'deer_stag' : 'deer_hind');
   return g;
 }
 
@@ -375,9 +387,19 @@ export class HighlandMoments {
         this.deerOffset += dt * 9.5;
         const sp = this.route.sampleAtS(this.deerBaseS);
         this.deerGroup.position.copy(sp.pos).addScaledVector(sp.flatRight, this.deerOffset);
+        const children = this.deerGroup.children;
+        for (let i = 0; i < children.length; i++) {
+          const phase = this.deerOffset * 0.72 + i * 1.15;
+          children[i].position.y = Math.abs(Math.sin(phase)) * 0.85;
+          children[i].rotation.x = Math.cos(phase) * 0.18;
+        }
         if (this.deerOffset > 28) {
           this.deerActive = false;
           this.deerGroup.visible = false;
+          for (let i = 0; i < children.length; i++) {
+            children[i].position.y = 0;
+            children[i].rotation.x = 0;
+          }
         }
       }
     }

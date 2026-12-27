@@ -873,6 +873,7 @@ class HighlandSteamApp implements GameLifecycle {
     this.loco.update(this.physics.state.wheelAngleRad, this.physics.state.effReverser);
     this.consist.update(this.physics.state.s, this.physics.state.wheelTravelM, this.physics.state.coalBed, this.route);
 
+    this.locoVelWorld.copy(sp.tan).multiplyScalar(this.physics.state.speedMs);
     const wx = this.weather.update(
       this.isPaused ? dt * 0.25 : dt,
       this.camera.position,
@@ -880,6 +881,7 @@ class HighlandSteamApp implements GameLifecycle {
       this.atmosphere.state.season,
       this.atmosphere.state.seasonSnowBias,
       sp.inTunnel,
+      this.locoVelWorld,
     );
     const atm = this.atmosphere.update(
       this.isPaused ? dt * 0.15 : dt,
@@ -904,10 +906,10 @@ class HighlandSteamApp implements GameLifecycle {
     this.consist.setNightAndSnow(atm.lampFactor, wx.snowCover);
     this.structures.setAtmosphere(atm.lampFactor, wx.snowCover);
     this.track.setSnowCover(wx.snowCover);
+    this.track.setRailWetness(wx.railWetness);
     this.vegetation.setSeasonAndWeather(atm.seasonFoliageTint, wx.snowCover, wx.windStrength, dt);
 
     this.cab.update(dt, this.physics.state, ctrl.sanders, ctrl.injector, ctrl.whistle, sp.inTunnel, wx.rainAmount);
-    this.locoVelWorld.copy(sp.tan).multiplyScalar(this.physics.state.speedMs);
     this.steam.update(this.isPaused ? 0 : dt, this.loco, this.physics.state, ctrl.whistle, sp.inTunnel, sp.pos.y, this.locoVelWorld);
 
     this.cameraRig.update(

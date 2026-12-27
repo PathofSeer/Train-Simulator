@@ -31,12 +31,21 @@ const WEATHER_PARTICLE_COUNTS: Record<QualityTierId, number> = {
   mobile: 320,
 };
 
+const BOX_SIZE_X = 68;
+const BOX_SIZE_Y = 28;
+const BOX_SIZE_Z = 68;
+
+function wrapAxis(v: number, span: number): number {
+  const m = v % span;
+  return m < 0 ? m + span : m;
+}
+
 /**
  * Dynamic rolling Scottish Highland weather engine:
  *  - Smoothly transitions between Clear, Highland Mist, Driving Rain, and Winter Snow
  *  - Feeds live rail wetness & snow accumulation into physics.ts and terrain/track/roofs
- *  - Pooled GPU precipitation system (angled rain streaks / drifting snow flakes)
- *  - Quality-tier-scaled particle count, automatically hidden inside the spiral tunnel
+ *  - Zero-allocation GPU-advected InstancedMesh precipitation (velocity-stretched rain streaks & drifting snow)
+ *  - Quality-tier-scaled instance count, automatically hidden inside the spiral tunnel
  */
 export class WeatherSystem {
   public readonly group: THREE.Group;
@@ -52,71 +61,150 @@ export class WeatherSystem {
     label: WEATHER_LABELS.mist,
   };
 
-  private rainPoints: THREE.Points;
-  private snowPoints: THREE.Points;
-  private rainMat: THREE.PointsMaterial;
-  private snowMat: THREE.PointsMaterial;
-  private rainPos: Float32Array;
-  private snowPos: Float32Array;
+  private rainMesh: THREE.InstancedMesh;
+  private snowMesh: THREE.InstancedMesh;
+  private rainMat: THREE.ShaderMaterial;
+  private snowMat: THREE.ShaderMaterial;
   private activeCount: number;
   private rollTimer = 55;
-  private boxHalf = 34;
+  private timeAcc = 0;
 
-  constructor(qualityId: QualityTierId, softSprite: THREE.CanvasTexture) {
+  private readonly rainOffset = new THREE.Vector3();
+  private readonly snowOffset = new THREE.Vector3();
+  private readonly boxSize = new THREE.Vector3(BOX_SIZE_X, BOX_SIZE_Y, BOX_SIZE_Z);
+  private readonly relVel = new THREE.Vector3();
+
+  constructor(qualityId: QualityTierId, _softSprite?: THREE.CanvasTexture) {
     this.group = new THREE.Group();
     this.group.name = 'weather_particles';
     const maxCount = WEATHER_PARTICLE_COUNTS.high;
     this.activeCount = WEATHER_PARTICLE_COUNTS[qualityId];
 
-    this.rainPos = new Float32Array(maxCount * 3);
-    this.snowPos = new Float32Array(maxCount * 3);
+    const seeds = new Float32Array(maxCount * 3);
+    const phases = new Float32Array(maxCount);
     for (let i = 0; i < maxCount; i++) {
-      this.rainPos[i * 3] = (Math.random() - 0.5) * this.boxHalf * 2;
-      this.rainPos[i * 3 + 1] = Math.random() * 28;
-      this.rainPos[i * 3 + 2] = (Math.random() - 0.5) * this.boxHalf * 2;
-
-      this.snowPos[i * 3] = (Math.random() - 0.5) * this.boxHalf * 2;
-      this.snowPos[i * 3 + 1] = Math.random() * 28;
-      this.snowPos[i * 3 + 2] = (Math.random() - 0.5) * this.boxHalf * 2;
+      seeds[i * 3] = Math.random() * BOX_SIZE_X;
+      seeds[i * 3 + 1] = Math.random() * BOX_SIZE_Y;
+      seeds[i * 3 + 2] = Math.random() * BOX_SIZE_Z;
+      phases[i] = Math.random() * Math.PI * 2;
     }
 
-    const rGeo = new THREE.BufferGeometry();
-    rGeo.setAttribute('position', new THREE.BufferAttribute(this.rainPos, 3));
-    rGeo.setDrawRange(0, this.activeCount);
-    this.rainMat = new THREE.PointsMaterial({
-      color: 0xd6e6f5,
-      size: 0.42,
-      map: softSprite,
-      transparent: true,
-      opacity: 0,
-      depthWrite: false,
-      sizeAttenuation: true,
-    });
-    this.rainPoints = new THREE.Points(rGeo, this.rainMat);
-    this.rainPoints.frustumCulled = false;
+    const rGeo = new THREE.PlaneGeometry(1, 1);
+    rGeo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seeds, 3));
+    rGeo.setAttribute('aPhase', new THREE.InstancedBufferAttribute(phases, 1));
 
-    const sGeo = new THREE.BufferGeometry();
-    sGeo.setAttribute('position', new THREE.BufferAttribute(this.snowPos, 3));
-    sGeo.setDrawRange(0, this.activeCount);
-    this.snowMat = new THREE.PointsMaterial({
-      color: 0xf4f8ff,
-      size: 0.58,
-      map: softSprite,
+    this.rainMat = new THREE.ShaderMaterial({
       transparent: true,
-      opacity: 0,
       depthWrite: false,
-      sizeAttenuation: true,
+      side: THREE.DoubleSide,
+      uniforms: {
+        uCameraPos: { value: new THREE.Vector3() },
+        uOffset: { value: new THREE.Vector3() },
+        uBoxSize: { value: this.boxSize.clone() },
+        uRelVel: { value: new THREE.Vector3(2.0, -22.0, 0.0) },
+        uOpacity: { value: 0 },
+      },
+      vertexShader: /* glsl */ `
+        attribute vec3 aSeed;
+        attribute float aPhase;
+        uniform vec3 uCameraPos;
+        uniform vec3 uOffset;
+        uniform vec3 uBoxSize;
+        uniform vec3 uRelVel;
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          vec3 rel = mod(aSeed + uOffset - uCameraPos, uBoxSize) - uBoxSize * 0.5;
+          vec3 center = uCameraPos + rel;
+          vec3 upDir = normalize(uRelVel);
+          vec3 toCam = normalize(uCameraPos - center);
+          vec3 rightDir = cross(toCam, upDir);
+          float rLen = length(rightDir);
+          rightDir = rLen > 0.001 ? rightDir / rLen : vec3(1.0, 0.0, 0.0);
+          float speed = length(uRelVel);
+          float streakLen = clamp(speed * 0.042, 0.55, 1.85);
+          float width = 0.032 + fract(aPhase * 1.7) * 0.014;
+          vec3 worldPos = center + rightDir * (position.x * width) + upDir * (position.y * streakLen);
+          gl_Position = projectionMatrix * viewMatrix * vec4(worldPos, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uOpacity;
+        varying vec2 vUv;
+        void main() {
+          float along = smoothstep(0.0, 0.25, vUv.y) * smoothstep(1.0, 0.15, vUv.y);
+          float across = 1.0 - abs(vUv.x - 0.5) * 2.0;
+          float a = along * clamp(across, 0.0, 1.0) * uOpacity;
+          if (a < 0.01) discard;
+          gl_FragColor = vec4(0.84, 0.90, 0.97, a);
+        }
+      `,
     });
-    this.snowPoints = new THREE.Points(sGeo, this.snowMat);
-    this.snowPoints.frustumCulled = false;
+    this.rainMesh = new THREE.InstancedMesh(rGeo, this.rainMat, maxCount);
+    this.rainMesh.count = this.activeCount;
+    this.rainMesh.frustumCulled = false;
 
-    this.group.add(this.rainPoints, this.snowPoints);
+    const sGeo = new THREE.PlaneGeometry(1, 1);
+    sGeo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seeds, 3));
+    sGeo.setAttribute('aPhase', new THREE.InstancedBufferAttribute(phases, 1));
+
+    this.snowMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      uniforms: {
+        uCameraPos: { value: new THREE.Vector3() },
+        uOffset: { value: new THREE.Vector3() },
+        uBoxSize: { value: this.boxSize.clone() },
+        uTime: { value: 0 },
+        uOpacity: { value: 0 },
+      },
+      vertexShader: /* glsl */ `
+        attribute vec3 aSeed;
+        attribute float aPhase;
+        uniform vec3 uCameraPos;
+        uniform vec3 uOffset;
+        uniform vec3 uBoxSize;
+        uniform float uTime;
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          vec3 flutter = vec3(
+            sin(uTime * 0.9 + aPhase * 3.1) * 0.65,
+            0.0,
+            cos(uTime * 0.7 + aPhase * 2.3) * 0.65
+          );
+          vec3 rel = mod(aSeed + uOffset + flutter - uCameraPos, uBoxSize) - uBoxSize * 0.5;
+          vec3 center = uCameraPos + rel;
+          vec3 camRight = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
+          vec3 camUp = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
+          float size = 0.14 + fract(aPhase * 2.7) * 0.12;
+          vec3 worldPos = center + camRight * (position.x * size) + camUp * (position.y * size);
+          gl_Position = projectionMatrix * viewMatrix * vec4(worldPos, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uOpacity;
+        varying vec2 vUv;
+        void main() {
+          float d = length(vUv - 0.5) * 2.0;
+          float a = smoothstep(1.0, 0.18, d) * uOpacity;
+          if (a < 0.01) discard;
+          gl_FragColor = vec4(0.95, 0.97, 1.0, a);
+        }
+      `,
+    });
+    this.snowMesh = new THREE.InstancedMesh(sGeo, this.snowMat, maxCount);
+    this.snowMesh.count = this.activeCount;
+    this.snowMesh.frustumCulled = false;
+
+    this.group.add(this.rainMesh, this.snowMesh);
   }
 
   public setQuality(qualityId: QualityTierId): void {
     this.activeCount = WEATHER_PARTICLE_COUNTS[qualityId];
-    this.rainPoints.geometry.setDrawRange(0, this.activeCount);
-    this.snowPoints.geometry.setDrawRange(0, this.activeCount);
+    this.rainMesh.count = this.activeCount;
+    this.snowMesh.count = this.activeCount;
   }
 
   public setPreset(preset: WeatherPreset): void {
@@ -134,9 +222,11 @@ export class WeatherSystem {
     trainSpeedMs: number,
     season: SeasonId,
     seasonSnowBias: number,
-    inTunnel: boolean
+    inTunnel: boolean,
+    locoVelWorld?: THREE.Vector3
   ): WeatherState {
     const st = this.state;
+    this.timeAcc += dt;
 
     // Optional rolling Highland weather shifts
     if (st.autoWeather) {
@@ -170,47 +260,40 @@ export class WeatherSystem {
     const targetSnow = clamp(Math.max(seasonSnowBias, st.snowAmount * 0.92), 0, 1);
     st.snowCover = lerp(st.snowCover, targetSnow, Math.min(1, dt * 1.8));
 
-    // Update particle cloud anchored around active camera
-    this.group.position.set(cameraPos.x, cameraPos.y - 10, cameraPos.z);
-    const half = this.boxHalf;
-    const span = half * 2;
-    const windDriftX = st.windStrength * 3.8;
-    const trainZ = clamp(trainSpeedMs * 0.55, -14, 14);
+    // Accumulate wrapped world-space drift offset on CPU (zero teleport when speed/wind changes)
+    const windX = st.windStrength * 3.8;
+    const windZ = st.windStrength * 1.1;
 
-    this.rainMat.opacity = inTunnel ? 0 : st.rainAmount * 0.68;
-    this.rainPoints.visible = this.rainMat.opacity > 0.02;
-    if (this.rainPoints.visible) {
-      const rArr = this.rainPos;
-      for (let i = 0; i < this.activeCount; i++) {
-        const ix = i * 3;
-        rArr[ix] += windDriftX * dt;
-        rArr[ix + 1] -= 22.0 * dt;
-        rArr[ix + 2] += trainZ * dt;
-        if (rArr[ix + 1] < 0) rArr[ix + 1] += 28;
-        if (rArr[ix] > half) rArr[ix] -= span;
-        else if (rArr[ix] < -half) rArr[ix] += span;
-        if (rArr[ix + 2] > half) rArr[ix + 2] -= span;
-        else if (rArr[ix + 2] < -half) rArr[ix + 2] += span;
-      }
-      this.rainPoints.geometry.attributes.position.needsUpdate = true;
+    this.rainOffset.x = wrapAxis(this.rainOffset.x + windX * dt, BOX_SIZE_X);
+    this.rainOffset.y = wrapAxis(this.rainOffset.y - 22.0 * dt, BOX_SIZE_Y);
+    this.rainOffset.z = wrapAxis(this.rainOffset.z + windZ * dt, BOX_SIZE_Z);
+
+    this.snowOffset.x = wrapAxis(this.snowOffset.x + windX * 0.45 * dt, BOX_SIZE_X);
+    this.snowOffset.y = wrapAxis(this.snowOffset.y - 3.6 * dt, BOX_SIZE_Y);
+    this.snowOffset.z = wrapAxis(this.snowOffset.z + windZ * 0.45 * dt, BOX_SIZE_Z);
+
+    if (locoVelWorld) {
+      this.relVel.set(windX - locoVelWorld.x, -22.0 - locoVelWorld.y, windZ - locoVelWorld.z);
+    } else {
+      this.relVel.set(windX, -22.0, windZ - clamp(trainSpeedMs * 0.55, -14, 14));
     }
 
-    this.snowMat.opacity = inTunnel ? 0 : st.snowAmount * 0.88;
-    this.snowPoints.visible = this.snowMat.opacity > 0.02;
-    if (this.snowPoints.visible) {
-      const sArr = this.snowPos;
-      for (let i = 0; i < this.activeCount; i++) {
-        const ix = i * 3;
-        sArr[ix] += (windDriftX * 0.45 + Math.sin(i + cameraPos.x * 0.05) * 0.8) * dt;
-        sArr[ix + 1] -= 3.6 * dt;
-        sArr[ix + 2] += trainZ * 0.4 * dt;
-        if (sArr[ix + 1] < 0) sArr[ix + 1] += 28;
-        if (sArr[ix] > half) sArr[ix] -= span;
-        else if (sArr[ix] < -half) sArr[ix] += span;
-        if (sArr[ix + 2] > half) sArr[ix + 2] -= span;
-        else if (sArr[ix + 2] < -half) sArr[ix + 2] += span;
-      }
-      this.snowPoints.geometry.attributes.position.needsUpdate = true;
+    const rainOp = inTunnel ? 0 : st.rainAmount * 0.62;
+    this.rainMesh.visible = rainOp > 0.02;
+    if (this.rainMesh.visible) {
+      this.rainMat.uniforms.uCameraPos.value.copy(cameraPos);
+      this.rainMat.uniforms.uOffset.value.copy(this.rainOffset);
+      this.rainMat.uniforms.uRelVel.value.copy(this.relVel);
+      this.rainMat.uniforms.uOpacity.value = rainOp;
+    }
+
+    const snowOp = inTunnel ? 0 : st.snowAmount * 0.88;
+    this.snowMesh.visible = snowOp > 0.02;
+    if (this.snowMesh.visible) {
+      this.snowMat.uniforms.uCameraPos.value.copy(cameraPos);
+      this.snowMat.uniforms.uOffset.value.copy(this.snowOffset);
+      this.snowMat.uniforms.uTime.value = this.timeAcc;
+      this.snowMat.uniforms.uOpacity.value = snowOp;
     }
 
     return st;

@@ -291,6 +291,7 @@ export interface TrackSystem {
   group: THREE.Group;
   update(cameraPos: THREE.Vector3): void;
   setSnowCover(amount: number): void;
+  setRailWetness(wet: number): void;
 }
 
 export function buildTrackSystem(route: RouteData, textures: WorldTextures): TrackSystem {
@@ -475,9 +476,30 @@ export function buildTrackSystem(route: RouteData, textures: WorldTextures): Tra
 
   const SLEEPER_DRAW_DIST = 980;
   const baseWhite = new THREE.Color(0xffffff);
+  const wetTint = new THREE.Color(0xd6d6d6);
   const frostTint = new THREE.Color(0xe6eff7);
   const frostEmissive = new THREE.Color(0x000000);
   const snowGlow = new THREE.Color(0xcddae6);
+  const tmpColor = new THREE.Color();
+  let snowCover = 0;
+  let railWetness = 0;
+
+  const applySurfaceState = () => {
+    const s = snowCover;
+    const w = railWetness;
+    tmpColor.copy(baseWhite).lerp(wetTint, w * (1 - s * 0.7)).lerp(frostTint, s * 0.65);
+    ballastMat.color.copy(tmpColor);
+    tmpColor.copy(baseWhite).lerp(wetTint, w * (1 - s * 0.7)).lerp(frostTint, s * 0.55);
+    sleeperMat.color.copy(tmpColor);
+
+    ballastMat.emissive.copy(frostEmissive).lerp(snowGlow, s * 0.42);
+    sleeperMat.emissive.copy(frostEmissive).lerp(snowGlow, s * 0.40);
+
+    railMat.roughness = 0.25 - w * 0.17;
+    ballastMat.roughness = 0.96 - w * 0.40;
+    sleeperMat.roughness = 0.92 - w * 0.40;
+  };
+
   return {
     group,
     update(cameraPos: THREE.Vector3) {
@@ -494,11 +516,12 @@ export function buildTrackSystem(route: RouteData, textures: WorldTextures): Tra
       }
     },
     setSnowCover(amount: number) {
-      const a = Math.max(0, Math.min(1, amount));
-      ballastMat.color.copy(baseWhite).lerp(frostTint, a * 0.65);
-      sleeperMat.color.copy(baseWhite).lerp(frostTint, a * 0.55);
-      ballastMat.emissive.copy(frostEmissive).lerp(snowGlow, a * 0.42);
-      sleeperMat.emissive.copy(frostEmissive).lerp(snowGlow, a * 0.40);
+      snowCover = Math.max(0, Math.min(1, amount));
+      applySurfaceState();
+    },
+    setRailWetness(wet: number) {
+      railWetness = Math.max(0, Math.min(1, wet));
+      applySurfaceState();
     },
   };
 }
