@@ -6,6 +6,7 @@ import {
   UPGRADE_CATALOG,
   defaultCareerSave,
   getActiveLoco,
+  getDiscountedCost,
   loadCareerSave,
   saveCareer,
   type CareerSave,
@@ -164,7 +165,8 @@ export class GameSession {
     if (!spec) return null;
     const lvl = this.careerSave.upgrades[id] ?? 0;
     if (lvl >= 3) return null;
-    if (!spendPounds(spec.costs[lvl])) return null;
+    const cost = getDiscountedCost(spec.costs[lvl], this.careerSave.reputation);
+    if (!spendPounds(cost)) return null;
     this.careerSave.upgrades[id] = lvl + 1;
     saveCareer(this.careerSave);
     return `Installed ${spec.name} Lv ${lvl + 1}!`;
@@ -175,7 +177,8 @@ export class GameSession {
     let msg: string;
     let kind: 'good' | 'info' = 'info';
     if (!owned) {
-      if (!spendPounds(locoSpec.cost)) return { ok: false, msg: '', kind: 'info' };
+      const cost = getDiscountedCost(locoSpec.cost, this.careerSave.reputation);
+      if (!spendPounds(cost)) return { ok: false, msg: '', kind: 'info' };
       this.careerSave.ownedLocos.push(locoSpec.id);
       msg = `Purchased ${locoSpec.name}!`;
       kind = 'good';

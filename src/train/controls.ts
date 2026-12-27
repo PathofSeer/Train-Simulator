@@ -36,16 +36,19 @@ export class TrainControls {
   private keyLocked = false;
   private onShovelCoal: () => void;
   private onModeChange?: (mode: ControlMode) => void;
+  private onModeCycle?: () => void;
   private onWhistleStart?: () => void;
   private prevGpButtons = new Map<number, boolean>();
 
   constructor(opts: {
     onShovelCoal: () => void;
     onModeChange?: (mode: ControlMode) => void;
+    onModeCycle?: () => void;
     onWhistleStart?: () => void;
   }) {
     this.onShovelCoal = opts.onShovelCoal;
     this.onModeChange = opts.onModeChange;
+    this.onModeCycle = opts.onModeCycle;
     this.onWhistleStart = opts.onWhistleStart;
 
     const saved = readStorageString(MODE_STORAGE_KEY);
@@ -241,7 +244,10 @@ export class TrainControls {
     }
 
     if (edgeX) this.triggerShovelCoal();
-    if (edgeY) this.toggleMode();
+    if (edgeY) {
+      if (this.onModeCycle) this.onModeCycle();
+      else this.toggleMode();
+    }
     return {
       whistle: !!gp.buttons[0]?.pressed, // A
       sanders: !!gp.buttons[5]?.pressed, // RB

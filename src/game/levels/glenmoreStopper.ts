@@ -45,5 +45,6 @@ export const GLENMORE_STOPPER: LevelDef = {
     silver: 75,
     gold: 90,
   },
+  rewardBonus: 100,
 };
 

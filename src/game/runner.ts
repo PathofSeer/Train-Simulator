@@ -1,3 +1,4 @@
+import { wrapMod } from '../world/noise';
 import type { RouteData } from '../world/routeData';
 import type { SteamPhysicsState } from '../train/physics';
 import { computeSignedStationOffset } from '../world/operationsLogic';
@@ -19,7 +20,9 @@ export interface LevelHudSnapshot {
   title: string;
   elapsedSec: number;
   bookedTimeSec: number;
+  paceDeltaSec: number | null;
   comfortPct: number;
+  comfortDropPulse: boolean;
   signedDistToFinishM: number;
   showApproachCountdown: boolean;
   activePrompt: { id: string; text: string } | null;
@@ -43,6 +46,7 @@ export class LevelRunner {
   public readonly level: LevelDef;
   public readonly startS: number;
   public readonly endS: number;
+  public readonly legLengthM: number;
   public readonly speedZones: ResolvedSpeedZone[];
   public readonly signals: ResolvedSignal[];
   public readonly comfort = new ComfortTracker();
@@ -55,8 +59,11 @@ export class LevelRunner {
   public spadCount = 0;
   public deerHit = false;
   public deerCleared = false;
+  public ghostDiscovered = false;
 
   private stopHoldSec = 0;
+  private lastComfortRef = 100;
+  private comfortPulseTimer = 0;
   private calloutsDone = new Set<string>();
   private seenPrompts: Set<string>;
   private activePrompt: { id: string; text: string } | null = null;
@@ -71,6 +78,7 @@ export class LevelRunner {
     const endSt = route.stations.find((x) => x.id === level.endStationId) ?? route.stations[1];
     this.startS = startSt.s;
     this.endS = endSt.s;
+    this.legLengthM = wrapMod(this.endS - this.startS, route.totalLength);
     this.endPlatformLen = endSt.platformLen;
     this.endStationName = endSt.name;
     this.speedZones = resolveLevelSpeedZones(level, route);
@@ -99,7 +107,10 @@ export class LevelRunner {
     this.spadCount = 0;
     this.deerHit = false;
     this.deerCleared = false;
+    this.ghostDiscovered = false;
     this.stopHoldSec = 0;
+    this.lastComfortRef = 100;
+    this.comfortPulseTimer = 0;
     this.calloutsDone.clear();
     this.activePrompt = null;
     this.comfort.reset();
@@ -115,6 +126,14 @@ export class LevelRunner {
 
   public recordDeerCleared(): void {
     if (!this.finished) this.deerCleared = true;
+  }
+
+  public recordGhostDiscovered(): void {
+    if (!this.finished) this.ghostDiscovered = true;
+  }
+
+  private getTimeAllowanceSec(): number {
+    return this.ghostDiscovered && this.level.events.some((e) => e.id === 'ghost') ? 40 : 0;
   }
 
   private callOnce(tag: string, line: string, cb: LevelRunnerCallbacks): void {
@@ -141,7 +160,17 @@ export class LevelRunner {
         this.elapsedSec += dt;
       }
 
+      const prevComfort = this.comfort.scorePct;
       this.comfort.step(dt, phys.accelMs2, phys.absSpeedMPH);
+      if (this.comfort.scorePct < prevComfort - 0.1) {
+        if (this.lastComfortRef - this.comfort.scorePct >= 1.5) {
+          this.comfortPulseTimer = 0.65;
+          this.lastComfortRef = this.comfort.scorePct;
+        }
+      } else {
+        this.lastComfortRef = this.comfort.scorePct;
+      }
+      this.comfortPulseTimer = Math.max(0, this.comfortPulseTimer - dt);
 
       if (phys.absSpeedMPH > limitMPH + 3) {
         this.overspeedSec += dt;
@@ -197,6 +226,7 @@ export class LevelRunner {
       }
 
       // Fusible plug fail condition (crown sheet ran dry with hot fire)
+      const timeAllowanceSec = this.getTimeAllowanceSec();
       if (phys.fusiblePlugBlown) {
         this.finished = true;
         this.result = scoreLevelRun({
@@ -211,6 +241,7 @@ export class LevelRunner {
           deerHit: this.deerHit,
           shovelsUsed: phys.shovelCount,
           overfireCount: phys.overfireCount,
+          timeAllowanceSec,
         });
         cb.onCallumSay(this.result.callumTip);
         cb.onFinish(this.result);
@@ -228,6 +259,7 @@ export class LevelRunner {
           deerHit: this.deerHit,
           shovelsUsed: phys.shovelCount,
           overfireCount: phys.overfireCount,
+          timeAllowanceSec,
         });
         cb.onCallumSay(this.result.callumTip);
         cb.onFinish(this.result);
@@ -250,6 +282,7 @@ export class LevelRunner {
             deerHit: this.deerHit,
             shovelsUsed: phys.shovelCount,
             overfireCount: phys.overfireCount,
+            timeAllowanceSec,
           });
           cb.onCallumSay(this.result.callumTip);
           cb.onFinish(this.result);
@@ -259,12 +292,20 @@ export class LevelRunner {
       }
     }
 
+    const allowance = this.getTimeAllowanceSec();
+    const progress = Math.max(0, Math.min(1, (this.legLengthM - signedDist) / Math.max(1, this.legLengthM)));
+    const paceDeltaSec = this.started && this.elapsedSec >= 8
+      ? this.elapsedSec - (this.level.bookedTimeSec + allowance) * progress
+      : null;
+
     return {
       levelId: this.level.id,
       title: this.level.title,
       elapsedSec: this.elapsedSec,
       bookedTimeSec: this.level.bookedTimeSec,
+      paceDeltaSec,
       comfortPct: Math.round(this.comfort.scorePct),
+      comfortDropPulse: this.comfortPulseTimer > 0,
       signedDistToFinishM: signedDist,
       showApproachCountdown: this.started && signedDist <= 500,
       activePrompt: this.activePrompt,

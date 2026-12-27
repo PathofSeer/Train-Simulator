@@ -879,6 +879,15 @@ body.acc-larger-ui .brass-btn { font-size: 12px; padding: 6px 10px; }
 .comfort-wrap { width: 96px; flex-shrink: 0; }
 #comfort-fill { background: linear-gradient(90deg, #4db86a, #7ee08f); }
 #comfort-fill.low { background: linear-gradient(90deg, #c94c38, #f09052); }
+#comfort-fill.pulse { animation: comfortPulse 0.45s ease-in-out infinite alternate; box-shadow: 0 0 8px rgba(255, 110, 82, 0.85); }
+@keyframes comfortPulse {
+  from { filter: brightness(1.0); }
+  to { filter: brightness(1.45); }
+}
+.pace-delta { margin-left: 5px; font-size: 10px; font-weight: bold; }
+.pace-delta.ahead { color: #7ee08f; }
+.pace-delta.behind { color: #ff8c7a; }
+.pace-delta.even { color: #f3d285; }
 .hud-banner.approach {
   background: rgba(24, 16, 8, 0.94);
   border-color: #f3d285;

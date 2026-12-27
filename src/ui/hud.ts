@@ -7,6 +7,7 @@ import type { SeasonId, TimeOfDayPreset } from '../world/atmosphere';
 import type { WeatherPreset } from '../world/weather';
 import type { MomentId } from '../career/moments';
 import { formatSignedStationDistance } from '../world/operationsLogic';
+import type { FiremanMode } from '../career/fireman';
 import type { LevelHudSnapshot } from '../game/runner';
 import type { GradientStripSample } from '../game/scoring';
 import { formatMMSS } from '../core/time';
@@ -102,6 +103,7 @@ export class DrivingHud implements Disposable {
   private ttPounds: HTMLElement;
   private ttDist: HTMLElement;
   private ttTime: HTMLElement;
+  private ttPace: HTMLElement;
   private ttGrade: HTMLElement;
   private ttBiome: HTMLElement;
   private ttSigDot: HTMLElement;
@@ -206,7 +208,7 @@ export class DrivingHud implements Disposable {
             </div>
             <div id="tt-body">
               <div class="tt-kv"><span class="tt-k">Distance</span><span id="tt-dist" class="tt-v">4.14 km</span></div>
-              <div class="tt-kv"><span class="tt-k">Due In</span><span id="tt-time" class="tt-v">4:10</span></div>
+              <div class="tt-kv"><span class="tt-k">Due In</span><span class="tt-v"><span id="tt-time">4:10</span><span id="tt-pace" class="pace-delta"></span></span></div>
               <div class="tt-kv"><span class="tt-k">Grade</span><span id="tt-grade" class="tt-v">LEVEL</span></div>
               <div class="tt-kv"><span class="tt-k">Biome</span><span id="tt-biome" class="tt-v">Loch Shore</span></div>
               <div id="tt-signal-row"><span id="tt-sig-dot" class="sig-dot green"></span><span id="tt-sig-text">Signal Clear</span></div>
@@ -219,7 +221,7 @@ export class DrivingHud implements Disposable {
         </div>
 
         <div id="top-right-bar">
-          <button id="btn-mode-toggle" class="brass-btn active" type="button" data-tip="Toggle Easy Mode (single lever) and Driver Mode (full steam controls)">Easy Mode</button>
+          <button id="btn-mode-toggle" class="brass-btn active" type="button" data-tip="Cycle driving mode: Easy → Driver + Callum → Full Manual">Easy Mode</button>
           <button id="btn-level-retry" class="brass-btn compact hidden" type="button" data-tip="Restart current level cleanly">Retry</button>
           <button id="btn-cam-cycle" class="brass-btn compact" type="button" data-tip="Cycle Camera (1–5)">Cam</button>
           <button id="btn-mobile-menu" class="brass-btn compact" type="button" aria-expanded="false" aria-controls="top-secondary-wrap" data-tip="More options">☰</button>
@@ -349,6 +351,7 @@ export class DrivingHud implements Disposable {
     this.ttPounds = root.querySelector('#tt-pounds')!;
     this.ttDist = root.querySelector('#tt-dist')!;
     this.ttTime = root.querySelector('#tt-time')!;
+    this.ttPace = root.querySelector('#tt-pace')!;
     this.ttGrade = root.querySelector('#tt-grade')!;
     this.ttBiome = root.querySelector('#tt-biome')!;
     this.ttSigDot = root.querySelector('#tt-sig-dot')!;
@@ -585,11 +588,18 @@ export class DrivingHud implements Disposable {
     this.capTimer = window.setTimeout(() => this.soundCaption.classList.add('hidden'), 2600);
   }
 
-  public setModeVisual(mode: ControlMode): void {
+  public setModeVisual(mode: ControlMode, firemanMode: FiremanMode = 'advisory'): void {
     const isEasy = mode === 'easy';
     this.easyPane.classList.toggle('hidden', !isEasy);
     this.driverPane.classList.toggle('hidden', isEasy);
-    setText(this.btnMode, isEasy ? 'Easy Mode' : 'Driver Mode');
+    const label = isEasy
+      ? 'Easy Mode'
+      : firemanMode === 'assisting'
+        ? 'Driver + Callum'
+        : firemanMode === 'off'
+          ? 'Driver (No AI)'
+          : 'Full Manual';
+    setText(this.btnMode, label);
     this.btnMode.classList.toggle('active', !isEasy);
   }
 
@@ -610,6 +620,18 @@ export class DrivingHud implements Disposable {
     const dueSec = d.level ? d.level.bookedTimeSec - d.level.elapsedSec : ops.countdownSec;
     setText(this.ttTime, formatMMSS(dueSec));
     this.ttTime.classList.toggle('late', dueSec < 0);
+    if (d.level && d.level.paceDeltaSec !== null) {
+      const pd = Math.round(d.level.paceDeltaSec);
+      const absPd = Math.abs(pd);
+      const mm = Math.floor(absPd / 60);
+      const ss = String(absPd % 60).padStart(2, '0');
+      const sign = pd > 0 ? '+' : pd < 0 ? '-' : '±';
+      setText(this.ttPace, `${sign}${mm}:${ss}`);
+      setClassName(this.ttPace, `pace-delta ${pd > 10 ? 'behind' : pd <= 5 ? 'ahead' : 'even'}`);
+    } else {
+      setText(this.ttPace, '');
+      setClassName(this.ttPace, 'pace-delta');
+    }
 
     if (Math.abs(d.gradePct) < 0.25) {
       setText(this.ttGrade, 'LEVEL');
@@ -653,6 +675,7 @@ export class DrivingHud implements Disposable {
       setText(this.comfortLbl, `${lvl.comfortPct}%`);
       setWidthPct(this.comfortFill, lvl.comfortPct);
       this.comfortFill.classList.toggle('low', lvl.comfortPct < 60);
+      this.comfortFill.classList.toggle('pulse', lvl.comfortDropPulse);
       updateGradientStrip(this.gradStrip, d.gradientAhead);
 
       if (lvl.showApproachCountdown && !lvl.finished) {

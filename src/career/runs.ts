@@ -253,3 +253,29 @@ export function saveCareer(save: CareerSave): void {
 export function getActiveLoco(save: CareerSave): LocoSpec {
   return LOCO_CATALOG.find((l) => l.id === save.activeLocoId) ?? LOCO_CATALOG[0];
 }
+
+export interface DriverRank {
+  title: string;
+  minRep: number;
+  discountPct: number;
+}
+
+const DRIVER_RANKS: DriverRank[] = [
+  { title: 'Royal Mail Master', minRep: 600, discountPct: 20 },
+  { title: 'Highland Express', minRep: 350, discountPct: 15 },
+  { title: 'Shed Driver', minRep: 150, discountPct: 10 },
+  { title: 'Relief Fireman', minRep: 0, discountPct: 0 },
+];
+
+export function getDriverRank(reputation: number): DriverRank {
+  for (const r of DRIVER_RANKS) {
+    if (reputation >= r.minRep) return r;
+  }
+  return DRIVER_RANKS[DRIVER_RANKS.length - 1];
+}
+
+export function getDiscountedCost(baseCost: number, reputation: number): number {
+  if (baseCost <= 0) return 0;
+  const rank = getDriverRank(reputation);
+  return Math.round(baseCost * (1 - rank.discountPct / 100));
+}

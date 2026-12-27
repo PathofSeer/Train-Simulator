@@ -171,6 +171,14 @@ export class AccessibilityModal {
     this.masterVal.textContent = `${Math.round(mixer.master * 100)}%`;
   }
 
+  public setFiremanMode(mode: FiremanMode): void {
+    this.settings.firemanMode = mode;
+    const fm = this.root.querySelector('#acc-fireman') as HTMLSelectElement | null;
+    if (fm) fm.value = mode;
+    this.save();
+    this.onChange({ ...this.settings });
+  }
+
   private load(): void {
     const saved = readStorageJSON<Partial<AccessibilitySettings>>(ACC_KEY);
     if (saved) this.settings = { ...this.settings, ...saved };

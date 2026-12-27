@@ -1,4 +1,4 @@
-import { CAREER_RUNS, type CareerRunDef, type CareerSave } from '../career/runs';
+import { CAREER_RUNS, getDriverRank, type CareerRunDef, type CareerSave } from '../career/runs';
 import { FULL_LEVEL_CATALOG } from '../game/levels/index';
 import type { LevelDef } from '../game/levelTypes';
 
@@ -57,18 +57,21 @@ export class LogbookModal {
   }
 
   public render(save: CareerSave, pounds: number): void {
-    this.repEl.textContent = `Rep ${Math.round(save.reputation)} • £${pounds}`;
+    const rank = getDriverRank(save.reputation);
+    const discTxt = rank.discountPct > 0 ? ` (${rank.discountPct}% Shed Disc.)` : '';
+    this.repEl.textContent = `${rank.title}${discTxt} • Rep ${Math.round(save.reputation)} • £${pounds}`;
     const levelsHtml = FULL_LEVEL_CATALOG.map((lvl) => {
       const m = save.medals[lvl.id];
       const best = save.bestScores[lvl.id];
       const medalBadge = m && m !== 'none' ? `<span class="medal-tag ${m}">${m.toUpperCase()}</span>` : '';
       const bestTxt = typeof best === 'number' ? ` • Best ${best}/100` : '';
+      const bonusTxt = (lvl.rewardBonus ?? 0) > 0 ? ` • +£${lvl.rewardBonus}` : '';
       return `
         <div class="log-run-card">
           <div class="log-run-top">
             <div>
               <strong>${lvl.title}</strong> ${medalBadge}
-              <div class="log-run-sub">${lvl.subtitle} • Booked ${fmtBooked(lvl.bookedTimeSec)}${bestTxt}</div>
+              <div class="log-run-sub">${lvl.subtitle} • Booked ${fmtBooked(lvl.bookedTimeSec)}${bonusTxt}${bestTxt}</div>
             </div>
             <button class="brass-btn active" data-level="${lvl.id}" type="button">Start Level</button>
           </div>
@@ -83,11 +86,15 @@ export class LogbookModal {
       const medalBadge = m && m !== 'none' ? `<span class="medal-tag ${m}">${m.toUpperCase()}</span>` : '';
       const bestTxt = typeof best === 'number' ? ` • Best ${best}/100` : '';
       const bonusTxt = r.rewardBonus > 0 ? ` • +£${r.rewardBonus}` : '';
+      const weights: string[] = [];
+      if (r.smoothWeight && r.smoothWeight !== 1) weights.push(`${r.smoothWeight}× Comfort`);
+      if (r.punctualityWeight && r.punctualityWeight !== 1) weights.push(`${r.punctualityWeight}× Punctuality`);
+      const weightBadges = weights.map((w) => `<span class="medal-tag silver">${w}</span>`).join(' ');
       return `
         <div class="log-run-card">
           <div class="log-run-top">
             <div>
-              <strong>${r.title}</strong> ${medalBadge}
+              <strong>${r.title}</strong> ${medalBadge} ${weightBadges}
               <div class="log-run-sub">${r.subtitle} • ${r.massTons}t${bonusTxt}${bestTxt}</div>
             </div>
             <button class="brass-btn active" data-run="${r.id}" type="button">${r.id === 'free' ? 'Drive' : 'Start Run'}</button>
@@ -101,9 +108,9 @@ export class LogbookModal {
       .map((e) => `<li>${e}</li>`).join('');
 
     this.bodyEl.innerHTML = `
-      <div class="modal-section-lbl">Highland Line Legs (Scored Levels — ${FULL_LEVEL_CATALOG.length})</div>
+      <div class="modal-section-lbl">1936 Highland Line Legs (${FULL_LEVEL_CATALOG.length})</div>
       <div class="log-runs-grid">${levelsHtml}</div>
-      <div class="modal-section-lbl" style="margin-top:10px;">1936 Timetable & Career Runs</div>
+      <div class="modal-section-lbl" style="margin-top:10px;">Special Timetabled Services & Free Roam</div>
       <div class="log-runs-grid">${runsHtml}</div>
       <div class="modal-section-lbl" style="margin-top:10px;">Recorded Highland Moments & Mysteries (${save.discoveredMoments.length}/5)</div>
       <ul class="log-entries">${entriesHtml}</ul>

@@ -226,6 +226,7 @@ class HighlandSteamApp implements GameLifecycle {
     this.hud.setActiveCamera(this.cameraRig.mode);
     this.reducedMotion = this.accessibility.settings.reducedMotion;
     this.callum.mode = this.accessibility.settings.firemanMode;
+    this.hud.setModeVisual(this.controls.mode, this.callum.mode);
     this.hud.setColorblindSignals(this.accessibility.settings.colorblindSignals);
     this.hud.setVisualCaptions(this.accessibility.settings.visualCaptions);
     this.routeMap.setColorblind(this.accessibility.settings.colorblindSignals);
@@ -363,17 +364,32 @@ class HighlandSteamApp implements GameLifecycle {
         }
       },
       onModeChange: (mode) => {
-        this.hud.setModeVisual(mode);
-        this.operations.showToast(
-          mode === 'easy'
-            ? 'Easy Mode — single lever & auto-fireman active.'
-            : 'Driver Mode — full regulator, cutoff, brake, coal & injector controls.',
-          'info',
-          3.2,
-        );
+        this.hud.setModeVisual(mode, this.callum.mode);
+        const desc = mode === 'easy'
+          ? 'Easy Mode — single lever & auto-fireman active.'
+          : this.callum.mode === 'assisting'
+            ? 'Driver + Callum — full levers while Callum tends fire & water.'
+            : this.callum.mode === 'off'
+              ? 'Driver (No AI) — full manual controls, Callum silent.'
+              : 'Full Manual — full regulator, cutoff, brake, coal & injector controls.';
+        this.operations.showToast(desc, 'info', 3.2);
       },
+      onModeCycle: () => this.cycleDrivingMode(),
       onWhistleStart: () => this.audio.unlock(),
     });
+  }
+
+  private cycleDrivingMode(): void {
+    if (this.controls.mode === 'easy') {
+      this.accessibility.setFiremanMode('assisting');
+      this.controls.setMode('driver');
+    } else if (this.callum.mode === 'assisting') {
+      this.accessibility.setFiremanMode('advisory');
+      this.hud.setModeVisual('driver', 'advisory');
+      this.operations.showToast('Full Manual — Callum advisory only; tend fire & water yourself.', 'info', 3.2);
+    } else {
+      this.controls.setMode('easy');
+    }
   }
 
   private syncPausedState(): void {
@@ -390,7 +406,10 @@ class HighlandSteamApp implements GameLifecycle {
 
     this.momentCallbacks = {
       onSpeak: (line) => this.sayCallum(line),
-      onDiscover: (id, entry) => this.session.recordMomentDiscovery(id, entry),
+      onDiscover: (id, entry) => {
+        this.session.recordMomentDiscovery(id, entry);
+        if (id === 'ghost') this.session.activeLevelRunner?.recordGhostDiscovered();
+      },
       onPenalty: (id, repLoss, msg) => {
         this.session.applyReputationPenalty(repLoss, msg);
         this.operations.showToast(msg, 'bad', 5.5);
@@ -467,6 +486,7 @@ class HighlandSteamApp implements GameLifecycle {
       onChange: (s) => {
         this.reducedMotion = s.reducedMotion;
         this.callum.mode = s.firemanMode;
+        this.hud.setModeVisual(this.controls.mode, s.firemanMode);
         this.hud.setColorblindSignals(s.colorblindSignals);
         this.hud.setVisualCaptions(s.visualCaptions);
         this.routeMap.setColorblind(s.colorblindSignals);
@@ -519,7 +539,7 @@ class HighlandSteamApp implements GameLifecycle {
         onJumpToS: (s, cam) => this.jumpToS(s, cam),
         onScrubS: (s) => this.jumpToS(s),
         onQualityChange: (id) => this.applyQuality(id),
-        onModeToggle: () => this.controls.toggleMode(),
+        onModeToggle: () => this.cycleDrivingMode(),
         onEasyLever: (v) => {
           if (v > 0) this.controls.emergencyBrake = false;
           this.controls.easyLever = v;

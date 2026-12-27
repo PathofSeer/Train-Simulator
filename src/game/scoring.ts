@@ -72,6 +72,7 @@ export interface ScoreRunInput {
   deerHit: boolean;
   shovelsUsed: number;
   overfireCount: number;
+  timeAllowanceSec?: number;
 }
 
 export function resolveMedal(total: number, medals: LevelDef['medals'], failed: boolean): MedalId {
@@ -120,7 +121,11 @@ function buildCallumTip(
     return `You stopped ${Math.round(input.stopOffsetM)} m short—ease off the brake at 10 MPH and coast cleanly to the board.`;
   }
   if (weakest === 'punctuality') {
-    const delta = input.elapsedSec - input.level.bookedTimeSec;
+    const allowance = input.timeAllowanceSec ?? 0;
+    const effectiveElapsed = input.elapsedSec > input.level.bookedTimeSec
+      ? Math.max(input.level.bookedTimeSec, input.elapsedSec - allowance)
+      : input.elapsedSec;
+    const delta = effectiveElapsed - input.level.bookedTimeSec;
     if (delta > 0) {
       return `About ${Math.round(delta)} s behind the book—hold closer to the posted limits along the open line.`;
     }
@@ -151,7 +156,11 @@ export function scoreLevelRun(input: ScoreRunInput): LevelScoreBreakdown {
   const absOff = Math.abs(input.stopOffsetM);
   const stopFrac = absOff <= 2 ? 1 : absOff >= 25 ? 0 : 1 - (absOff - 2) / 23;
 
-  const timeDeltaSec = input.elapsedSec - input.level.bookedTimeSec;
+  const allowance = input.timeAllowanceSec ?? 0;
+  const effectiveElapsed = input.elapsedSec > input.level.bookedTimeSec
+    ? Math.max(input.level.bookedTimeSec, input.elapsedSec - allowance)
+    : input.elapsedSec;
+  const timeDeltaSec = effectiveElapsed - input.level.bookedTimeSec;
   const absDelta = Math.abs(timeDeltaSec);
   const puncFrac = absDelta <= 15 ? 1 : absDelta >= 90 ? 0 : 1 - (absDelta - 15) / 75;
 

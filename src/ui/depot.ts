@@ -1,6 +1,8 @@
 import {
   LOCO_CATALOG,
   UPGRADE_CATALOG,
+  getDiscountedCost,
+  getDriverRank,
   type CareerSave,
   type LocoSpec,
   type UpgradeLevels,
@@ -80,13 +82,19 @@ export class DepotModal {
   public render(save: CareerSave, pounds: number): void {
     this.lastSave = save;
     this.lastPounds = pounds;
-    this.poundsEl.textContent = `£${pounds}`;
+    const rank = getDriverRank(save.reputation);
+    const discTxt = rank.discountPct > 0 ? ` • -${rank.discountPct}%` : '';
+    this.poundsEl.textContent = `${rank.title}${discTxt} • £${pounds}`;
+
+    const priceLabel = (base: number, disc: number) =>
+      disc < base ? `Buy £${disc} <small style="text-decoration:line-through;opacity:0.7;">£${base}</small>` : `Buy £${disc}`;
 
     if (this.activeTab === 'upgrades') {
       this.bodyEl.innerHTML = `<div class="log-runs-grid">${UPGRADE_CATALOG.map((u) => {
         const lvl = save.upgrades[u.id] ?? 0;
         const max = lvl >= 3;
-        const cost = max ? 0 : u.costs[lvl];
+        const baseCost = max ? 0 : u.costs[lvl];
+        const cost = max ? 0 : getDiscountedCost(baseCost, save.reputation);
         const canBuy = !max && pounds >= cost;
         return `
           <div class="log-run-card">
@@ -97,7 +105,7 @@ export class DepotModal {
                 ${u.tradeOff ? `<div class="log-run-desc" style="margin:2px 0 0;color:#f3c485;">Trade-off: ${u.tradeOff}</div>` : ''}
               </div>
               <button class="brass-btn${canBuy ? ' active' : ''}" data-upg="${u.id}" ${max || !canBuy ? 'disabled' : ''} type="button">
-                ${max ? 'MAX' : `Buy £${cost}`}
+                ${max ? 'MAX' : priceLabel(baseCost, cost)}
               </button>
             </div>
           </div>
@@ -111,7 +119,8 @@ export class DepotModal {
       this.bodyEl.innerHTML = `<div class="log-runs-grid">${LOCO_CATALOG.map((l) => {
         const owned = save.ownedLocos.includes(l.id);
         const active = save.activeLocoId === l.id;
-        const canBuy = !owned && pounds >= l.cost;
+        const cost = getDiscountedCost(l.cost, save.reputation);
+        const canBuy = !owned && pounds >= cost;
         const swatch = `#${l.boilerHex.toString(16).padStart(6, '0')}`;
         return `
           <div class="log-run-card">
@@ -124,7 +133,7 @@ export class DepotModal {
                 </div>
               </div>
               <button class="brass-btn${active || canBuy ? ' active' : ''}" data-loco="${l.id}" ${!owned && !canBuy ? 'disabled' : ''} type="button">
-                ${active ? 'Active' : owned ? 'Select' : `Buy £${l.cost}`}
+                ${active ? 'Active' : owned ? 'Select' : priceLabel(l.cost, cost)}
               </button>
             </div>
             <p class="log-run-desc">${l.desc}</p>
