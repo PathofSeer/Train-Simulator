@@ -48,6 +48,7 @@ function createTerrainBiomeMaterial(
       uGrass: { value: textures.grass.map },
       uPeat: { value: textures.peat.map },
       uRock: { value: textures.rock.map },
+      uRockNormal: { value: textures.rock.normalMap },
       uSnow: { value: textures.snow.map },
       uSunDir: { value: sunDir.clone().normalize() },
       uSunColor: { value: new THREE.Color(0xffdfa6) },
@@ -78,6 +79,7 @@ function createTerrainBiomeMaterial(
       uniform sampler2D uGrass;
       uniform sampler2D uPeat;
       uniform sampler2D uRock;
+      uniform sampler2D uRockNormal;
       uniform sampler2D uSnow;
       uniform vec3 uSunDir;
       uniform vec3 uSunColor;
@@ -116,6 +118,29 @@ function createTerrainBiomeMaterial(
         // Exposed Scottish granite cliffs + high alpine crags
         float rockMask = clamp((1.0 - smoothstep(0.56, 0.84, slope)) + smoothstep(168.0, 245.0, y) * 0.44, 0.0, 1.0);
 
+        // Phase 10: triplanar rock sampling & sign-aware Whiteout normal relief on steep cliffs
+        vec3 litN = n;
+        if (rockMask > 0.08) {
+          vec3 bw = pow(abs(n), vec3(4.0));
+          bw /= (bw.x + bw.y + bw.z + 1e-4);
+          vec2 uvX = vWorldPos.zy * 0.022;
+          vec2 uvY = uv * 0.9;
+          vec2 uvZ = vWorldPos.xy * 0.022;
+          vec3 rx = texture2D(uRock, uvX).rgb;
+          vec3 rz = texture2D(uRock, uvZ).rgb;
+          rockCol = rx * bw.x + rockCol * bw.y + rz * bw.z;
+
+          vec3 nx = texture2D(uRockNormal, uvX).xyz * 2.0 - 1.0;
+          vec3 ny = texture2D(uRockNormal, uvY).xyz * 2.0 - 1.0;
+          vec3 nz = texture2D(uRockNormal, uvZ).xyz * 2.0 - 1.0;
+          // Sign-aware Whiteout/UDN blend so opposite gorge walls are never inverted
+          vec3 tX = vec3(0.0, nx.y, nx.x * sign(n.x));
+          vec3 tY = vec3(ny.x, 0.0, ny.y * sign(n.y));
+          vec3 tZ = vec3(nz.x * sign(n.z), nz.y, 0.0);
+          vec3 nRock = normalize(n + (tX * bw.x + tY * bw.y + tZ * bw.z) * 0.85);
+          litN = normalize(mix(n, nRock, rockMask));
+        }
+
         // Crisp wind-rippled snowline on Cairn Summit + dynamic Winter / snow weather accumulation
         float alpineSnow = smoothstep(150.0, 182.0, y) * smoothstep(0.46, 0.74, slope);
         float weatherSnow = uSnowCover * smoothstep(0.52, 0.84, slope) * (0.72 + 0.28 * sin(vWorldPos.x * 0.015 + vWorldPos.z * 0.013));
@@ -146,11 +171,13 @@ function createTerrainBiomeMaterial(
         float shoreMask = clamp(max(shoreL, shoreS), 0.0, 1.0);
         albedo = mix(albedo, rockCol * vec3(1.08, 0.98, 0.84), shoreMask * 0.65);
 
-        albedo = mix(albedo, rockCol * 1.18, rockMask);
+        // Subtle gorge/slope cavity shading on steep rock faces
+        float cavity = mix(0.76, 1.0, smoothstep(0.28, 0.88, slope));
+        albedo = mix(albedo, rockCol * 1.18 * cavity, rockMask);
         albedo = mix(albedo, snowCol * 1.12, snowMask);
 
-        float ndl = max(dot(n, normalize(uSunDir)), 0.0);
-        vec3 hemi = mix(uHemiGround, uHemiSky, n.y * 0.5 + 0.5);
+        float ndl = max(dot(litN, normalize(uSunDir)), 0.0);
+        vec3 hemi = mix(uHemiGround, uHemiSky, litN.y * 0.5 + 0.5);
         vec3 liftedAlbedo = albedo + vec3(0.035, 0.042, 0.024) * (1.0 - snowMask);
         vec3 lit = liftedAlbedo * (hemi * 1.32 + uSunColor * ndl * 1.06);
 

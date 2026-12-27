@@ -6,11 +6,20 @@ export interface PBRSet {
   roughnessMap: THREE.Texture;
 }
 
+export interface AlbedoOnlySet {
+  map: THREE.Texture;
+}
+
+export interface AlbedoNormalSet {
+  map: THREE.Texture;
+  normalMap: THREE.Texture;
+}
+
 export interface WorldTextures {
-  grass: PBRSet;
-  peat: PBRSet;
-  rock: PBRSet;
-  snow: PBRSet;
+  grass: AlbedoOnlySet;
+  peat: AlbedoOnlySet;
+  rock: AlbedoNormalSet;
+  snow: AlbedoOnlySet;
   ballast: PBRSet;
   masonry: PBRSet;
   sleeper: PBRSet;
@@ -110,16 +119,31 @@ function makeSmokeSprite(): THREE.CanvasTexture {
   return t;
 }
 
+async function loadAlbedoOnly(baseName: string, fallbackHex: string, maxAniso: number): Promise<AlbedoOnlySet> {
+  const base = `${import.meta.env.BASE_URL}assets/textures/${baseName}`;
+  const map = await loadTex(`${base}_albedo.png`, true, fallbackHex, maxAniso);
+  return { map };
+}
+
+async function loadAlbedoNormal(baseName: string, fallbackHex: string, maxAniso: number): Promise<AlbedoNormalSet> {
+  const base = `${import.meta.env.BASE_URL}assets/textures/${baseName}`;
+  const [map, normalMap] = await Promise.all([
+    loadTex(`${base}_albedo.png`, true, fallbackHex, maxAniso),
+    loadTex(`${base}_normal.png`, false, '#8080ff', maxAniso),
+  ]);
+  return { map, normalMap };
+}
+
 export async function loadWorldTextures(renderer: THREE.WebGLRenderer): Promise<WorldTextures> {
   const maxAniso = renderer.capabilities.getMaxAnisotropy();
   const [
     grass, peat, rock, snow, ballast, masonry, sleeper,
     locoGreen, castIron, agedBrass, cabMahogany, coachCrimson, coalPile,
   ] = await Promise.all([
-    loadPBRSet('grass_meadow', '#5b733f', maxAniso),
-    loadPBRSet('peat_moor', '#664a46', maxAniso),
-    loadPBRSet('granite_rock', '#7e786e', maxAniso),
-    loadPBRSet('snow_alpine', '#e5ecf2', maxAniso),
+    loadAlbedoOnly('grass_meadow', '#5b733f', maxAniso),
+    loadAlbedoOnly('peat_moor', '#664a46', maxAniso),
+    loadAlbedoNormal('granite_rock', '#7e786e', maxAniso),
+    loadAlbedoOnly('snow_alpine', '#e5ecf2', maxAniso),
     loadPBRSet('ballast', '#635c54', maxAniso),
     loadPBRSet('stone_masonry', '#9f8e76', maxAniso),
     loadPBRSet('sleeper_wood', '#4a3423', maxAniso),

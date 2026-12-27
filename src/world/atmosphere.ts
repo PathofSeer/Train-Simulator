@@ -130,7 +130,6 @@ const SEASON_PALETTES: Record<SeasonId, { grass: number; peat: number; foliage: 
 
 export interface AtmosphereSystem {
   skyDome: THREE.Mesh;
-  clouds: THREE.Group;
   sunShafts: THREE.Group;
   state: AtmosphereState;
   setTimePreset(preset: TimeOfDayPreset): void;
@@ -141,8 +140,8 @@ export interface AtmosphereSystem {
 }
 
 export function createAtmosphereSystem(
-  softSprite: THREE.CanvasTexture,
-  cloudCount = 12
+  _softSprite?: THREE.CanvasTexture,
+  _cloudCount = 12
 ): AtmosphereSystem {
   const skyGeo = new THREE.SphereGeometry(1850, 32, 22);
   const skyMat = new THREE.ShaderMaterial({
@@ -156,7 +155,8 @@ export function createAtmosphereSystem(
       uHorizonColor: { value: new THREE.Color(0xe6baa0) },
       uSunColor: { value: new THREE.Color(0xffd2a1) },
       uStarOpacity: { value: 0.08 },
-      uAuroraOpacity: { value: 0.0 }, // Ready for Milestone 6 Northern Lights!
+      uAuroraOpacity: { value: 0.0 },
+      uCloudCover: { value: 0.42 },
       uTime: { value: 0 },
     },
     vertexShader: /* glsl */ `
@@ -175,6 +175,7 @@ export function createAtmosphereSystem(
       uniform vec3 uSunColor;
       uniform float uStarOpacity;
       uniform float uAuroraOpacity;
+      uniform float uCloudCover;
       uniform float uTime;
       varying vec3 vWorldDir;
 
@@ -184,14 +185,26 @@ export function createAtmosphereSystem(
         return fract(p.x * p.y);
       }
 
+      float vnoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        float a = hash21(i);
+        float b = hash21(i + vec2(1.0, 0.0));
+        float c = hash21(i + vec2(0.0, 1.0));
+        float d = hash21(i + vec2(1.0, 1.0));
+        return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+      }
+
       void main() {
         vec3 d = normalize(vWorldDir);
+        vec3 sunDir = normalize(uSunDir);
         float h = clamp(d.y, 0.0, 1.0);
         vec3 col = mix(uHorizonColor, uMidColor, smoothstep(0.0, 0.26, h));
         col = mix(col, uTopColor, smoothstep(0.22, 0.86, h));
 
         // Soft low-sun atmospheric glow & controlled crisp disc (avoids white clipping)
-        float sunAmt = max(dot(d, normalize(uSunDir)), 0.0);
+        float sunAmt = max(dot(d, sunDir), 0.0);
         col += uSunColor * pow(sunAmt, 7.0) * 0.16;
         col += uSunColor * pow(sunAmt, 24.0) * 0.12;
         float sunDisc = smoothstep(0.9965, 0.9996, sunAmt);
@@ -223,6 +236,20 @@ export function createAtmosphereSystem(
           col += aurCol * ribbon * shimmer * curtain * uAuroraOpacity * 1.05;
         }
 
+        // Phase 10: 2-octave wind-drifted procedural fBM clouds (0 extra draw calls)
+        if (d.y > 0.04) {
+          vec2 cUV = d.xz / (d.y + 0.18) * 1.35 + vec2(uTime * 0.0085, uTime * 0.0032);
+          float fbm = vnoise(cUV) * 0.66 + vnoise(cUV * 2.15 + vec2(3.7, -2.1)) * 0.34;
+          float thresh = mix(0.66, 0.32, clamp(uCloudCover, 0.0, 1.0));
+          float density = smoothstep(thresh, thresh + 0.26, fbm);
+          float horizonFade = smoothstep(0.04, 0.22, d.y);
+          float nightFade = 1.0 - smoothstep(0.25, 0.85, uStarOpacity) * 0.82;
+          float silver = pow(sunAmt, 4.0) * 0.55;
+          vec3 cBase = mix(uHorizonColor * 1.04, vec3(0.96, 0.95, 0.92), 0.42);
+          vec3 cLit = cBase + uSunColor * silver;
+          col = mix(col, cLit, density * horizonFade * nightFade * (0.36 + uCloudCover * 0.42));
+        }
+
         gl_FragColor = vec4(col, 1.0);
       }
     `,
@@ -230,28 +257,6 @@ export function createAtmosphereSystem(
   const skyDome = new THREE.Mesh(skyGeo, skyMat);
   skyDome.frustumCulled = false;
   skyDome.renderOrder = -100;
-
-  // Soft Highland clouds tinted dynamically by time of day & weather
-  const clouds = new THREE.Group();
-  const cloudMats: THREE.SpriteMaterial[] = [];
-  for (let i = 0; i < cloudCount; i++) {
-    const mat = new THREE.SpriteMaterial({
-      map: softSprite,
-      color: i % 3 === 0 ? 0xfff0df : 0xe4e9ee,
-      transparent: true,
-      opacity: 0.20 + (i % 4) * 0.04,
-      depthWrite: false,
-      fog: false,
-    });
-    cloudMats.push(mat);
-    const sp = new THREE.Sprite(mat);
-    const a = (i / cloudCount) * Math.PI * 2 + (i % 3) * 0.14;
-    const r = 1020 + (i % 3) * 210;
-    sp.position.set(Math.cos(a) * r, 340 + (i % 4) * 52, Math.sin(a) * r);
-    const s = 240 + (i % 3) * 75;
-    sp.scale.set(s, s * 0.26, 1);
-    clouds.add(sp);
-  }
 
   // Lightweight crepuscular god-ray sun shafts with soft edge & vertical fade
   const sunShafts = new THREE.Group();
@@ -425,15 +430,11 @@ export function createAtmosphereSystem(
     state.seasonFoliageTint.lerp(targetFoliage, sLerp);
     state.seasonSnowBias = lerp(state.seasonSnowBias, sp.snowBias, Math.min(1, dt * 2.2));
 
-    // Tint clouds gently to match sky warmth
-    for (let i = 0; i < cloudMats.length; i++) {
-      cloudMats[i].color.copy(skyMat.uniforms.uHorizonColor.value).lerp(cB.setHex(0xffffff), 0.35);
-      cloudMats[i].opacity = (0.16 + (i % 4) * 0.04) * (1 + overcast * 0.85) * (state.starOpacity > 0.7 ? 0.32 : 1);
-    }
+    // Update procedural sky-dome cloud coverage
+    skyMat.uniforms.uCloudCover.value = clamp(0.28 + overcast * 0.72, 0.25, 1.0);
 
     // Position sky dome & dawn/golden crepuscular sun shafts
     skyDome.position.copy(cameraPos);
-    clouds.rotation.y += dt * 0.0016;
     const shaftVis = lerp(k0.shafts, k1.shafts, t) * (1 - rainAmount * 0.85) * (inTunnel ? 0 : 1);
     state.sunShaftOpacity = shaftVis;
     sunShafts.visible = shaftVis > 0.04;
@@ -449,7 +450,6 @@ export function createAtmosphereSystem(
 
   return {
     skyDome,
-    clouds,
     sunShafts,
     state,
     setTimePreset,

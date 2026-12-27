@@ -167,7 +167,7 @@ class HighlandSteamApp implements GameLifecycle {
 
     this.atmosphere = createAtmosphereSystem(textures.softSprite, this.isMobile ? 8 : 14);
     this.weather = new WeatherSystem(this.qualityId, textures.softSprite);
-    this.scene.add(this.atmosphere.skyDome, this.atmosphere.clouds, this.atmosphere.sunShafts, this.weather.group);
+    this.scene.add(this.atmosphere.skyDome, this.atmosphere.sunShafts, this.weather.group);
 
     this.hemi = new THREE.HemisphereLight(0xadc2dc, 0x5c4c42, 1.05);
     this.sun = new THREE.DirectionalLight(0xffd2a1, 1.55);
