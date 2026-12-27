@@ -207,20 +207,65 @@ buildSet('snow_alpine', SIZE, 3.2, (u, v) => {
   };
 });
 
-// 5. Crushed Granite Railway Ballast
-buildSet('ballast', SIZE, 8.5, (u, v) => {
-  const stone = tileNoise(u, v, 48, 307);
-  const stone2 = tileNoise(u, v, 96, 331);
+// Periodic tileable Worley/Voronoi (returns edge distance f2 - f1 and cell ID)
+function tileWorley(u, v, freq, seed) {
+  const x = u * freq;
+  const y = v * freq;
+  const cx = Math.floor(x);
+  const cy = Math.floor(y);
+  let d1 = 9;
+  let d2 = 9;
+  let cellId = 0;
+  for (let oy = -1; oy <= 1; oy++) {
+    for (let ox = -1; ox <= 1; ox++) {
+      const ix = (((cx + ox) % freq) + freq) % freq;
+      const iy = (((cy + oy) % freq) + freq) % freq;
+      const px = cx + ox + hash2(ix, iy, seed) * 0.86 + 0.07;
+      const py = cy + oy + hash2(ix, iy, seed + 17) * 0.86 + 0.07;
+      const dx = px - x;
+      const dy = py - y;
+      const dist = dx * dx + dy * dy;
+      if (dist < d1) {
+        d2 = d1;
+        d1 = dist;
+        cellId = hash2(ix, iy, seed + 53);
+      } else if (dist < d2) {
+        d2 = dist;
+      }
+    }
+  }
+  const f1 = Math.sqrt(d1);
+  const f2 = Math.sqrt(d2);
+  return { edge: Math.min(1, (f2 - f1) * 1.45), id: cellId };
+}
+
+// 5. Fractured Voronoi Crushed Granite Railway Ballast (with centerline oil/soot/rust stain)
+buildSet('ballast', SIZE, 11.5, (u, v) => {
+  const c1 = tileWorley(u, v, 20, 307);
+  const c2 = tileWorley(u, v, 36, 331);
+  const grain = tileNoise(u, v, 128, 359);
   const stain = tileFbm(u, v, 6, 3, 349);
-  const h = stone * 0.55 + stone2 * 0.45;
-  const lum = lerp(62, 136, h) * lerp(0.8, 1.05, stain);
-  const warm = (stone - 0.5) * 18;
+  const bevel = Math.min(1, c1.edge * 1.8) * 0.68 + Math.min(1, c2.edge * 2.0) * 0.32;
+  const h = bevel * 0.72 + c1.id * 0.16 + grain * 0.12;
+  const tone = lerp(74, 152, c1.id * 0.55 + c2.id * 0.25 + grain * 0.20) * lerp(0.56, 1.06, bevel) * lerp(0.84, 1.06, stain);
+  const warm = (c1.id - 0.45) * 24;
+
+  // Dark oil/soot/rust centerline stain running along the track bed (u ~= 0.36..0.64)
+  const centerDist = Math.abs(u - 0.5);
+  const centerMask = Math.max(0, Math.min(1, 1 - (centerDist - 0.04) / 0.14));
+  const oilVar = 0.65 + 0.35 * tileFbm(u * 2, v * 0.8, 8, 3, 379);
+  const oil = centerMask * centerMask * oilVar * 0.52;
+  const rust = centerMask * Math.max(0, tileFbm(u * 4, v * 1.5, 10, 2, 397) - 0.42) * 0.65;
+
+  const r = tone + warm;
+  const g = tone - 2;
+  const b = tone - 8 - warm * 0.35;
   return {
-    r: lum + warm,
-    g: lum - 2,
-    b: lum - 8 - warm * 0.3,
+    r: lerp(r * (1 - oil), 88, rust * 0.48),
+    g: lerp(g * (1 - oil * 1.08), 54, rust * 0.48),
+    b: lerp(b * (1 - oil * 1.15), 36, rust * 0.48),
     h,
-    rough: lerp(0.82, 0.98, 1 - stone2 * 0.3),
+    rough: lerp(lerp(0.76, 0.98, 1 - c2.id * 0.3), 0.58, oil * 0.65),
   };
 });
 
@@ -273,25 +318,23 @@ buildSet('sleeper_wood', SIZE, 6.0, (u, v) => {
   };
 });
 
-// 8. Weathered Brunswick Green Locomotive Steel (riveted sheet seams & soot streaks)
-buildSet('loco_green', SIZE, 5.2, (u, v) => {
+// 8. Neutral Weathered Riveted Locomotive Steel (tints cleanly across all 4 Depot liveries!)
+buildSet('loco_green', SIZE, 6.2, (u, v) => {
   const grime = tileFbm(u, v, 8, 4, 601);
   const streak = tileFbm(u * 3.0, v * 0.6, 10, 3, 619);
   const micro = tileNoise(u, v, 96, 631);
-  // Subtle panel seam + rivets
+  // Crisp panel seam + rivet rows
   const px = (u * 2) % 1;
   const py = (v * 2) % 1;
-  const nearSeam = Math.min(px, 1 - px) < 0.012 || Math.min(py, 1 - py) < 0.012;
-  const rivetX = Math.abs(((u * 24) % 1) - 0.5);
-  const rivetY = Math.abs(((v * 24) % 1) - 0.5);
-  const rivet = ((Math.min(px, 1 - px) < 0.045 && Math.min(px, 1 - px) > 0.022 && rivetY < 0.16 && rivetX < 0.22)
-    || (Math.min(py, 1 - py) < 0.045 && Math.min(py, 1 - py) > 0.022 && rivetX < 0.16 && rivetY < 0.22));
-  const soot = Math.max(0, (streak - 0.52) * 1.45);
-  const h = 0.5 + (nearSeam ? -0.26 : 0) + (rivet ? 0.28 : 0) + (micro - 0.5) * 0.08 + (grime - 0.5) * 0.12;
-  const r = lerp(22, 46, grime) * (1 - soot * 0.35);
-  const g = lerp(64, 104, grime) * (1 - soot * 0.42);
-  const b = lerp(42, 68, grime) * (1 - soot * 0.38);
-  return { r, g, b, h, rough: lerp(0.32, 0.72, soot * 0.65 + (1 - grime) * 0.35) };
+  const nearSeam = Math.min(px, 1 - px) < 0.011 || Math.min(py, 1 - py) < 0.011;
+  const rivetX = Math.abs(((u * 28) % 1) - 0.5);
+  const rivetY = Math.abs(((v * 28) % 1) - 0.5);
+  const rivet = ((Math.min(px, 1 - px) < 0.042 && Math.min(px, 1 - px) > 0.020 && rivetY < 0.16 && rivetX < 0.22)
+    || (Math.min(py, 1 - py) < 0.042 && Math.min(py, 1 - py) > 0.020 && rivetX < 0.16 && rivetY < 0.22));
+  const soot = Math.max(0, (streak - 0.52) * 1.4);
+  const h = 0.5 + (nearSeam ? -0.32 : 0) + (rivet ? 0.34 : 0) + (micro - 0.5) * 0.07 + (grime - 0.5) * 0.10;
+  const lum = lerp(206, 246, grime) * (nearSeam ? 0.72 : 1.0) * (rivet ? 1.06 : 1.0) * (1 - soot * 0.24);
+  return { r: lum, g: lum, b: lum, h, rough: lerp(0.28, 0.66, soot * 0.65 + (1 - grime) * 0.35) };
 });
 
 // 9. Oily Hammered Dark Cast Iron (smokebox, cylinders, backhead, firebox doors)
@@ -341,23 +384,46 @@ buildSet('cab_mahogany', SIZE, 4.8, (u, v) => {
   };
 });
 
-// 12. 1936 Crimson Lake Passenger Coach Panelling (with cream-gold belt wear)
-buildSet('coach_crimson', SIZE, 4.0, (u, v) => {
+// 12. 1936 Crimson Lake Passenger Coach Panelling (double gold/black waist lining + lower grime)
+buildSet('coach_crimson', SIZE, 4.5, (u, v) => {
   const wear = tileFbm(u, v, 8, 4, 967);
   const micro = tileNoise(u, v, 96, 983);
-  const line = Math.abs(v - 0.18) < 0.014 || Math.abs(v - 0.82) < 0.014;
-  const h = 0.5 + (micro - 0.5) * 0.12 + (wear - 0.5) * 0.1;
-  if (line) return { r: 220, g: 184, b: 96, h: h + 0.12, rough: 0.32 };
+  const seam = Math.min((u * 6) % 1, 1 - ((u * 6) % 1)) < 0.012;
+  const goldLine = Math.abs(v - 0.10) < 0.012 || Math.abs(v - 0.16) < 0.008 || Math.abs(v - 0.88) < 0.011;
+  const blackPin = Math.abs(v - 0.13) < 0.008 || Math.abs(v - 0.85) < 0.007;
+  const skirtGrime = Math.max(0, (v - 0.72) / 0.28) * 0.32 * (0.6 + 0.4 * wear);
+  const h = 0.5 + (micro - 0.5) * 0.10 + (wear - 0.5) * 0.08 + (seam ? -0.22 : 0);
+  if (goldLine) return { r: 224, g: 186, b: 92, h: h + 0.10, rough: 0.28 };
+  if (blackPin) return { r: 28, g: 24, b: 22, h: h + 0.04, rough: 0.42 };
   return {
-    r: lerp(108, 152, wear),
-    g: lerp(24, 42, wear),
-    b: lerp(20, 34, wear),
+    r: lerp(96, 138, wear) * (1 - skirtGrime) * (seam ? 0.78 : 1.0),
+    g: lerp(20, 34, wear) * (1 - skirtGrime) * (seam ? 0.78 : 1.0),
+    b: lerp(18, 30, wear) * (1 - skirtGrime) * (seam ? 0.78 : 1.0),
     h,
-    rough: lerp(0.34, 0.66, 1 - wear * 0.45),
+    rough: lerp(0.30, 0.62, skirtGrime + (1 - wear) * 0.35),
   };
 });
 
-// 13. Faceted Matte Anthracite Coal Pile
+// 13. 1936 Weathered Cream Upper Coach Panelling (compartment seams & eaves shadow)
+buildSet('coach_cream', SIZE, 4.0, (u, v) => {
+  const wear = tileFbm(u, v, 8, 3, 991);
+  const micro = tileNoise(u, v, 96, 997);
+  const doorSeam = Math.min((u * 6) % 1, 1 - ((u * 6) % 1)) < 0.011;
+  const eaveGrime = Math.max(0, (0.14 - v) / 0.14) * 0.22;
+  const goldTrim = Math.abs(v - 0.94) < 0.012;
+  const h = 0.5 + (micro - 0.5) * 0.06 + (doorSeam ? -0.24 : 0);
+  if (goldTrim) return { r: 214, g: 174, b: 84, h: h + 0.08, rough: 0.32 };
+  const tone = (1 - eaveGrime) * (doorSeam ? 0.80 : 1.0);
+  return {
+    r: lerp(224, 240, wear) * tone,
+    g: lerp(210, 226, wear) * tone,
+    b: lerp(180, 198, wear) * tone,
+    h,
+    rough: lerp(0.34, 0.58, eaveGrime + (1 - wear) * 0.28),
+  };
+});
+
+// 14. Faceted Matte Anthracite Coal Pile
 buildSet('coal_pile', SIZE, 11.5, (u, v) => {
   const c1 = tileNoise(u, v, 24, 1013);
   const c2 = tileNoise(u, v, 56, 1031);

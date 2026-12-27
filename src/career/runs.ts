@@ -34,7 +34,7 @@ export const LOCO_CATALOG: LocoSpec[] = [
     name: 'Highland No. 42',
     wheelArr: '4-6-0 Mixed',
     cost: 0,
-    boilerHex: 0xdcf0e2,
+    boilerHex: 0x1e4d33,
     cabWoodHex: 0xffffff,
     plateTitle: 'HIGHLAND NO. 42',
     plateSub: 'CALEDONIAN • 1936',

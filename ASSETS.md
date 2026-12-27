@@ -12,7 +12,7 @@ Generated locally via deterministic periodic-noise generator (`scripts/generate-
 | Peat Moor & Heather | `peat_moor_{albedo,normal,roughness}.png` | 512×512 | Albedo (sRGB), Tangent Normal, Roughness | `scripts/generate-pbr-textures.mjs` (original procedural) | CC0 / Public Domain |
 | Scottish Granite Rock | `granite_rock_{albedo,normal,roughness}.png` | 512×512 | Albedo (sRGB), Tangent Normal, Roughness | `scripts/generate-pbr-textures.mjs` (original procedural) | CC0 / Public Domain |
 | Alpine Summit Snow | `snow_alpine_{albedo,normal,roughness}.png` | 512×512 | Albedo (sRGB), Tangent Normal, Roughness | `scripts/generate-pbr-textures.mjs` (original procedural) | CC0 / Public Domain |
-| Crushed Granite Ballast | `ballast_{albedo,normal,roughness}.png` | 512×512 | Albedo (sRGB), Tangent Normal, Roughness | `scripts/generate-pbr-textures.mjs` (original procedural) | CC0 / Public Domain |
+| Crushed Granite Ballast | `ballast_{albedo,normal,roughness}.png` | 512×512 | Albedo (sRGB), Tangent Normal, Roughness | `scripts/generate-pbr-textures.mjs` (Voronoi angular granite + centerline oil/soot stain) | CC0 / Public Domain |
 | Ashlar Sandstone Masonry | `stone_masonry_{albedo,normal,roughness}.png` | 512×512 | Albedo (sRGB), Tangent Normal, Roughness | `scripts/generate-pbr-textures.mjs` (original procedural) | CC0 / Public Domain |
 | Creosoted Sleeper Timber | `sleeper_wood_{albedo,normal,roughness}.png` | 512×512 | Albedo (sRGB), Tangent Normal, Roughness | `scripts/generate-pbr-textures.mjs` (original procedural) | CC0 / Public Domain |
 
@@ -20,11 +20,12 @@ Generated locally via deterministic periodic-noise generator (`scripts/generate-
 
 | Material Set | Files | Resolution | Channels | Source | License |
 | --- | --- | --- | --- | --- | --- |
-| Weathered Brunswick Green | `loco_green_{albedo,normal,roughness}.png` | 512×512 | Albedo (sRGB), Tangent Normal, Roughness | `scripts/generate-pbr-textures.mjs` (riveted steel seams & soot) | CC0 / Public Domain |
+| Neutral Riveted Steel Livery Base | `loco_green_{albedo,normal,roughness}.png` | 512×512 | Albedo (sRGB), Tangent Normal, Roughness | `scripts/generate-pbr-textures.mjs` (high-value tintable steel, rivet rows & soot) | CC0 / Public Domain |
 | Oily Hammered Cast Iron | `cast_iron_{albedo,normal,roughness}.png` | 512×512 | Albedo (sRGB), Tangent Normal, Roughness | `scripts/generate-pbr-textures.mjs` (original procedural) | CC0 / Public Domain |
 | Aged Locomotive Brass | `aged_brass_{albedo,normal,roughness}.png` | 512×512 | Albedo (sRGB), Tangent Normal, Roughness | `scripts/generate-pbr-textures.mjs` (brushed patina) | CC0 / Public Domain |
 | Varnished Cab Mahogany | `cab_mahogany_{albedo,normal,roughness}.png` | 512×512 | Albedo (sRGB), Tangent Normal, Roughness | `scripts/generate-pbr-textures.mjs` (plank grain) | CC0 / Public Domain |
-| 1936 Coach Crimson Lake | `coach_crimson_{albedo,normal,roughness}.png` | 512×512 | Albedo (sRGB), Tangent Normal, Roughness | `scripts/generate-pbr-textures.mjs` (gold-lined panelling) | CC0 / Public Domain |
+| 1936 Coach Crimson Lake | `coach_crimson_{albedo,normal,roughness}.png` | 512×512 | Albedo (sRGB), Tangent Normal, Roughness | `scripts/generate-pbr-textures.mjs` (double gold/black waist lining & lower grime) | CC0 / Public Domain |
+| 1936 Coach Cream Upper Panel | `coach_cream_{albedo,normal,roughness}.png` | 512×512 | Albedo (sRGB), Tangent Normal, Roughness | `scripts/generate-pbr-textures.mjs` (weathered cream lacquer, door seams & eaves shadow) | CC0 / Public Domain |
 | Anthracite Coal Pile | `coal_pile_{albedo,normal,roughness}.png` | 512×512 | Albedo (sRGB), Tangent Normal, Roughness | `scripts/generate-pbr-textures.mjs` (faceted glint) | CC0 / Public Domain |
 
 ## Milestone 4: Local Hybrid Audio Assets (`public/assets/audio/`)

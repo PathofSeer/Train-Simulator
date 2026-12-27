@@ -28,6 +28,7 @@ export interface WorldTextures {
   agedBrass: PBRSet;
   cabMahogany: PBRSet;
   coachCrimson: PBRSet;
+  coachCream: PBRSet;
   coalPile: PBRSet;
   softSprite: THREE.CanvasTexture;
   smokeSprite: THREE.CanvasTexture;
@@ -138,7 +139,7 @@ export async function loadWorldTextures(renderer: THREE.WebGLRenderer): Promise<
   const maxAniso = renderer.capabilities.getMaxAnisotropy();
   const [
     grass, peat, rock, snow, ballast, masonry, sleeper,
-    locoGreen, castIron, agedBrass, cabMahogany, coachCrimson, coalPile,
+    locoGreen, castIron, agedBrass, cabMahogany, coachCrimson, coachCream, coalPile,
   ] = await Promise.all([
     loadAlbedoOnly('grass_meadow', '#5b733f', maxAniso),
     loadAlbedoOnly('peat_moor', '#664a46', maxAniso),
@@ -147,11 +148,12 @@ export async function loadWorldTextures(renderer: THREE.WebGLRenderer): Promise<
     loadPBRSet('ballast', '#635c54', maxAniso),
     loadPBRSet('stone_masonry', '#9f8e76', maxAniso),
     loadPBRSet('sleeper_wood', '#4a3423', maxAniso),
-    loadPBRSet('loco_green', '#1d4d32', maxAniso),
+    loadPBRSet('loco_green', '#d8dad6', maxAniso),
     loadPBRSet('cast_iron', '#2d2f33', maxAniso),
     loadPBRSet('aged_brass', '#cfa042', maxAniso),
     loadPBRSet('cab_mahogany', '#5c2a15', maxAniso),
     loadPBRSet('coach_crimson', '#7a1f1a', maxAniso),
+    loadPBRSet('coach_cream', '#eadcc0', maxAniso),
     loadPBRSet('coal_pile', '#26262a', maxAniso),
   ]);
 
@@ -168,6 +170,7 @@ export async function loadWorldTextures(renderer: THREE.WebGLRenderer): Promise<
     agedBrass,
     cabMahogany,
     coachCrimson,
+    coachCream,
     coalPile,
     softSprite: makeSoftSprite(),
     smokeSprite: makeSmokeSprite(),
