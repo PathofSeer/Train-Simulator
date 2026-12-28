@@ -1,8 +1,8 @@
 # Highland Steam 1936 — Progress Log
 
 ## Current Status
-- **Active phase:** Phase 11 — shared PBR lighting, hero 1936 train (5 carriages) & grounded track (**complete**)
-- **Next phase:** Phase 12 — Highland world cohesion (lineside heather/gorse flora, hillside tree grounding, terrain/boulder polish)
+- **Active phase:** Phase 12 — gameplay truth, input hygiene & first-run loop (**complete**)
+- **Next phase:** Phase 13 — PBR lighting, shader color-space parity & hero train fixes
 
 ## Phase History
 
@@ -161,3 +161,39 @@
 - **Depot livery switch visual check** across all 4 locomotives (`Highland No. 42`, `Caledonian Express No. 123`, `Ben Nevis Mogul No. 88`, `Golden Sovereign No. 1`) confirming tender matches locomotive cleanly
 - **Confirm zero `PCFSoftShadowMap` deprecation warnings** in real browser DevTools console (sandbox webview HUD only surfaces errors)
 - **Audio & controls**: valve-gear/exhaust sync visually vs. chuff cadence, touch controls, gamepad `Y` 3-state cycle, and postcard PNG export
+
+### Phase 12: gameplay truth, input hygiene & first-run loop
+- **Unify 3D `STOP` board, speed limits/boards & braking-board disposal** (`c44ab5e`): Exported `STOP_BOARD_LOCAL_Z = -9.0`, `resolveSpeedLimitAtS()`, and `buildScriptedSpeedBoardSpecs()` in `src/world/operationsLogic.ts`. Moved physical 3D `STOP` boards to `z = -9.0 m` (aligning loco nose at `-9.08 m` with `st.s` `0 m` stop mark). Added `speedBonusMPH` sync on `LevelRunner` and passed `level.defaultLimitMPH` into `RailwayOperations.setScriptedLevel()` so HUD limits, 3D speed boards, and level scoring stay identical (including wrapped `s = 0` zones). Suppressed Free Roam `-£40`/`-£5` cash fines inside `scriptedMode` and added `disposeGroupChildren()` to eliminate braking-board/speed-board GPU leaks on retry.
+- **Input hygiene, pause gating, Easy `Space` ramp & Callum cooldown** (`500a006`): Added `setPaused()`/`isInputBlocked()` and changed Easy Mode `Space` clamp from `[-1, 0]` to `[-1, 1]` in `src/train/controls.ts` so braking smoothly eases off power. Added `setPaused()` on `SteamAudioEngine`, `timeSinceShovelSec >= 6.5` cooldown on assisting `CallumFireman`, `window` `blur` cleanup + pause/photo-look guards in `src/app/inputBinder.ts`, `closeAllModals()`, `onCabLeanToggle` toast feedback, and `isPaused` gating for `cab.update`, `cameraRig.update`, and `audio.update` in `src/main.ts`.
+- **Sight-glass water truth, alert split & Free Roam shed repair** (`0a2d9e4`): Added `SteamPhysics.repairFusiblePlug()` (keeping `refillSupplies()` non-repairing), `#btn-shed-repair` in Free Roam, dedicated `#boiler-banner` separated from `#slip-banner` so wheelslip can never mask critical water/crown-sheet/air warnings, and bound the HUD water bar to grade-sloshed `waterGlassPct` with `▴`/`▾` slosh indicators.
+- **Leg 1 default boot, `spiral_ascent` `465 s` & Next-Leg chaining** (`f7c76e1`): Raised `SPIRAL_ASCENT.bookedTimeSec` from `420 → 465 s`, exported `getNextFullLevel()`, narrowed short-stop auto-finish to `signedDist <= 28 m` (allowing forward creep from early stops), added `#res-next` / `onNextLeg` to `ResultsModal` (chaining Legs 1→5), and defaulted normal boots (`/` without `?dev=1`, `?freeroam=1`, or `?level=`) straight into **Leg 1 ("The Glenmore Stopper")**.
+- **Tests**: Added `tests/phase12.test.ts` (6 new headless contract tests — **56/56 passing**).
+
+#### Before → After Autopilot & Sim Deltas
+| Probe / Autopilot | Before Phase 12 (Phase 11) | After Phase 12 | Delta |
+| --- | --- | --- | --- |
+| `phase4` `glenmore_stopper` | `93 Gold`, `309.18 s`, `4.17 s` over | **`93 Gold`, `309.18 s`, `4.89 m` short, `100%` comfort, `11` shovels** | Unchanged |
+| `phase6` `glenmore_stopper` | `95 Gold`, `316 s`, `+5.0 m` | **`95 Gold`, `316 s`, `+5.0 m`, `99%` comfort** | Unchanged |
+| `phase6` `peat_moor_run` | `94 Gold`, `291 s`, `+4.8 m` | **`94 Gold`, `313 s`, `+4.8 m`, `97%` comfort** | Same score/medal (`0` SPADs) |
+| `phase6` `spiral_ascent` | `82–88 Silver`, `474 s` vs `420 s` | **`94 Gold`, `493 s` vs `465 s`, `+3.5 m`, `99%` comfort** | **+6 to +12 pts (Silver → Gold)** |
+| `phase6` `summit_descent` | `93 Gold`, `251 s`, `+4.9 m` | **`93 Gold`, `251 s`, `+4.9 m`, `100%` comfort** | Unchanged |
+| `phase6` `harbour_loop` | `93 Gold`, `197 s`, `+5.0 m` | **`93 Gold`, `197 s`, `+5.0 m`, `100%` comfort** | Unchanged |
+| `npm run sim` Full-Power Easy Lap | `843.0 s`, `54.2 / 87.5 MPH` | **`843.0 s`, `54.2 / 87.5 MPH`** | Identical |
+
+## Verification Summary (End of Phase 12)
+- `npm run typecheck:all`: passed (zero errors across `src/`, `tests/`, `scripts/`).
+- `npm run build`: passed (`dist/assets/index-DKTFAmgy.js` `915.59 kB` / `246.33 kB` gzip, `index-B7xUsQGB.css` `24.57 kB`).
+- `npm test`: **56/56 passed** (`0` failed, `0` skipped).
+- `npm run sim`: passed deterministically (identical to Phase 11 baseline).
+- Browser check (`http://localhost:4173`, `0` non-audio console errors; expected `403` on `/assets/audio/*.wav` in sandbox):
+  - Default `/` at `1280×720` DOM verified straight into **Leg 1 ("The Glenmore Stopper — Booked 5:00")** (`#level-hud-strip`, `#btn-level-retry`, `#prompt-banner`, `20 MPH` plaque, `#onboarding-hint`/`#btn-shed-repair`/`#boiler-banner` hidden); desktop screenshot captured at `770×433` (`?quality=low`, software WebGL compositor timed out at `1280×720`). Note: existing narrow-desktop `770px` `Log` button overlap against `#level-hud-strip`/`#onboarding-hint` remains scheduled for Phase 17 UI polish.
+  - Mobile `390×844` `/` verified clean zero-overlap Leg 1 HUD layout with gradient strip, Comfort, `Retry`, prompt banner, and sight-glass `WATER 78%`.
+  - `?dev=1&s=5784&cam=chase&time=golden&wx=clear` verified Free Roam + `Inspect` button AND visually confirmed the 3D white/red `STOP` board now stands right beside the locomotive front buffer beam at Glenmore Bridge (`DISTANCE: 0 m`).
+  - `?freeroam=1` at `1280×720` verified clean Free Roam launch without dev drawer (`#btn-dev-toggle` & `#dev-drawer` absent).
+
+## Manual Checks Still Needed (User)
+- **Audio pause & resume feel** when opening/closing Logbook, Depot, Map, Settings, Photo Mode, and Results Modal
+- **Easy Mode `Space` braking feel** (smooth ramp down from full power without sudden jerk) and **Driver Mode `Digit1` cab lean-out toast**
+- **Real-device frame rate & draw-call stats** on desktop `1280×720` and mobile `390×844`, plus **touch controls & gamepad `Y`/pause behavior**
+- **Full end-to-end Leg 1 → Next Leg → Leg 5 chaining** and **Free Roam Shed Repair** after a downhill fusible-plug blowout
+
