@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "vite --port 5173 --host 0.0.0.0",
     "build": "tsc && vite build",
+    "start": "node server.mjs",
     "preview": "vite preview --port 4173 --host 0.0.0.0",
     "assets": "node scripts/generate-pbr-textures.mjs",
     "test": "node --import tsx --test tests/*.test.ts",
