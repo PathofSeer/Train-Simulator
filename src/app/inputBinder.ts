@@ -24,6 +24,8 @@ export interface InputBinderDeps {
   onCabQuickTap(id: CabControlId): void;
   onCabWhistleRelease(): void;
   onHoverTip(tip: string | null, x: number, y: number): void;
+  isPaused?(): boolean;
+  isLookAllowedWhenPaused?(): boolean;
 }
 
 /**
@@ -50,6 +52,7 @@ export class InputBinder implements Disposable {
     window.addEventListener('keydown', this.onUnlockOnce, { passive: true });
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('blur', this.onBlur);
     deps.canvas.addEventListener('pointerdown', this.onPointerDown);
     window.addEventListener('pointermove', this.onPointerMove);
     window.addEventListener('pointerup', this.onPointerEnd);
@@ -73,22 +76,39 @@ export class InputBinder implements Disposable {
     window.removeEventListener('keydown', this.onUnlockOnce);
   };
 
+  private readonly onBlur = (): void => {
+    this.deps.cameraRig.heldDroneKeys.clear();
+    this.activeLookPtrId = null;
+    if (this.activeCabCtrl?.id === 'whistle') {
+      this.deps.onCabWhistleRelease();
+    }
+    this.activeCabPtrId = null;
+    this.activeCabCtrl = null;
+    this.deps.onHoverTip(null, 0, 0);
+  };
+
   private readonly onKeyDown = (e: KeyboardEvent): void => {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
-    this.deps.cameraRig.heldDroneKeys.add(e.code);
-    if (e.code === 'Digit1') {
-      if (this.deps.cameraRig.mode === 'cab') {
-        const leaning = this.deps.cameraRig.toggleCabLeanOut();
-        this.deps.onCabLeanToggle?.(leaning);
-      } else {
-        this.deps.onSetCameraMode('cab');
-      }
+    const paused = Boolean(this.deps.isPaused?.());
+    const lookAllowed = !paused || Boolean(this.deps.isLookAllowedWhenPaused?.());
+    if (!paused) {
+      this.deps.cameraRig.heldDroneKeys.add(e.code);
     }
-    else if (e.code === 'Digit2') this.deps.onSetCameraMode('chase');
-    else if (e.code === 'Digit3') this.deps.onSetCameraMode('trackside');
-    else if (e.code === 'Digit4') this.deps.onSetCameraMode('drone');
-    else if (e.code === 'Digit5') this.deps.onSetCameraMode('passenger');
-    else if (e.code === 'KeyP') this.deps.onTogglePhoto();
+    if (lookAllowed) {
+      if (e.code === 'Digit1') {
+        if (this.deps.cameraRig.mode === 'cab') {
+          const leaning = this.deps.cameraRig.toggleCabLeanOut();
+          this.deps.onCabLeanToggle?.(leaning);
+        } else {
+          this.deps.onSetCameraMode('cab');
+        }
+      }
+      else if (e.code === 'Digit2') this.deps.onSetCameraMode('chase');
+      else if (e.code === 'Digit3') this.deps.onSetCameraMode('trackside');
+      else if (e.code === 'Digit4') this.deps.onSetCameraMode('drone');
+      else if (e.code === 'Digit5') this.deps.onSetCameraMode('passenger');
+    }
+    if (e.code === 'KeyP') this.deps.onTogglePhoto();
     else if (e.code === 'KeyL') this.deps.onToggleLogbook();
     else if (e.code === 'KeyD' && this.deps.cameraRig.mode !== 'drone') this.deps.onToggleDepot();
     else if (e.code === 'KeyM') this.deps.onToggleMap();
@@ -100,16 +120,20 @@ export class InputBinder implements Disposable {
   };
 
   private readonly onPointerDown = (e: PointerEvent): void => {
-    const hit = this.raycastCab(e.clientX, e.clientY);
-    if (hit && this.activeCabPtrId === null) {
-      this.activeCabPtrId = e.pointerId;
-      this.activeCabCtrl = hit;
-      this.cabPtrX = e.clientX;
-      this.cabPtrY = e.clientY;
-      this.deps.onHoverTip(hit.tip, e.clientX, e.clientY);
-      this.deps.onCabQuickTap(hit.id);
-      return;
+    const paused = Boolean(this.deps.isPaused?.());
+    if (!paused) {
+      const hit = this.raycastCab(e.clientX, e.clientY);
+      if (hit && this.activeCabPtrId === null) {
+        this.activeCabPtrId = e.pointerId;
+        this.activeCabCtrl = hit;
+        this.cabPtrX = e.clientX;
+        this.cabPtrY = e.clientY;
+        this.deps.onHoverTip(hit.tip, e.clientX, e.clientY);
+        this.deps.onCabQuickTap(hit.id);
+        return;
+      }
     }
+    if (paused && !this.deps.isLookAllowedWhenPaused?.()) return;
     if (this.activeLookPtrId !== null) return;
     this.activeLookPtrId = e.pointerId;
     this.ptrX = e.clientX;
@@ -117,7 +141,8 @@ export class InputBinder implements Disposable {
   };
 
   private readonly onPointerMove = (e: PointerEvent): void => {
-    if (e.pointerId === this.activeCabPtrId && this.activeCabCtrl) {
+    const paused = Boolean(this.deps.isPaused?.());
+    if (!paused && e.pointerId === this.activeCabPtrId && this.activeCabCtrl) {
       const dx = e.clientX - this.cabPtrX;
       const dy = e.clientY - this.cabPtrY;
       this.cabPtrX = e.clientX;
@@ -126,7 +151,7 @@ export class InputBinder implements Disposable {
       this.deps.onHoverTip(this.activeCabCtrl.tip, e.clientX, e.clientY);
       return;
     }
-    if (e.pointerId === this.activeLookPtrId) {
+    if ((!paused || this.deps.isLookAllowedWhenPaused?.()) && e.pointerId === this.activeLookPtrId) {
       const dx = e.clientX - this.ptrX;
       const dy = e.clientY - this.ptrY;
       this.ptrX = e.clientX;
@@ -134,7 +159,7 @@ export class InputBinder implements Disposable {
       this.deps.cameraRig.applyLookDrag(dx, dy);
       return;
     }
-    if (e.pointerType === 'mouse' && this.deps.cameraRig.mode === 'cab') {
+    if (!paused && e.pointerType === 'mouse' && this.deps.cameraRig.mode === 'cab') {
       const hit = this.raycastCab(e.clientX, e.clientY);
       if (hit) {
         this.deps.canvas.style.cursor = 'pointer';
@@ -171,6 +196,7 @@ export class InputBinder implements Disposable {
     window.removeEventListener('keydown', this.onUnlockOnce);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('blur', this.onBlur);
     this.deps.canvas.removeEventListener('pointerdown', this.onPointerDown);
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('pointerup', this.onPointerEnd);

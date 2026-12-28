@@ -53,7 +53,7 @@ export class CallumFireman {
 
     // Assisting mode actively tends firebox, damper & injector
     if (this.mode === 'assisting') {
-      if (st.coalBed < 54) {
+      if (st.coalBed < 54 && st.timeSinceShovelSec >= 6.5) {
         cb.onShovel();
         this.say('assist_coal', "Stokin' up the grate, driver—good fire ahead of the bank.", 14, cb);
       }

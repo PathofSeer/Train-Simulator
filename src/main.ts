@@ -263,16 +263,29 @@ class HighlandSteamApp implements GameLifecycle {
       getPhysicsState: () => this.physics.state,
       onUnlockAudio: () => this.audio.unlock(),
       onSetCameraMode: (m) => this.setCameraMode(m),
-      onTogglePhoto: () => this.photoMode.toggle(),
-      onToggleLogbook: () => this.logbook.toggle(this.session.careerSave, this.operations.pounds),
-      onToggleDepot: () => this.depot.toggle(this.session.careerSave, this.operations.pounds),
-      onToggleMap: () => this.routeMap.toggle(),
-      onCloseModals: () => {
-        if (this.photoMode.isOpen) this.photoMode.setOpen(false);
-        if (this.logbook.isOpen) this.logbook.setOpen(false);
-        if (this.depot.isOpen) this.depot.setOpen(false);
-        if (this.routeMap.isOpen) this.routeMap.setOpen(false);
-        if (this.accessibility.isOpen) this.accessibility.setOpen(false);
+      onTogglePhoto: () => {
+        if (!this.photoMode.isOpen) this.closeAllModals('photo');
+        this.photoMode.toggle();
+      },
+      onToggleLogbook: () => {
+        if (!this.logbook.isOpen) this.closeAllModals('logbook');
+        this.logbook.toggle(this.session.careerSave, this.operations.pounds);
+      },
+      onToggleDepot: () => {
+        if (!this.depot.isOpen) this.closeAllModals('depot');
+        this.depot.toggle(this.session.careerSave, this.operations.pounds);
+      },
+      onToggleMap: () => {
+        if (!this.routeMap.isOpen) this.closeAllModals('map');
+        this.routeMap.toggle();
+      },
+      onCloseModals: () => this.closeAllModals(),
+      onCabLeanToggle: (leaning) => {
+        this.operations.showToast(
+          leaning ? 'Cab View: Leaning Out (press 1 for interior)' : 'Cab View: Inside Footplate (press 1 to lean out)',
+          'info',
+          2.4,
+        );
       },
       onCabQuickTap: (id) => this.handleCabQuickTap(id),
       onCabWhistleRelease: () => {
@@ -281,6 +294,8 @@ class HighlandSteamApp implements GameLifecycle {
         this.controls.setWhistle(false);
       },
       onHoverTip: (tip, x, y) => this.hud.setFloatingTip(tip, x, y),
+      isPaused: () => this.isPaused,
+      isLookAllowedWhenPaused: () => this.photoMode.isOpen,
     });
 
     this.devTools = new DevTools({
@@ -401,6 +416,15 @@ class HighlandSteamApp implements GameLifecycle {
     }
   }
 
+  private closeAllModals(except?: 'photo' | 'logbook' | 'depot' | 'map' | 'access' | 'results'): void {
+    if (except !== 'photo' && this.photoMode.isOpen) this.photoMode.setOpen(false);
+    if (except !== 'logbook' && this.logbook.isOpen) this.logbook.setOpen(false);
+    if (except !== 'depot' && this.depot.isOpen) this.depot.setOpen(false);
+    if (except !== 'map' && this.routeMap.isOpen) this.routeMap.setOpen(false);
+    if (except !== 'access' && this.accessibility.isOpen) this.accessibility.setOpen(false);
+    if (except !== 'results' && this.resultsModal.isOpen) this.resultsModal.setOpen(false);
+  }
+
   private syncPausedState(): void {
     this.isPaused = this.photoMode.isOpen
       || this.logbook.isOpen
@@ -408,6 +432,8 @@ class HighlandSteamApp implements GameLifecycle {
       || this.resultsModal.isOpen
       || this.routeMap.isOpen
       || this.accessibility.isOpen;
+    this.controls?.setPaused(this.isPaused);
+    this.audio?.setPaused(this.isPaused);
   }
 
   private initUiModals(): void {
@@ -525,11 +551,26 @@ class HighlandSteamApp implements GameLifecycle {
       {
         onCameraChange: (m) => this.setCameraMode(m),
         onCameraCycle: () => this.hud.setActiveCamera(this.cameraRig.cycle(this.physics.state.s)),
-        onPhotoModeToggle: () => this.photoMode.toggle(),
-        onLogbookToggle: () => this.logbook.toggle(this.session.careerSave, this.operations.pounds),
-        onDepotToggle: () => this.depot.toggle(this.session.careerSave, this.operations.pounds),
-        onMapToggle: () => this.routeMap.toggle(),
-        onAccessToggle: () => this.accessibility.toggle(),
+        onPhotoModeToggle: () => {
+          if (!this.photoMode.isOpen) this.closeAllModals('photo');
+          this.photoMode.toggle();
+        },
+        onLogbookToggle: () => {
+          if (!this.logbook.isOpen) this.closeAllModals('logbook');
+          this.logbook.toggle(this.session.careerSave, this.operations.pounds);
+        },
+        onDepotToggle: () => {
+          if (!this.depot.isOpen) this.closeAllModals('depot');
+          this.depot.toggle(this.session.careerSave, this.operations.pounds);
+        },
+        onMapToggle: () => {
+          if (!this.routeMap.isOpen) this.closeAllModals('map');
+          this.routeMap.toggle();
+        },
+        onAccessToggle: () => {
+          if (!this.accessibility.isOpen) this.closeAllModals('access');
+          this.accessibility.toggle();
+        },
         onTriggerMoment: (id) => this.moments.triggerMoment(
           id,
           (s) => this.jumpToS(s),
@@ -933,11 +974,11 @@ class HighlandSteamApp implements GameLifecycle {
     this.track.setRailWetness(wx.railWetness);
     this.vegetation.setSeasonAndWeather(atm.seasonFoliageTint, wx.snowCover, wx.windStrength, dt);
 
-    this.cab.update(dt, this.physics.state, ctrl.sanders, ctrl.injector, ctrl.whistle, sp.inTunnel, wx.rainAmount);
+    this.cab.update(this.isPaused ? 0 : dt, this.physics.state, ctrl.sanders, ctrl.injector, ctrl.whistle, sp.inTunnel, wx.rainAmount);
     this.steam.update(this.isPaused ? 0 : dt, this.loco, this.physics.state, ctrl.whistle, sp.inTunnel, sp.pos.y, this.locoVelWorld);
 
     this.cameraRig.update(
-      dt,
+      this.isPaused ? 0 : dt,
       this.camera,
       sp,
       this.basisMat,
@@ -946,33 +987,35 @@ class HighlandSteamApp implements GameLifecycle {
       this.reducedMotion,
     );
 
-    const whistlePull = this.cabWhistlePull > 0.04 ? this.cabWhistlePull : (ctrl.whistle ? 1.0 : 0);
-    let dopplerRatio = 1.0;
-    if (this.cameraRig.mode === 'trackside' && this.physics.state.absSpeedMPH > 0.5) {
-      this.tmpToCam.subVectors(this.camera.position, sp.pos);
-      const dist = this.tmpToCam.length();
-      if (dist > 1) {
-        this.tmpToCam.multiplyScalar(1 / dist);
-        const radialVel = this.locoVelWorld.dot(this.tmpToCam);
-        dopplerRatio = clamp(343 / Math.max(250, 343 - radialVel), 0.86, 1.16);
+    if (!this.isPaused) {
+      const whistlePull = this.cabWhistlePull > 0.04 ? this.cabWhistlePull : (ctrl.whistle ? 1.0 : 0);
+      let dopplerRatio = 1.0;
+      if (this.cameraRig.mode === 'trackside' && this.physics.state.absSpeedMPH > 0.5) {
+        this.tmpToCam.subVectors(this.camera.position, sp.pos);
+        const dist = this.tmpToCam.length();
+        if (dist > 1) {
+          this.tmpToCam.multiplyScalar(1 / dist);
+          const radialVel = this.locoVelWorld.dot(this.tmpToCam);
+          dopplerRatio = clamp(343 / Math.max(250, 343 - radialVel), 0.86, 1.16);
+        }
       }
+      this.audio.update({
+        dt,
+        phys: this.physics.state,
+        whistlePull,
+        inTunnel: sp.inTunnel,
+        onBridge: sp.onBridge,
+        isCabCam: this.cameraRig.mode === 'cab',
+        isTracksideCam: this.cameraRig.mode === 'trackside',
+        curvature: sp.curvature,
+        elevM: sp.pos.y,
+        fireboxOpen: this.cab.isFireboxOpen(),
+        sandersOn: ctrl.sanders,
+        dopplerRatio,
+        rainAmount: wx.rainAmount,
+        windStrength: wx.windStrength,
+      });
     }
-    this.audio.update({
-      dt,
-      phys: this.physics.state,
-      whistlePull,
-      inTunnel: sp.inTunnel,
-      onBridge: sp.onBridge,
-      isCabCam: this.cameraRig.mode === 'cab',
-      isTracksideCam: this.cameraRig.mode === 'trackside',
-      curvature: sp.curvature,
-      elevM: sp.pos.y,
-      fireboxOpen: this.cab.isFireboxOpen(),
-      sandersOn: ctrl.sanders,
-      dopplerRatio,
-      rainAmount: wx.rainAmount,
-      windStrength: wx.windStrength,
-    });
 
     const fog = this.scene.fog as THREE.FogExp2;
     const weatherFogBoost = 1 + wx.mistAmount * 0.65 + wx.rainAmount * 0.55 + wx.snowAmount * 0.72;

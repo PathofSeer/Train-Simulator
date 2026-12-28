@@ -115,10 +115,18 @@ export class SteamAudioEngine {
     this.applyBusGains();
   }
 
+  private paused = false;
+
+  public setPaused(paused: boolean): void {
+    if (this.paused === paused) return;
+    this.paused = paused;
+    this.applyBusGains();
+  }
+
   private applyBusGains(): void {
     if (!this.ctx || !this.masterGain || !this.steamBus || !this.whistleBus || !this.envBus) return;
     const now = this.ctx.currentTime;
-    const m = (this.mixer.muted || this.hidden) ? 0 : this.mixer.master;
+    const m = (this.mixer.muted || this.hidden || this.paused) ? 0 : this.mixer.master;
     this.masterGain.gain.setTargetAtTime(m, now, 0.04);
     this.steamBus.gain.setTargetAtTime(this.mixer.steam, now, 0.05);
     this.whistleBus.gain.setTargetAtTime(this.mixer.whistle, now, 0.05);

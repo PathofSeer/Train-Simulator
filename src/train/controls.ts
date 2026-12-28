@@ -34,6 +34,7 @@ export class TrainControls {
 
   private heldKeys = new Set<string>();
   private keyLocked = false;
+  private paused = false;
   private onShovelCoal: () => void;
   private onModeChange?: (mode: ControlMode) => void;
   private onModeCycle?: () => void;
@@ -59,6 +60,18 @@ export class TrainControls {
     window.addEventListener('blur', this.clearHeld);
     window.addEventListener('gamepadconnected', this.handleGamepadConnected);
     window.addEventListener('gamepaddisconnected', this.handleGamepadDisconnected);
+  }
+
+  private isInputBlocked(): boolean {
+    return this.keyLocked || this.paused;
+  }
+
+  public setPaused(paused: boolean): void {
+    this.paused = paused;
+    if (paused) {
+      this.heldKeys.clear();
+      this.whistle = false;
+    }
   }
 
   public setDroneInputLocked(locked: boolean): void {
@@ -117,14 +130,14 @@ export class TrainControls {
   }
 
   public update(dt: number, absSpeedMPH: number): ControlsSnapshot {
-    if (absSpeedMPH >= 1.2 && !this.onboardingComplete) {
+    if (!this.paused && absSpeedMPH >= 1.2 && !this.onboardingComplete) {
       this.onboardingComplete = true;
     }
 
     let keyWhistle = false;
     let keySanders = false;
-    // Keyboard continuous adjustments (disabled while Drone WASD free-fly is active)
-    if (!this.keyLocked) {
+    // Keyboard continuous adjustments (disabled while Drone WASD free-fly or modal pause is active)
+    if (!this.isInputBlocked()) {
       const k = this.heldKeys;
       if (this.mode === 'easy') {
         if (k.has('KeyW') || k.has('ArrowUp')) {
@@ -135,7 +148,7 @@ export class TrainControls {
           this.easyLever = clamp(this.easyLever - dt * 0.95, -1, 1);
         }
         if (k.has('Space')) {
-          this.easyLever = clamp(this.easyLever - dt * 1.4, -1, 0);
+          this.easyLever = clamp(this.easyLever - dt * 1.4, -1, 1);
         }
         if (k.has('KeyB')) {
           this.emergencyBrake = false;
@@ -163,12 +176,16 @@ export class TrainControls {
       keySanders = k.has('KeyX');
     }
 
-    // Gamepad API polling (control mutations skipped while keyLocked)
+    // Gamepad API polling (control mutations skipped while keyLocked or paused)
     const gpState = this.pollGamepad(dt);
 
     // Combined pass so ui / keyboard / gamepad never fight or leave stuck toggles
-    this.setWhistle(this.uiWhistleHeld || keyWhistle || gpState.whistle);
-    this.sanders = this.uiSandersOn || keySanders || gpState.sanders;
+    if (this.paused) {
+      this.setWhistle(false);
+    } else {
+      this.setWhistle(this.uiWhistleHeld || keyWhistle || gpState.whistle);
+      this.sanders = this.uiSandersOn || keySanders || gpState.sanders;
+    }
 
     return {
       mode: this.mode,
@@ -212,7 +229,7 @@ export class TrainControls {
     const edgeX = edge(2); // X (Shovel coal)
     const edgeY = edge(3); // Y (Toggle Easy/Driver mode)
 
-    if (this.keyLocked) {
+    if (this.isInputBlocked()) {
       return { whistle: false, sanders: false };
     }
 
@@ -256,12 +273,13 @@ export class TrainControls {
 
   private handleKeyDown = (e: KeyboardEvent): void => {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+    if (this.paused) return;
     const code = e.code;
-    if (code === 'Space' && !this.keyLocked) e.preventDefault();
+    if (code === 'Space' && !this.isInputBlocked()) e.preventDefault();
     if (!e.repeat) {
-      if (code === 'KeyF' && !this.keyLocked) this.triggerShovelCoal();
-      else if (code === 'KeyI' && !this.keyLocked) this.injector = !this.injector;
-      else if (code === 'KeyE' && !this.keyLocked && e.shiftKey) {
+      if (code === 'KeyF' && !this.isInputBlocked()) this.triggerShovelCoal();
+      else if (code === 'KeyI' && !this.isInputBlocked()) this.injector = !this.injector;
+      else if (code === 'KeyE' && !this.isInputBlocked() && e.shiftKey) {
         this.triggerEmergencyBrake(!this.emergencyBrake);
       }
     }
