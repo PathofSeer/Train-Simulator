@@ -49,6 +49,7 @@ export interface HudCallbacks {
   onEasyLever(val: number): void;
   onSetBackToggle(): void;
   onLevelRetry(): void;
+  onShedRepair(): void;
   onRegulator(val: number): void;
   onReverser(val: number): void;
   onBrake(val: number): void;
@@ -117,6 +118,7 @@ export class DrivingHud implements Disposable {
 
   private onboardingHint: HTMLElement;
   private toastBanner: HTMLElement;
+  private boilerBanner: HTMLElement;
   private slipBanner: HTMLElement;
   private boardingPanel: HTMLElement;
   private boardingLabel: HTMLElement;
@@ -156,6 +158,7 @@ export class DrivingHud implements Disposable {
   private btnSandersDrv: HTMLButtonElement;
   private btnSetBack: HTMLButtonElement;
   private btnLevelRetry: HTMLButtonElement;
+  private btnShedRepair: HTMLButtonElement;
   private levelStrip: HTMLElement;
   private comfortFill: HTMLElement;
   private comfortLbl: HTMLElement;
@@ -223,6 +226,7 @@ export class DrivingHud implements Disposable {
         <div id="top-right-bar">
           <button id="btn-mode-toggle" class="brass-btn active" type="button" data-tip="Cycle driving mode: Easy → Driver + Callum → Full Manual">Easy Mode</button>
           <button id="btn-level-retry" class="brass-btn compact hidden" type="button" data-tip="Restart current level cleanly">Retry</button>
+          <button id="btn-shed-repair" class="brass-btn danger compact hidden" type="button" data-tip="Call shed fitters to replace melted fusible plug and re-light boiler">Shed Repair</button>
           <button id="btn-cam-cycle" class="brass-btn compact" type="button" data-tip="Cycle Camera (1–5)">Cam</button>
           <button id="btn-mobile-menu" class="brass-btn compact" type="button" aria-expanded="false" aria-controls="top-secondary-wrap" data-tip="More options">☰</button>
           <div id="top-secondary-wrap">
@@ -251,6 +255,7 @@ export class DrivingHud implements Disposable {
         <div id="approach-banner" class="hud-banner approach hidden"></div>
         <div id="prompt-banner" class="hud-banner prompt hidden"></div>
         <div id="onboarding-hint" class="hud-banner">Push lever forward to depart</div>
+        <div id="boiler-banner" class="hud-banner bad hidden"></div>
         <div id="slip-banner" class="hud-banner warn hidden">WHEELSLIP! Ease power or engage Sanders</div>
         <div id="toast-banner" class="hud-banner hidden"></div>
         <div id="boarding-panel" class="hidden">
@@ -280,7 +285,7 @@ export class DrivingHud implements Disposable {
               <span class="vp-lbl">FIRE</span><span id="pill-temp-val" class="vp-val">880°F</span>
             </div>
           </div>
-          <div class="vitals-col" data-tip="Boiler Water (keep >25%), Coal Bed, and Sand Supply">
+          <div class="vitals-col" data-tip="Sight-Glass Water (sloshes on grades — keep >10% or fusible plug blows!), Coal Bed, and Sand Supply">
             <div class="vital-bar-wrap">
               <div class="vital-lbl"><span>Water</span><span id="lbl-water">78%</span></div>
               <div class="vital-track"><div id="bar-water" class="vital-fill"></div></div>
@@ -365,6 +370,7 @@ export class DrivingHud implements Disposable {
 
     this.onboardingHint = root.querySelector('#onboarding-hint')!;
     this.toastBanner = root.querySelector('#toast-banner')!;
+    this.boilerBanner = root.querySelector('#boiler-banner')!;
     this.slipBanner = root.querySelector('#slip-banner')!;
     this.boardingPanel = root.querySelector('#boarding-panel')!;
     this.boardingLabel = root.querySelector('#boarding-label')!;
@@ -404,6 +410,7 @@ export class DrivingHud implements Disposable {
     this.btnSandersDrv = root.querySelector('#btn-sand-drv')!;
     this.btnSetBack = root.querySelector('#btn-setback')!;
     this.btnLevelRetry = root.querySelector('#btn-level-retry')!;
+    this.btnShedRepair = root.querySelector('#btn-shed-repair')!;
     this.levelStrip = root.querySelector('#level-hud-strip')!;
     this.comfortFill = root.querySelector('#comfort-fill')!;
     this.comfortLbl = root.querySelector('#comfort-lbl')!;
@@ -524,6 +531,10 @@ export class DrivingHud implements Disposable {
     this.btnLevelRetry.addEventListener('click', (e) => {
       e.stopPropagation();
       this.callbacks.onLevelRetry();
+    });
+    this.btnShedRepair.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.callbacks.onShedRepair();
     });
     this.btnInjector.addEventListener('click', () => this.callbacks.onInjectorToggle());
     this.root.querySelector('#btn-coal')!.addEventListener('click', () => this.callbacks.onCoal());
@@ -670,6 +681,7 @@ export class DrivingHud implements Disposable {
     // Level HUD widgets (cached SVG gradient strip — zero innerHTML churn)
     const lvl = d.level;
     this.btnLevelRetry.classList.toggle('hidden', !lvl);
+    this.btnShedRepair.classList.toggle('hidden', Boolean(lvl) || !p.fusiblePlugBlown);
     this.levelStrip.classList.toggle('hidden', !lvl);
     if (lvl) {
       setText(this.comfortLbl, `${lvl.comfortPct}%`);
@@ -703,28 +715,34 @@ export class DrivingHud implements Disposable {
 
     this.onboardingHint.classList.toggle('hidden', Boolean(lvl) || d.onboardingComplete || p.absSpeedMPH >= 1.2);
     if (p.fusiblePlugBlown) {
-      this.slipBanner.classList.remove('hidden');
+      setClassName(this.boilerBanner, 'hud-banner bad');
       setText(
-        this.slipBanner,
-        'FUSIBLE PLUG BLOWN — Boiler crown sheet ran dry!',
+        this.boilerBanner,
+        lvl
+          ? 'FUSIBLE PLUG BLOWN — Boiler crown sheet ran dry!'
+          : 'FUSIBLE PLUG BLOWN — Tap Shed Repair to re-tube boiler',
       );
-    } else if (p.slipActive) {
+    } else if (p.dryCrownSec > 0.25) {
+      setClassName(this.boilerBanner, 'hud-banner bad');
+      setText(this.boilerBanner, 'CROWN SHEET EXPOSED! Open Injector NOW!');
+    } else if (p.criticalWater || p.waterGlassPct < 10) {
+      setClassName(this.boilerBanner, 'hud-banner bad');
+      setText(this.boilerBanner, 'CRITICAL LOW WATER GLASS! Engage Injector now!');
+    } else if (p.lowWaterWarn || p.waterGlassPct < 20) {
+      setClassName(this.boilerBanner, 'hud-banner warn');
+      setText(this.boilerBanner, 'Low water glass (<20%) — open Injector');
+    } else if (p.lowAirWarn) {
+      setClassName(this.boilerBanner, 'hud-banner warn');
+      setText(this.boilerBanner, 'LOW AIR RESERVOIR (<75 PSI) — release brake to recharge');
+    } else {
+      setClassName(this.boilerBanner, 'hud-banner bad hidden');
+    }
+
+    if (p.slipActive) {
       this.slipBanner.classList.remove('hidden');
       setText(
         this.slipBanner,
         d.sanders ? 'SANDING RAILS — Easing wheelslip…' : 'WHEELSLIP! Ease power or engage Sanders',
-      );
-    } else if (p.lowWaterWarn) {
-      this.slipBanner.classList.remove('hidden');
-      setText(
-        this.slipBanner,
-        p.criticalWater ? 'CRITICAL LOW WATER! Engage Injector now!' : 'Low boiler water (<25%) — open Injector',
-      );
-    } else if (p.lowAirWarn) {
-      this.slipBanner.classList.remove('hidden');
-      setText(
-        this.slipBanner,
-        'LOW AIR RESERVOIR (<75 PSI) — release brake to recharge',
       );
     } else {
       this.slipBanner.classList.add('hidden');
@@ -755,12 +773,14 @@ export class DrivingHud implements Disposable {
       p.safetyValveActive ? `VENT ${Math.round(p.fireboxTempF)}°F` : `${Math.round(p.fireboxTempF)}°F`,
     );
 
-    const wPct = Math.round(p.waterLevel);
+    const wGlassPct = Math.round(p.waterGlassPct);
+    const wSloshDiff = p.waterGlassPct - p.waterLevel;
+    const wArrow = wSloshDiff >= 4 ? ' ▴' : wSloshDiff <= -4 ? ' ▾' : '';
     const cPct = Math.round(p.coalBed);
     const sPct = Math.round(p.sandLevel);
-    setWidthPct(this.barWater, wPct);
-    this.barWater.classList.toggle('low', p.lowWaterWarn);
-    setText(this.lblWater, `${wPct}%`);
+    setWidthPct(this.barWater, wGlassPct);
+    this.barWater.classList.toggle('low', p.lowWaterWarn || p.waterGlassPct < 20);
+    setText(this.lblWater, `${wGlassPct}%${wArrow}`);
     setWidthPct(this.barCoal, cPct);
     setText(this.lblCoal, `${cPct}%`);
     setWidthPct(this.barSand, sPct);

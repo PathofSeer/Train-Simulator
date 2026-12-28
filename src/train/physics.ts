@@ -263,6 +263,29 @@ export class SteamPhysics {
     this.state.sandLevel = 100;
   }
 
+  /** Replace a melted fusible plug and re-light the boiler during Free Roam shed recovery. */
+  public repairFusiblePlug(): void {
+    const st = this.state;
+    st.speedMs = 0;
+    st.speedMPH = 0;
+    st.absSpeedMPH = 0;
+    st.accelMs2 = 0;
+    st.fusiblePlugBlown = false;
+    st.dryCrownSec = 0;
+    st.waterLevel = Math.max(st.waterLevel, 78);
+    st.waterGlassPct = st.waterLevel;
+    st.coalBed = Math.max(st.coalBed, 76);
+    st.boilerPSI = Math.max(st.boilerPSI, 165);
+    st.fireboxTempF = Math.max(st.fireboxTempF, 820);
+    st.lowWaterWarn = false;
+    st.criticalWater = false;
+    st.safetyValveActive = false;
+    st.brakePipePSI = MAX_BRAKE_PIPE_PSI;
+    st.brakeCylinderPSI = 0;
+    st.mainReservoirPSI = 110;
+    st.lowAirWarn = false;
+  }
+
   public resetSmoothStopTracker(): void {
     this.state.decelPeakMs2 = 0;
   }

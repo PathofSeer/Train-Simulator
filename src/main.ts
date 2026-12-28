@@ -603,6 +603,15 @@ class HighlandSteamApp implements GameLifecycle {
           }
         },
         onLevelRetry: () => this.reset(),
+        onShedRepair: () => {
+          this.physics.repairFusiblePlug();
+          this.controls.easyLever = 0;
+          this.controls.regulator = 0;
+          this.controls.brakeCmd = 0;
+          this.controls.emergencyBrake = false;
+          this.controls.easySetBack = false;
+          this.operations.showToast('Shed fitters replaced the fusible plug — boiler re-lit and ready!', 'good', 4.2);
+        },
         onRegulator: (v) => {
           if (v > 0) this.controls.emergencyBrake = false;
           this.controls.regulator = v;
