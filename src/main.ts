@@ -29,7 +29,7 @@ import { AccessibilityModal } from './ui/accessibility';
 import { ResultsModal } from './ui/resultsModal';
 import { CallumFireman } from './career/fireman';
 import { HighlandMoments, type MomentsCallbacks } from './career/moments';
-import { getFullLevelById } from './game/levels/index';
+import { getFullLevelById, getNextFullLevel } from './game/levels/index';
 import type { LevelDef } from './game/levelTypes';
 import type { CareerRunDef, LocoSpec, UpgradeLevels } from './career/runs';
 import { createAtmosphereSystem, type AtmosphereSystem } from './world/atmosphere';
@@ -111,6 +111,7 @@ class HighlandSteamApp implements GameLifecycle {
   private accessibility!: AccessibilityModal;
   private resultsModal!: ResultsModal;
   private momentCallbacks!: MomentsCallbacks;
+  private pendingNextLevel: LevelDef | null = null;
 
   private cabWhistlePull = 0;
   private isPaused = false;
@@ -241,8 +242,12 @@ class HighlandSteamApp implements GameLifecycle {
     this.routeMap.setColorblind(this.accessibility.settings.colorblindSignals);
     this.applyLocoAndUpgrades();
 
-    const initialLevelId = new URLSearchParams(window.location.search).get('level');
-    const initialLevel = initialLevelId ? getFullLevelById(initialLevelId) : undefined;
+    const initParams = new URLSearchParams(window.location.search);
+    const initialLevelId = initParams.get('level');
+    const forceFreeRoam = initParams.get('freeroam') === '1';
+    const initialLevel = initialLevelId
+      ? getFullLevelById(initialLevelId)
+      : (!this.devMode && !forceFreeRoam ? getFullLevelById('glenmore_stopper') : undefined);
     if (initialLevel) {
       this.startLevel(initialLevel);
     } else {
@@ -484,6 +489,9 @@ class HighlandSteamApp implements GameLifecycle {
 
     this.resultsModal = new ResultsModal(document.body, {
       onRetry: () => this.reset(),
+      onNextLeg: () => {
+        if (this.pendingNextLevel) this.startLevel(this.pendingNextLevel);
+      },
       onLogbook: () => this.logbook.setOpen(true, this.session.careerSave, this.operations.pounds),
       onFreeRoam: () => this.exitLevelToFreeRoam(),
       onTogglePause: syncPause,
@@ -752,6 +760,7 @@ class HighlandSteamApp implements GameLifecycle {
   }
 
   private startLevel(level: LevelDef): void {
+    this.pendingNextLevel = null;
     const runner = this.session.beginLevel(level);
     this.resultsModal.setOpen(false);
     this.atmosphere.setTimePreset(level.timePreset);
@@ -795,6 +804,7 @@ class HighlandSteamApp implements GameLifecycle {
   }
 
   private exitLevelToFreeRoam(): void {
+    this.pendingNextLevel = null;
     this.session.clearLevel();
     this.resultsModal.setOpen(false);
     this.operations.clearScriptedLevel();
@@ -899,8 +909,17 @@ class HighlandSteamApp implements GameLifecycle {
             (amt) => this.operations.addPounds(amt),
             () => { this.physics.state.waterLevel = Math.max(this.physics.state.waterLevel, 96); },
           );
+          this.pendingNextLevel = !res.failed && !this.session.activeLevelDef?.careerRunId
+            ? getNextFullLevel(res.levelId)
+            : null;
           const best = this.session.careerSave.bestScores[res.levelId] ?? res.total;
-          this.resultsModal.show(this.session.activeLevelDef?.title ?? res.levelId, res, best);
+          this.closeAllModals('results');
+          this.resultsModal.show(
+            this.session.activeLevelDef?.title ?? res.levelId,
+            res,
+            best,
+            this.pendingNextLevel?.title ?? null,
+          );
         },
       });
     }

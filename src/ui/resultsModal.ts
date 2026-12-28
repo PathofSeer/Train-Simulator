@@ -19,20 +19,25 @@ export class ResultsModal {
   private titleEl: HTMLElement;
   private badgeEl: HTMLElement;
   private onRetry: () => void;
+  private onNextLeg?: () => void;
   private onLogbook: () => void;
   private onFreeRoam: () => void;
   private onTogglePause: (paused: boolean) => void;
+  private btnRetry: HTMLButtonElement;
+  private btnNext: HTMLButtonElement;
 
   constructor(
     container: HTMLElement,
     opts: {
       onRetry: () => void;
+      onNextLeg?: () => void;
       onLogbook: () => void;
       onFreeRoam: () => void;
       onTogglePause: (paused: boolean) => void;
     }
   ) {
     this.onRetry = opts.onRetry;
+    this.onNextLeg = opts.onNextLeg;
     this.onLogbook = opts.onLogbook;
     this.onFreeRoam = opts.onFreeRoam;
     this.onTogglePause = opts.onTogglePause;
@@ -54,6 +59,7 @@ export class ResultsModal {
           <button id="res-free" class="brass-btn" type="button">Free Roam</button>
           <button id="res-log" class="brass-btn" type="button">Logbook</button>
           <button id="res-retry" class="brass-btn active" type="button">Retry</button>
+          <button id="res-next" class="brass-btn active hidden" type="button">Next Leg →</button>
         </div>
       </div>
     `;
@@ -61,10 +67,16 @@ export class ResultsModal {
     this.bodyEl = this.root.querySelector('#res-body')!;
     this.titleEl = this.root.querySelector('#res-title')!;
     this.badgeEl = this.root.querySelector('#res-badge')!;
+    this.btnRetry = this.root.querySelector('#res-retry')!;
+    this.btnNext = this.root.querySelector('#res-next')!;
 
-    this.root.querySelector('#res-retry')!.addEventListener('click', () => {
+    this.btnRetry.addEventListener('click', () => {
       this.setOpen(false);
       this.onRetry();
+    });
+    this.btnNext.addEventListener('click', () => {
+      this.setOpen(false);
+      this.onNextLeg?.();
     });
     this.root.querySelector('#res-log')!.addEventListener('click', () => {
       this.setOpen(false);
@@ -76,10 +88,23 @@ export class ResultsModal {
     });
   }
 
-  public show(title: string, r: LevelScoreBreakdown, bestScore: number): void {
+  public show(
+    title: string,
+    r: LevelScoreBreakdown,
+    bestScore: number,
+    nextLevelTitle?: string | null,
+  ): void {
     this.titleEl.textContent = title;
     const medalTxt = r.failed ? 'FAILED' : r.medal === 'none' ? 'NO MEDAL' : r.medal.toUpperCase();
     this.badgeEl.textContent = r.failed ? 'FAILED' : `${r.total} / 100`;
+
+    const showNext = !r.failed && Boolean(nextLevelTitle) && Boolean(this.onNextLeg);
+    this.btnNext.classList.toggle('hidden', !showNext);
+    if (showNext) {
+      this.btnNext.textContent = `Next: ${nextLevelTitle} →`;
+    }
+    this.btnNext.classList.toggle('active', showNext);
+    this.btnRetry.classList.toggle('active', !showNext);
 
     const partRow = (label: string, val: number, max: number, detail: string, isWeak: boolean) => {
       const pct = Math.max(0, Math.min(100, Math.round((val / max) * 100)));

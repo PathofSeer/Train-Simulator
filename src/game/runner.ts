@@ -300,7 +300,8 @@ export class LevelRunner {
         cb.onFinish(this.result);
       } else if (
         this.started &&
-        Math.abs(signedDist) <= Math.max(45, this.endPlatformLen * 0.56) &&
+        signedDist >= -Math.max(45, this.endPlatformLen * 0.56) &&
+        signedDist <= 28 &&
         phys.absSpeedMPH < 0.85
       ) {
         this.stopHoldSec += dt;

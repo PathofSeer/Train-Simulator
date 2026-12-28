@@ -15,7 +15,7 @@ export const SPIRAL_ASCENT: LevelDef = {
   season: 'spring',
   weather: 'clear',
   massTons: 360,
-  bookedTimeSec: 420,
+  bookedTimeSec: 465,
   defaultLimitMPH: 50,
   brakingBoardOffsetsM: [400, 200, 100],
   briefCallout: "360 tons behind us and the great spiral climb ahead—nurse your steam and mind 35 MPH in Ben Kestrel!",

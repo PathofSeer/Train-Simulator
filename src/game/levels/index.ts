@@ -18,3 +18,9 @@ export const FULL_LEVEL_CATALOG: LevelDef[] = [
 export function getFullLevelById(id: string): LevelDef | undefined {
   return FULL_LEVEL_CATALOG.find((l) => l.id === id);
 }
+
+export function getNextFullLevel(currentLevelId: string): LevelDef | null {
+  const idx = FULL_LEVEL_CATALOG.findIndex((l) => l.id === currentLevelId);
+  if (idx < 0 || idx >= FULL_LEVEL_CATALOG.length - 1) return null;
+  return FULL_LEVEL_CATALOG[idx + 1];
+}
