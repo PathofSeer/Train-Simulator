@@ -635,6 +635,7 @@ class HighlandSteamApp implements GameLifecycle {
   private applyLocoAndUpgrades(): void {
     const spec = this.session.applyPhysicsModifiers(this.physics);
     this.operations.setSpeedBonusMPH(spec.speedBonusMPH);
+    this.session.activeLevelRunner?.setSpeedBonusMPH(spec.speedBonusMPH);
     this.loco.setLivery(spec.boilerHex);
     this.consist.setLivery(spec.boilerHex);
     this.cab.setWoodAndNameplate(spec.cabWoodHex, spec.plateTitle, spec.plateSub);
@@ -729,6 +730,7 @@ class HighlandSteamApp implements GameLifecycle {
       level.brakingBoardOffsetsM,
       endIdx,
       runner.startS,
+      level.defaultLimitMPH,
     );
     this.moments.configureForLevel(level.events.map((e) => ({ id: e.id, s: e.s })));
     this.setCameraMode('cab');

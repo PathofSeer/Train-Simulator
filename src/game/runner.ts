@@ -1,7 +1,7 @@
 import { wrapMod } from '../world/noise';
 import type { RouteData } from '../world/routeData';
 import type { SteamPhysicsState } from '../train/physics';
-import { computeSignedStationOffset } from '../world/operationsLogic';
+import { computeSignedStationOffset, resolveSpeedLimitAtS } from '../world/operationsLogic';
 import type {
   LevelDef,
   LevelScoreBreakdown,
@@ -73,6 +73,7 @@ export class LevelRunner {
   private route: RouteData;
   private endPlatformLen: number;
   private endStationName: string;
+  private speedBonusMPH = 0;
 
   constructor(level: LevelDef, route: RouteData, seenPrompts: Iterable<string> = []) {
     this.level = level;
@@ -89,16 +90,12 @@ export class LevelRunner {
     this.seenPrompts = new Set(seenPrompts);
   }
 
+  public setSpeedBonusMPH(bonus: number): void {
+    this.speedBonusMPH = Math.max(0, bonus);
+  }
+
   public getSpeedLimitMPH(s: number): number {
-    let limit = this.level.defaultLimitMPH;
-    for (const z of this.speedZones) {
-      if (z.sStart <= z.sEnd) {
-        if (s >= z.sStart && s <= z.sEnd && z.limitMPH < limit) limit = z.limitMPH;
-      } else if ((s >= z.sStart || s <= z.sEnd) && z.limitMPH < limit) {
-        limit = z.limitMPH;
-      }
-    }
-    return limit;
+    return resolveSpeedLimitAtS(s, this.speedZones, this.level.defaultLimitMPH, this.route.totalLength, this.speedBonusMPH);
   }
 
   public reset(): void {

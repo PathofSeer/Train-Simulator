@@ -3,10 +3,12 @@ import { wrapMod } from './noise';
 import type { RouteData, StationDef } from './routeData';
 import type { SteamPhysics } from '../train/physics';
 import {
-  applySpeedBonus,
+  STOP_BOARD_LOCAL_Z,
+  buildScriptedSpeedBoardSpecs,
   computeSignedStationOffset,
   isLegPayEligible,
   isMissedStation,
+  resolveSpeedLimitAtS,
 } from './operationsLogic';
 import { ComfortTracker } from '../game/scoring';
 
@@ -137,6 +139,28 @@ function makeBrakingBoardTexture(distM: number): THREE.CanvasTexture {
   return t;
 }
 
+function disposeGroupChildren(group: THREE.Group): void {
+  const geometries = new Set<THREE.BufferGeometry>();
+  const materials = new Set<THREE.Material>();
+  const textures = new Set<THREE.Texture>();
+  group.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (mesh.geometry) geometries.add(mesh.geometry);
+    if (mesh.material) {
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const m of mats) {
+        materials.add(m);
+        const std = m as THREE.MeshStandardMaterial;
+        if (std.map) textures.add(std.map);
+      }
+    }
+  });
+  for (const g of geometries) g.dispose();
+  for (const m of materials) m.dispose();
+  for (const t of textures) t.dispose();
+  group.clear();
+}
+
 export class RailwayOperations {
   public group: THREE.Group;
   public signals: SemaphoreSignal[] = [];
@@ -158,13 +182,16 @@ export class RailwayOperations {
   private stopZoneMeshes: THREE.Mesh[] = [];
   private cycleTimer = 0;
   private speedBonusMPH = 0;
+  private defaultLimitMPH = 55;
   private legDistanceM = 0;
   private legDrivenM = 0;
   private legTeleported = false;
   private lastDrivenM = 0;
   private scriptedMode = false;
   private baseSpeedZones: SpeedZone[] = [];
+  private baseSpeedBoardSpecs: Array<{ s: number; mph: number }> = [];
   private baseSignalAspects = new Map<string, SignalAspect>();
+  private speedBoardsGroup = new THREE.Group();
   private brakingBoardsGroup = new THREE.Group();
   private comfort = new ComfortTracker();
 
@@ -172,6 +199,8 @@ export class RailwayOperations {
     this.route = route;
     this.group = new THREE.Group();
     this.group.name = 'railway_operations';
+    this.speedBoardsGroup.name = 'speed_limit_boards';
+    this.group.add(this.speedBoardsGroup);
     this.loadSave();
 
     this.buildSpeedZonesAndBoards();
@@ -192,9 +221,7 @@ export class RailwayOperations {
   }
 
   public buildBrakingBoards(targetS: number, offsetsM: number[]): void {
-    while (this.brakingBoardsGroup.children.length > 0) {
-      this.brakingBoardsGroup.remove(this.brakingBoardsGroup.children[0]);
-    }
+    disposeGroupChildren(this.brakingBoardsGroup);
     const postMat = new THREE.MeshStandardMaterial({ color: 0x3a2f24, roughness: 0.88 });
     const postGeo = new THREE.CylinderGeometry(0.07, 0.09, 3.0, 6);
     const faceGeo = new THREE.PlaneGeometry(1.6, 1.2);
@@ -233,9 +260,12 @@ export class RailwayOperations {
     boardOffsetsM: number[],
     targetStationIdx: number,
     startS: number,
+    defaultLimitMPH = 55,
   ): void {
     this.scriptedMode = true;
+    this.defaultLimitMPH = defaultLimitMPH;
     this.speedZones = scriptedZones.map((z) => ({ ...z }));
+    this.rebuildSpeedBoards(buildScriptedSpeedBoardSpecs(this.speedZones, this.defaultLimitMPH, this.route.totalLength));
     const aspectMap = new Map(scriptedSignals.map((x) => [x.id, x.aspect]));
     for (const sig of this.signals) {
       const a = aspectMap.get(sig.id);
@@ -255,7 +285,9 @@ export class RailwayOperations {
 
   public clearScriptedLevel(): void {
     this.scriptedMode = false;
+    this.defaultLimitMPH = 55;
     this.speedZones = this.baseSpeedZones.map((z) => ({ ...z }));
+    this.rebuildSpeedBoards(this.baseSpeedBoardSpecs);
     for (const sig of this.signals) {
       const a = this.baseSignalAspects.get(sig.id);
       if (a) sig.aspect = a;
@@ -379,6 +411,13 @@ export class RailwayOperations {
       { s: kest.s + 145, mph: 55 },
     ];
 
+    this.baseSpeedBoardSpecs = boardSpecs;
+    this.rebuildSpeedBoards(boardSpecs);
+  }
+
+  private rebuildSpeedBoards(boardSpecs: Array<{ s: number; mph: number }>): void {
+    disposeGroupChildren(this.speedBoardsGroup);
+    const r = this.route;
     const postMat = new THREE.MeshStandardMaterial({ color: 0x3a2f24, roughness: 0.88 });
     const postGeo = new THREE.CylinderGeometry(0.08, 0.1, 3.3, 6);
     const faceGeo = new THREE.CircleGeometry(0.72, 24);
@@ -410,19 +449,18 @@ export class RailwayOperations {
       back.position.set(0, 3.2, -0.02);
       back.rotation.y = Math.PI;
       bg.add(post, face, back);
-      this.group.add(bg);
+      this.speedBoardsGroup.add(bg);
     }
   }
 
   public getSpeedLimitMPH(sRaw: number): number {
-    const s = wrapMod(sRaw, this.route.totalLength);
-    let limit = 55;
-    for (const z of this.speedZones) {
-      if (s >= z.sStart && s <= z.sEnd) {
-        if (z.limitMPH < limit) limit = z.limitMPH;
-      }
-    }
-    return applySpeedBonus(limit, this.speedBonusMPH);
+    return resolveSpeedLimitAtS(
+      sRaw,
+      this.speedZones,
+      this.defaultLimitMPH,
+      this.route.totalLength,
+      this.speedBonusMPH,
+    );
   }
 
   private buildSemaphores(): void {
@@ -545,14 +583,14 @@ export class RailwayOperations {
       mg.add(strip);
       this.stopZoneMeshes.push(strip);
 
-      // Upright "STOP" board at far end of stopping zone
+      // Upright "STOP" board aligned so halting loco front buffer beam alongside it puts s ≈ st.s
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 2.7, 6), postMat);
-      post.position.set(-2.5, 2.25, -st.platformLen * 0.34);
+      post.position.set(-2.5, 2.25, STOP_BOARD_LOCAL_Z);
       const sign = new THREE.Mesh(
         new THREE.PlaneGeometry(1.5, 0.75),
         new THREE.MeshBasicMaterial({ map: stopTex, side: THREE.DoubleSide })
       );
-      sign.position.set(-2.5, 3.3, -st.platformLen * 0.34);
+      sign.position.set(-2.5, 3.3, STOP_BOARD_LOCAL_Z);
       mg.add(post, sign);
 
       this.group.add(mg);
@@ -658,12 +696,16 @@ export class RailwayOperations {
       const crossed = prevD < 60 && currD > total - 60 && physics.state.speedMs > 0.2;
       if (crossed && sig.aspect === 'red' && !sig.spadTriggered) {
         sig.spadTriggered = true;
-        this.pounds = Math.max(0, this.pounds - 40);
-        this.violations++;
-        this.stopViolations++;
-        this.save();
         onSpadEmergency(sig.id);
-        this.showToast(`SPAD! Passed RED signal (${sig.label}) — Emergency Brake & -£40`, 'bad', 6.0);
+        if (!this.scriptedMode) {
+          this.pounds = Math.max(0, this.pounds - 40);
+          this.violations++;
+          this.stopViolations++;
+          this.save();
+          this.showToast(`SPAD! Passed RED signal (${sig.label}) — Emergency Brake & -£40`, 'bad', 6.0);
+        } else {
+          this.showToast(`SPAD! Passed RED signal (${sig.label}) — Emergency Brake!`, 'bad', 6.0);
+        }
       }
       // Reset flag well behind player
       if (d > 1500 && d < 2500) {
@@ -672,10 +714,10 @@ export class RailwayOperations {
       }
     }
 
-    // Trackside speed limit & persistent overspeed fine
+    // Trackside speed limit & persistent overspeed fine (Free Roam only; LevelRunner scores Discipline)
     const speedLimitMPH = this.getSpeedLimitMPH(s);
     const overspeeding = speedMPH > speedLimitMPH + 3;
-    if (overspeeding) {
+    if (overspeeding && !this.scriptedMode) {
       this.overspeedTimer += dt;
       if (this.overspeedTimer >= 5.0) {
         this.overspeedTimer = 0;
@@ -685,6 +727,8 @@ export class RailwayOperations {
         this.save();
         this.showToast(`Overspeeding (${Math.round(speedMPH)} / ${speedLimitMPH} MPH) — Fine -£5`, 'warn', 3.5);
       }
+    } else if (this.scriptedMode) {
+      this.overspeedTimer = 0;
     } else {
       this.overspeedTimer = Math.max(0, this.overspeedTimer - dt * 1.5);
     }
