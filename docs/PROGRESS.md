@@ -1,8 +1,8 @@
 # Highland Steam 1936 — Progress Log
 
 ## Current Status
-- **Active phase:** Phase 15 — Simulation Smoothness, Zero-GC Hot Path, Memory Hygiene & Mobile Cab Toggle (**complete**)
-- **Next phase:** Post-Phase 15 / Live Cloud Run redeploy (on user request)
+- **Active phase:** Phase 16 — Broadcast-Grade Web Audio & Mechanical Foley (**complete**)
+- **Next phase:** Phase 17 — Career Mastery, 2D UI Craft, Accessibility & Delivery Hardening
 
 ## Phase History
 
@@ -320,4 +320,38 @@
 - **Physical mobile touch controls** (tapping `Inside Cab` / `Lean Out`, `Cab` / `Chase` cycle button, sliders, and Driver Mode top bar fit on real phones)
 - **Gamepad controls** (Driver Mode & Drone lock isolation)
 - **Redeploy note:** Live Cloud Run (`https://highland-steam-express.cloud.run/`) still serves Phase 13 (`00002-7gr`) until user requests redeploy.
+
+### Phase 16: Broadcast-Grade Web Audio & Mechanical Foley
+- **Sub-frame chuff & rail-clack scheduling, decorrelated noise & `reset()` hygiene** (`58bd4cc`): Replaced frame-quantized `Math.floor` triggers in `src/audio/layers.ts` with continuous boundary crossing enumeration (`prevWheelAngle → wheelAngleRad` and `prevWheelTravel → wheelTravelM`, forward & reverse, capped safely per frame) scheduling exact sub-frame timestamps `now + frac * dt`. Added subtle 4-beat quartering gain/pitch accents and speed-adaptive chuff decay (`0.48 s → 0.16 s`). Replaced single shared-phase hiss noise with a 4 s white-noise buffer sampled at distinct prime offsets (`0.0`, `0.73`, `1.51`, `2.29`, `3.17`, plus `0.37`/`1.13`/`2.71` for new foley loops) to prevent comb filtering. Added `reset()` on `SteamLayers`, `ChimeWhistle` (`src/audio/whistle.ts`), and `SteamAudioEngine` (`src/audio/index.ts`), wired into `jumpToS()`, `startLevel()`, and `onShedRepair` in `src/main.ts`.
+- **Acoustic graph optimization, whistle routing, modal suspend & bagpipes cleanup** (`4b9f257`): Updated `AcousticEnvironment` (`src/audio/acoustics.ts`) to dynamically connect/disconnect `ConvolverNode` slots once their fade reaches silence (`now + tc * 5`) and zeroed cross-zone bleed (`CAB`, `EXTERIOR`, and `TUNNEL` run strictly **1/3** convolvers; `VIADUCT` runs 1/3 exterior / 2/3 cab, never tunnel). Routed `viaductRumbleGain` through `envBus` (via `rumbleDestination` arg, no feedback cycle) and routed `whistleBus` into `acoustics.input` so tunnel reverb applies while preserving mixer bus isolation. Moved whistle low-pass damping (`echoLpL`/`echoLpR`) inside the stereo ping-pong delay feedback loop so valley echoes darken per bounce (and trimmed `TUNNEL` echo send to `0.16`). Guarded Node-unsafe globals (`import.meta.env`, `document`, `AudioContext`) in `src/audio/index.ts`, added click-free fade-then-suspend (`140 ms`) on `setPaused(true)`, and stored/disconnected `lpFilter` in `HighlandBagpipes` (`src/audio/bagpipes.ts`, leaving `GainNode` disconnect count at `1` so `tests/phase7.test.ts` stays unchanged).
+- **Procedural firebox/wind fallbacks, 4 mechanical foley cues & `"audio:assets"` script** (`3179825`): Built deterministic seamless procedural buffers for firebox roar/crackle (`2.5 s`) and Highland wind gusts (`3.0 s`) started immediately inside `SteamLayers` and hot-swapped to decoded WAVs via `attachLoopBuffers()`, exposing `fallbackState`. Added 4 physics-driven foley cues: (1) low-speed cast-iron brake-shoe rub (`envBus`, `brakeCylinderPSI > 6` & `0.25 < absSpeedMPH < 14`), (2) cylinder-cock steam hiss (`steamBus`, matching `src/train/steam.ts`), (3) Westinghouse air-compressor double-thump (`steamBus`, `boilerPSI > 70 && mainReservoirPSI < 114.2`), and (4) fusible-plug blowout rising-edge metallic pop + `3.5 s` steam roar + dying hiss while `boilerPSI > 50` (`steamBus`). Exposed `"audio:assets": "node scripts/generate-audio-assets.mjs"` in `package.json`.
+- **Tests & verification** *(final Phase 16 commit)*: Added 6 mock-`AudioContext` contract tests in `tests/phase16.test.ts` covering sub-frame chuff/rail-clack scheduling (forward & reverse), `layers.reset()` burst suppression, idle `ConvolverNode` bypass & `viaductRumbleGain → envBus` routing, `whistleBus → acoustics.input` + in-loop echo LP filters + `bagpipes` `lpFilter` cleanup, procedural firebox/wind fallback start & WAV hot-swap, and all 4 new mechanical cues.
+
+#### Before → After Metrics
+| Metric | Before Phase 16 (`620b004`) | After Phase 16 | Delta |
+| --- | ---: | ---: | ---: |
+| Automated tests (`npm test`) | `75/75` | **`81/81`** (`0` failed/skipped) | **+6 tests** |
+| Production JS bundle (`dist/assets/index-*.js`) | `958.46 kB` (`259.67 kB` gzip) | **`968.18 kB` (`262.02 kB` gzip)** | `+9.72 kB` (`+2.35 kB` gzip) |
+| Production CSS bundle (`dist/assets/index-*.css`) | `24.79 kB` (`6.25 kB` gzip) | **`24.79 kB` (`6.25 kB` gzip)** | Unchanged |
+| Active stereo `ConvolverNode`s (`CAB` / `EXTERIOR` / `TUNNEL`) | `3/3` always running | **`1/3` active (`2/3` disconnected)** | **-67% convolution nodes** |
+| `npm run sim` Full-Power Easy Lap | `840.7 s`, `20440.8 m`, `54.4 / 87.5 MPH`, `0.0%` blow-off | **`840.7 s`, `20440.8 m`, `54.4 / 87.5 MPH`, `0.0%` blow-off** | Identical (no physics change) |
+| Autopilots (`phase4` & `phase6`) | `93 / 95 / 94 / 94 / 93 / 93 Gold`, `0` SPADs | **`93 / 95 / 94 / 94 / 93 / 93 Gold`, `0` SPADs** | Identical |
+
+#### Browser Verification (`http://localhost:4173`, `0` non-audio errors)
+- **Console/WebGL/AudioContext:** `0` page errors, `0` WebGL/shader errors, `0` AudioContext exceptions, `0` non-audio console errors (only expected sandbox HTTP `403` on the 6 `/assets/audio/*.wav` files on desktop).
+- **Desktop `1280×720` (`?dev=1&s=1640&cam=cab&time=dawn&wx=mist`):** Opening `Inspect` (`#btn-dev-toggle`) unlocked audio cleanly (`#audio-state` = `"running · 0/6"` — procedural fallbacks active with zero exceptions even with all 6 WAVs returning `403`), and all `5` `.audio-meters .meter-fill` bars (`Chuff`, `Rail`, `Flange`, `Whst`, `Aux`) rendered; clicking the canvas kept `"running · 0/6"` with zero errors.
+- **Mobile `390×844` (`/`):** `0` console/page/AudioContext/WebGL errors; `#btn-cab-view` (`"Inside Cab"`), `#btn-cam-cycle` (`"Cab"`), and `#hud-console` visible with zero overlap. *(Host environment note: `latest_screenshot: none` — SwiftShader frame capture timed out and the webview kept `1280×720` CSS bounds after `390×844` resize; visual mobile layout was unchanged from Phase 15's inspected `final_step_72.png`.)*
+
+## Manual Checks Still Needed (User — Phase 16)
+- **Real-speaker/headphone audio listening:**
+  - Exhaust chuff cadence & quartering accents at 60 MPH and during wheelslip (zero flam/dropped beats on 30 FPS mobile)
+  - Staggered 60-ft rail-joint clacks (forward & Set Back reverse) and zero glitch bursts on Retry / teleport / Shed Repair
+  - Whistle tone in Ben Kestrel Tunnel (`convTun` rock-bore reverb + trimmed delay) and darkening ping-pong valley echoes outdoors
+  - Mixer bus isolation: muting `Environment` silences viaduct rumble, wind, rain, flange, and brake-shoe rub; muting `Whistle` silences whistle + echoes
+  - Procedural firebox roar/crackle & Highland wind fallback loops (when offline/blocked) and seamless swap to WAVs on normal serving
+  - New mechanical cues: low-speed cast-iron brake-shoe rub, cylinder-cock departure hiss, Westinghouse compressor double-thump recharge cadence, and fusible-plug blowout pop + steam roar
+  - Click-free modal pause fade-out (`140 ms`) and clean resume (including bagpipes stopping cleanly on pause)
+- **Driving feel, real-device FPS, physical touch controls & gamepad** across desktop `1280×720` and mobile `390×844`
+- **Redeploy note:** Live Cloud Run (`https://highland-steam-express.cloud.run/`) still serves Phase 13 (`00002-7gr`) until user requests redeploy.
+
 
