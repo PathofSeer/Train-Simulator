@@ -10,6 +10,7 @@
     "start": "node server.mjs",
     "preview": "vite preview --port 4173 --host 0.0.0.0",
     "assets": "node scripts/generate-pbr-textures.mjs",
+    "audio:assets": "node scripts/generate-audio-assets.mjs",
     "test": "node --import tsx --test tests/*.test.ts",
     "typecheck:all": "tsc -p tsconfig.check.json",
     "sim": "tsx scripts/sim.ts"

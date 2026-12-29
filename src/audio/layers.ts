@@ -1,5 +1,5 @@
 import type { SteamPhysicsState } from '../train/physics';
-import { clamp } from '../world/noise';
+import { clamp, smoothstep } from '../world/noise';
 
 export interface LayerBuffers {
   chuff: AudioBuffer | null;
@@ -20,6 +20,81 @@ export interface LayerMeters {
 const RAIL_JOINT_LEN_M = 18.29; // Classic British 60-ft rail section!
 const BOGIE_OFFSETS_M = [0, 3.8, 12.2, 24.4, 38.8, 53.2]; // Staggered multi-axle "ba-dum"
 
+function makeSeededRand(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+function fillCrossfadedLoop(out: Float32Array, raw: Float32Array, fadeLen: number): void {
+  const n = out.length;
+  for (let i = 0; i < n; i++) {
+    if (i < fadeLen) {
+      const t = i / fadeLen;
+      out[i] = raw[n + i] * (1 - t) + raw[i] * t;
+    } else {
+      out[i] = raw[i];
+    }
+  }
+}
+
+function buildProceduralFireboxBuffer(ctx: AudioContext): AudioBuffer {
+  const sr = ctx.sampleRate || 44100;
+  const loopLen = Math.max(1, Math.floor(sr * 2.5));
+  const fadeLen = Math.min(Math.floor(sr * 0.25), Math.floor(loopLen * 0.25));
+  const raw = new Float32Array(loopLen + fadeLen);
+  const rand = makeSeededRand(19361601);
+  let brown = 0;
+  let lp = 0;
+  let peak = 1e-4;
+  for (let i = 0; i < raw.length; i++) {
+    const n = rand() * 2 - 1;
+    brown = (brown + 0.025 * n) / 1.025;
+    lp += (n - lp) * 0.08;
+    const crackle = rand() > 0.9992 ? (rand() * 2 - 1) * (0.45 + rand() * 0.5) : 0;
+    const v = brown * 1.8 + lp * 0.35 + crackle * 0.85;
+    raw[i] = v;
+    const av = Math.abs(v);
+    if (av > peak) peak = av;
+  }
+  const buf = ctx.createBuffer(1, loopLen, sr);
+  const out = buf.getChannelData(0);
+  fillCrossfadedLoop(out, raw, fadeLen);
+  const norm = 0.85 / peak;
+  for (let i = 0; i < out.length; i++) out[i] *= norm;
+  return buf;
+}
+
+function buildProceduralWindBuffer(ctx: AudioContext): AudioBuffer {
+  const sr = ctx.sampleRate || 44100;
+  const loopLen = Math.max(1, Math.floor(sr * 3.0));
+  const fadeLen = Math.min(Math.floor(sr * 0.35), Math.floor(loopLen * 0.25));
+  const raw = new Float32Array(loopLen + fadeLen);
+  const rand = makeSeededRand(19361602);
+  let lp = 0;
+  let bp = 0;
+  let peak = 1e-4;
+  for (let i = 0; i < raw.length; i++) {
+    const t = i / sr;
+    const gust = 0.55 + 0.30 * Math.sin(t * 2.094) + 0.16 * Math.sin(t * 4.188 + 1.0);
+    const n = rand() * 2 - 1;
+    lp += (n - lp) * (0.04 + 0.03 * gust);
+    bp += (lp - bp) * 0.02;
+    const v = (lp - bp * 0.85) * gust;
+    raw[i] = v;
+    const av = Math.abs(v);
+    if (av > peak) peak = av;
+  }
+  const buf = ctx.createBuffer(1, loopLen, sr);
+  const out = buf.getChannelData(0);
+  fillCrossfadedLoop(out, raw, fadeLen);
+  const norm = 0.85 / peak;
+  for (let i = 0; i < out.length; i++) out[i] *= norm;
+  return buf;
+}
+
 /**
  * Hybrid recorded-WAV + procedural-DSP mechanical & steam sound engine:
  *  - 4 wheel-locked chuffs per 6-ft driver revolution (frantic during wheelslip!)
@@ -38,10 +113,12 @@ export class SteamLayers {
   private noiseBuf: AudioBuffer;
 
   private fireboxSrc: AudioBufferSourceNode | null = null;
+  private fireboxUsingWav = false;
   private fireboxGain: GainNode;
   private fireboxFilter: BiquadFilterNode;
 
   private windSrc: AudioBufferSourceNode | null = null;
+  private windUsingWav = false;
   private windGain: GainNode;
 
   private flangeGain: GainNode;
@@ -53,12 +130,19 @@ export class SteamLayers {
   private injGain: GainNode;
   private sandGain: GainNode;
   private rainGain: GainNode;
+  private brakeShoeBp: BiquadFilterNode;
+  private brakeShoeOsc: OscillatorNode;
+  private brakeShoeGain: GainNode;
+  private cylCockGain: GainNode;
+  private blowoutGain: GainNode;
   private loopSources: AudioBufferSourceNode[] = [];
 
   private initialized = false;
   private prevWheelAngle = 0;
   private prevWheelTravel = 0;
   private lastBrakePipe = 90;
+  private compAccum = 0;
+  private prevFusibleBlown = false;
 
   constructor(ctx: AudioContext, steamBus: GainNode, envBus: GainNode, buffers: LayerBuffers) {
     this.ctx = ctx;
@@ -155,7 +239,94 @@ export class SteamLayers {
     rainBp.connect(this.rainGain);
     this.rainGain.connect(this.envBus);
 
-    this.attachLoopBuffers(buffers);
+    // 1. Low-speed cast-iron brake-shoe rub (envBus)
+    this.brakeShoeBp = ctx.createBiquadFilter();
+    this.brakeShoeBp.type = 'bandpass';
+    this.brakeShoeBp.frequency.value = 920;
+    this.brakeShoeBp.Q.value = 4.2;
+    this.brakeShoeGain = ctx.createGain();
+    this.brakeShoeGain.gain.value = 0;
+    this.startDecorrelatedNoise(this.brakeShoeBp, 0.37);
+    const shoeOscGain = ctx.createGain();
+    shoeOscGain.gain.value = 0.18;
+    this.brakeShoeOsc = ctx.createOscillator();
+    this.brakeShoeOsc.type = 'triangle';
+    this.brakeShoeOsc.frequency.value = 310;
+    this.brakeShoeOsc.connect(shoeOscGain);
+    shoeOscGain.connect(this.brakeShoeBp);
+    this.brakeShoeBp.connect(this.brakeShoeGain);
+    this.brakeShoeGain.connect(this.envBus);
+    this.brakeShoeOsc.start();
+
+    // 2. Cylinder-cock steam hiss on low-speed departure (steamBus)
+    const cylCockBp = ctx.createBiquadFilter();
+    cylCockBp.type = 'bandpass';
+    cylCockBp.frequency.value = 1800;
+    cylCockBp.Q.value = 0.85;
+    this.cylCockGain = ctx.createGain();
+    this.cylCockGain.gain.value = 0;
+    this.startDecorrelatedNoise(cylCockBp, 1.13);
+    cylCockBp.connect(this.cylCockGain);
+    this.cylCockGain.connect(this.steamBus);
+
+    // 4. Fusible-plug dying boiler hiss (steamBus; blowout pop/roar fires as one-shot)
+    const blowoutLp = ctx.createBiquadFilter();
+    blowoutLp.type = 'lowpass';
+    blowoutLp.frequency.value = 1400;
+    this.blowoutGain = ctx.createGain();
+    this.blowoutGain.gain.value = 0;
+    this.startDecorrelatedNoise(blowoutLp, 2.71);
+    blowoutLp.connect(this.blowoutGain);
+    this.blowoutGain.connect(this.steamBus);
+
+    // Start procedural firebox & wind loops immediately so beds are audible even if WAVs fail
+    if (buffers.firebox) {
+      this.startFireboxLoop(buffers.firebox, true);
+    } else {
+      this.startFireboxLoop(buildProceduralFireboxBuffer(ctx), false);
+    }
+    if (buffers.wind) {
+      this.startWindLoop(buffers.wind, true);
+    } else {
+      this.startWindLoop(buildProceduralWindBuffer(ctx), false);
+    }
+  }
+
+  public get fallbackState(): { fireboxProcedural: boolean; windProcedural: boolean } {
+    return {
+      fireboxProcedural: !this.fireboxUsingWav,
+      windProcedural: !this.windUsingWav,
+    };
+  }
+
+  private startFireboxLoop(buf: AudioBuffer, isWav: boolean): void {
+    const prev = this.fireboxSrc;
+    const s = this.ctx.createBufferSource();
+    s.buffer = buf;
+    s.loop = true;
+    s.connect(this.fireboxFilter);
+    s.start();
+    this.fireboxSrc = s;
+    this.fireboxUsingWav = isWav;
+    if (prev) {
+      try { prev.stop(); } catch { /* ignore */ }
+      try { prev.disconnect?.(); } catch { /* ignore */ }
+    }
+  }
+
+  private startWindLoop(buf: AudioBuffer, isWav: boolean): void {
+    const prev = this.windSrc;
+    const s = this.ctx.createBufferSource();
+    s.buffer = buf;
+    s.loop = true;
+    s.connect(this.windGain);
+    s.start();
+    this.windSrc = s;
+    this.windUsingWav = isWav;
+    if (prev) {
+      try { prev.stop(); } catch { /* ignore */ }
+      try { prev.disconnect?.(); } catch { /* ignore */ }
+    }
   }
 
   private startDecorrelatedNoise(dest: AudioNode, offsetSec: number): AudioBufferSourceNode {
@@ -179,14 +350,20 @@ export class SteamLayers {
       this.prevWheelAngle = phys.wheelAngleRad;
       this.prevWheelTravel = phys.wheelTravelM;
       this.lastBrakePipe = phys.brakePipePSI;
+      this.prevFusibleBlown = phys.fusiblePlugBlown;
       this.initialized = true;
     } else {
       this.initialized = false;
       this.lastBrakePipe = 90;
+      this.prevFusibleBlown = false;
     }
+    this.compAccum = 0;
     const now = this.ctx.currentTime;
     this.brakeHissGain.gain.setTargetAtTime(0, now, 0.02);
     this.flangeGain.gain.setTargetAtTime(0, now, 0.02);
+    this.brakeShoeGain.gain.setTargetAtTime(0, now, 0.02);
+    this.cylCockGain.gain.setTargetAtTime(0, now, 0.02);
+    this.blowoutGain.gain.setTargetAtTime(0, now, 0.02);
     this.meters.chuff = 0;
     this.meters.railJoints = 0;
     this.meters.flange = 0;
@@ -194,21 +371,11 @@ export class SteamLayers {
 
   public attachLoopBuffers(buffers: LayerBuffers): void {
     this.buffers = buffers;
-    if (buffers.firebox && !this.fireboxSrc) {
-      const s = this.ctx.createBufferSource();
-      s.buffer = buffers.firebox;
-      s.loop = true;
-      s.connect(this.fireboxFilter);
-      s.start();
-      this.fireboxSrc = s;
+    if (buffers.firebox && !this.fireboxUsingWav) {
+      this.startFireboxLoop(buffers.firebox, true);
     }
-    if (buffers.wind && !this.windSrc) {
-      const s = this.ctx.createBufferSource();
-      s.buffer = buffers.wind;
-      s.loop = true;
-      s.connect(this.windGain);
-      s.start();
-      this.windSrc = s;
+    if (buffers.wind && !this.windUsingWav) {
+      this.startWindLoop(buffers.wind, true);
     }
   }
 
@@ -361,6 +528,91 @@ export class SteamLayers {
     }
   }
 
+  private playCompressorStroke(now: number, urgency: number): void {
+    // Low pneumatic double-thump (68 -> 44 Hz) + 95 ms later exhaust tick
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(68, now);
+    osc.frequency.exponentialRampToValueAtTime(44, now + 0.085);
+    const og = this.ctx.createGain();
+    const amp = 0.045 + urgency * 0.055;
+    og.gain.setValueAtTime(0.001, now);
+    og.gain.linearRampToValueAtTime(amp, now + 0.012);
+    og.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    osc.connect(og);
+    og.connect(this.steamBus);
+    osc.onended = () => {
+      osc.disconnect();
+      og.disconnect();
+    };
+    osc.start(now);
+    osc.stop(now + 0.12);
+
+    const t2 = now + 0.095;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 1650;
+    bp.Q.value = 1.4;
+    const ng = this.ctx.createGain();
+    ng.gain.setValueAtTime(0.001, t2);
+    ng.gain.linearRampToValueAtTime(amp * 0.65, t2 + 0.008);
+    ng.gain.exponentialRampToValueAtTime(0.001, t2 + 0.065);
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    src.connect(bp);
+    bp.connect(ng);
+    ng.connect(this.steamBus);
+    src.onended = () => {
+      src.disconnect();
+      bp.disconnect();
+      ng.disconnect();
+    };
+    src.start(t2);
+    src.stop(t2 + 0.075);
+  }
+
+  private playFusibleBlowout(now: number): void {
+    // Sharp metallic plug pop (620 -> 110 Hz)
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(620, now);
+    osc.frequency.exponentialRampToValueAtTime(110, now + 0.18);
+    const og = this.ctx.createGain();
+    og.gain.setValueAtTime(0.28, now);
+    og.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    osc.connect(og);
+    og.connect(this.steamBus);
+    osc.onended = () => {
+      osc.disconnect();
+      og.disconnect();
+    };
+    osc.start(now);
+    osc.stop(now + 0.24);
+
+    // 3.5 s rushing steam blowdown roar
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(2400, now);
+    lp.frequency.exponentialRampToValueAtTime(520, now + 3.4);
+    const ng = this.ctx.createGain();
+    ng.gain.setValueAtTime(0.36, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 3.5);
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    src.loop = true;
+    src.connect(lp);
+    lp.connect(ng);
+    ng.connect(this.steamBus);
+    src.onended = () => {
+      src.disconnect();
+      lp.disconnect();
+      ng.disconnect();
+    };
+    src.start(now);
+    src.stop(now + 3.55);
+    this.meters.fireboxAux = 1.0;
+  }
+
   public update(
     dt: number,
     phys: SteamPhysicsState,
@@ -380,6 +632,7 @@ export class SteamLayers {
       this.prevWheelAngle = phys.wheelAngleRad;
       this.prevWheelTravel = phys.wheelTravelM;
       this.lastBrakePipe = phys.brakePipePSI;
+      this.prevFusibleBlown = phys.fusiblePlugBlown;
       this.initialized = true;
     }
 
@@ -467,16 +720,72 @@ export class SteamLayers {
     this.sandGain.gain.setTargetAtTime(sandLevel, now, 0.08);
     this.rainGain.gain.setTargetAtTime(rainPatter, now, 0.12);
 
+    // 8. Low-speed cast-iron brake-shoe rub (envBus; silent at 0 MPH and >= 14 MPH)
+    let shoeVol = 0;
+    if (phys.brakeCylinderPSI > 6 && phys.absSpeedMPH > 0.25 && phys.absSpeedMPH < 14) {
+      const brakeFrac = clamp((phys.brakeCylinderPSI - 6) / 60, 0, 1);
+      const speedBell = smoothstep(0.25, 2.2, phys.absSpeedMPH) * (1 - smoothstep(8.0, 14.0, phys.absSpeedMPH));
+      shoeVol = brakeFrac * speedBell * (isCabCam ? 0.042 : 0.068);
+    }
+    this.brakeShoeGain.gain.setTargetAtTime(shoeVol, now, 0.07);
+    this.brakeShoeBp.frequency.setTargetAtTime(760 + phys.absSpeedMPH * 28, now, 0.08);
+    this.brakeShoeOsc.frequency.setTargetAtTime((280 + phys.absSpeedMPH * 11) * dopplerRatio, now, 0.08);
+
+    // 9. Cylinder-cock steam hiss on low-speed departure (matches steam.ts:278)
+    let cylAmt = 0;
+    if (phys.absSpeedMPH < 12 && phys.effRegulator > 0.12 && phys.boilerPSI > 60) {
+      cylAmt = clamp((phys.effRegulator - 0.12) / 0.88, 0, 1)
+        * (1 - phys.absSpeedMPH / 12)
+        * clamp(phys.boilerPSI / 160, 0.3, 1.0);
+    }
+    this.cylCockGain.gain.setTargetAtTime(cylAmt * 0.075, now, 0.09);
+
+    // 10. Westinghouse air-compressor double-thump while recharging main reservoir
+    let compActive = false;
+    if (dt > 0 && phys.boilerPSI > 70 && phys.mainReservoirPSI < 114.2) {
+      compActive = true;
+      const urgency = clamp((114.2 - phys.mainReservoirPSI) / 35, 0, 1);
+      const intervalSec = 0.85 - urgency * 0.32;
+      this.compAccum += dt;
+      if (this.compAccum >= intervalSec) {
+        this.compAccum -= intervalSec;
+        this.playCompressorStroke(now, urgency);
+      }
+    } else {
+      this.compAccum = 0;
+    }
+
+    // 11. Fusible-plug blowout (rising edge pop + roar, then dying boiler hiss while PSI > 50)
+    if (!this.prevFusibleBlown && phys.fusiblePlugBlown) {
+      this.playFusibleBlowout(now);
+    }
+    const blowoutHiss = phys.fusiblePlugBlown && phys.boilerPSI > 50
+      ? clamp((phys.boilerPSI - 50) / 135, 0, 1) * 0.14
+      : 0;
+    this.blowoutGain.gain.setTargetAtTime(blowoutHiss, now, 0.12);
+    this.prevFusibleBlown = phys.fusiblePlugBlown;
+
     // Decay transient meters smoothly for live HUD display
     this.meters.chuff = Math.max(0, this.meters.chuff - dt * 2.2);
     this.meters.railJoints = Math.max(0, this.meters.railJoints - dt * 2.8);
     this.meters.flange = flangeAmt;
-    const auxLive = Math.max(fVol * 2.5, brakeHiss, rainAmount * 0.55, phys.safetyValveActive ? 0.85 : 0, phys.effInjector ? 0.45 : 0, sandersOn ? 0.4 : 0);
+    const auxLive = Math.max(
+      fVol * 2.5,
+      brakeHiss,
+      rainAmount * 0.55,
+      phys.safetyValveActive ? 0.85 : 0,
+      phys.effInjector ? 0.45 : 0,
+      sandersOn ? 0.4 : 0,
+      cylAmt * 0.55,
+      shoeVol * 5.0,
+      compActive ? 0.35 : 0,
+      blowoutHiss * 4.5,
+    );
     this.meters.fireboxAux = Math.max(auxLive, this.meters.fireboxAux - dt * 1.4);
   }
 
   public dispose(): void {
-    [this.fireboxSrc, this.windSrc, ...this.loopSources, this.flangeOsc, this.flangeOsc2].forEach((n) => {
+    [this.fireboxSrc, this.windSrc, ...this.loopSources, this.flangeOsc, this.flangeOsc2, this.brakeShoeOsc].forEach((n) => {
       try { n?.stop(); } catch { /* ignore */ }
       try { n?.disconnect?.(); } catch { /* ignore */ }
     });
