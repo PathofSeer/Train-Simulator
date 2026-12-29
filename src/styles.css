@@ -638,7 +638,7 @@ html, body {
   #hud-limit { font-size: 13.5px; }
   #top-right-bar { gap: 3px; flex-shrink: 0; }
   #top-right-bar .brass-btn { padding: 4px 6px; font-size: 9.5px; min-height: 36px; min-width: 36px; }
-  #banner-stack { top: calc(58px + var(--safe-top)); }
+  #banner-stack { top: calc(86px + var(--safe-top)); }
 
   #hud-console {
     flex-direction: column;

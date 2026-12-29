@@ -27,10 +27,12 @@ declare module 'node:url' {
 
 declare module 'node:fs' {
   export function existsSync(p: string): boolean;
+  export function readdirSync(p: string): string[];
   export function readFileSync(p: string): Uint8Array;
   export function readFileSync(p: string, encoding: 'utf8'): string;
   const fs: {
     existsSync: typeof existsSync;
+    readdirSync: typeof readdirSync;
     readFileSync: typeof readFileSync;
   };
   export default fs;
@@ -46,6 +48,53 @@ declare module 'node:path' {
   export default path;
 }
 
+declare module 'node:http' {
+  export interface IncomingMessage {
+    statusCode?: number;
+    headers: Record<string, string | string[] | undefined>;
+    on(event: 'data', cb: (chunk: Uint8Array) => void): this;
+    on(event: 'end', cb: () => void): this;
+    on(event: 'error', cb: (err: unknown) => void): this;
+  }
+  export interface Server {
+    listen(port: number, host: string, cb?: () => void): this;
+    address(): { port: number; address: string } | string | null;
+    close(cb?: (err?: unknown) => void): this;
+  }
+  export function request(
+    opts: {
+      hostname: string;
+      port: number;
+      path: string;
+      method?: string;
+      headers?: Record<string, string>;
+    },
+    cb: (res: IncomingMessage) => void,
+  ): {
+    on(event: 'error', cb: (err: unknown) => void): void;
+    end(): void;
+  };
+  const http: { request: typeof request };
+  export default http;
+}
+
+declare module 'node:zlib' {
+  export function brotliDecompressSync(buf: Uint8Array): Uint8Array;
+  export function gunzipSync(buf: Uint8Array): Uint8Array;
+  const zlib: {
+    brotliDecompressSync: typeof brotliDecompressSync;
+    gunzipSync: typeof gunzipSync;
+  };
+  export default zlib;
+}
+
+declare module '*server.mjs' {
+  import type { Server } from 'node:http';
+  export const SECURITY_HEADERS: Record<string, string>;
+  export function createAppServer(distDir?: string): Server;
+}
+
 declare const process: {
   argv: string[];
+  cwd(): string;
 };
