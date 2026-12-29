@@ -167,16 +167,31 @@ export class PhotoModeOverlay {
 
     if (this.postcardEnabled) {
       const pad = Math.round(Math.min(w, h) * 0.032);
+      const minDim = Math.min(w, h);
+      const maxDim = Math.max(w, h);
+
+      // Warm radial edge vignette matching DOM postcard preview
+      const vig = ctx.createRadialGradient(w * 0.5, h * 0.5, minDim * 0.34, w * 0.5, h * 0.5, maxDim * 0.72);
+      vig.addColorStop(0, 'rgba(42, 22, 6, 0)');
+      vig.addColorStop(1, 'rgba(42, 22, 6, 0.46)');
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, w, h);
+
       ctx.strokeStyle = '#f4ebd2';
       ctx.lineWidth = pad * 2;
       ctx.strokeRect(0, 0, w, h);
 
-      ctx.strokeStyle = '#4e3116';
+      ctx.strokeStyle = 'rgba(78, 49, 22, 0.78)';
       ctx.lineWidth = Math.max(2, Math.round(pad * 0.12));
       ctx.strokeRect(pad, pad, w - pad * 2, h - pad * 2);
 
+      const inset = Math.max(4, Math.round(pad * 0.24));
+      ctx.strokeStyle = 'rgba(78, 49, 22, 0.48)';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(pad + inset, pad + inset, w - (pad + inset) * 2, h - (pad + inset) * 2);
+
       // Circular vintage postmark stamp (top-right)
-      const sr = Math.round(Math.min(w, h) * 0.072);
+      const sr = Math.round(minDim * 0.072);
       const sx = w - pad - sr * 1.45;
       const sy = pad + sr * 1.35;
       ctx.save();
@@ -189,10 +204,12 @@ export class PhotoModeOverlay {
       ctx.arc(0, 0, sr, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+      ctx.setLineDash([Math.max(4, Math.round(sr * 0.14)), Math.max(3, Math.round(sr * 0.10))]);
       ctx.beginPath();
       ctx.arc(0, 0, sr * 0.84, 0, Math.PI * 2);
       ctx.lineWidth = 1.5;
       ctx.stroke();
+      ctx.setLineDash([]);
       ctx.fillStyle = 'rgba(54, 30, 12, 0.86)';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';

@@ -29,7 +29,7 @@ export function setInputValue(el: HTMLInputElement, value: string): void {
 }
 
 export interface BrassGaugeHandle {
-  needle: SVGLineElement;
+  needle: SVGElement;
   readout: SVGTextElement;
   minDeg: number;
   maxDeg: number;
@@ -56,10 +56,26 @@ export function buildBrassGaugeSVG(
     svgEl('stop', { offset: '100%', 'stop-color': '#5d3d10' }),
   );
   defs.appendChild(bezelG);
+
+  const dialG = svgEl('radialGradient', { id: `dial_${label}`, cx: '48%', cy: '44%', r: '56%' });
+  dialG.append(
+    svgEl('stop', { offset: '0%', 'stop-color': '#f8efd6' }),
+    svgEl('stop', { offset: '70%', 'stop-color': '#ead9ae' }),
+    svgEl('stop', { offset: '100%', 'stop-color': '#c8ae74' }),
+  );
+  defs.appendChild(dialG);
+
+  const glintG = svgEl('linearGradient', { id: `glint_${label}`, x1: '0%', y1: '0%', x2: '0%', y2: '100%' });
+  glintG.append(
+    svgEl('stop', { offset: '0%', 'stop-color': '#ffffff', 'stop-opacity': '0.32' }),
+    svgEl('stop', { offset: '100%', 'stop-color': '#ffffff', 'stop-opacity': '0' }),
+  );
+  defs.appendChild(glintG);
   svg.appendChild(defs);
 
   svg.appendChild(svgEl('circle', { cx: 50, cy: 50, r: 48, fill: `url(#bg_${label})`, stroke: '#2c1805', 'stroke-width': 2 }));
-  svg.appendChild(svgEl('circle', { cx: 50, cy: 50, r: 42, fill: '#f3e7c8', stroke: '#4c3211', 'stroke-width': 1.5 }));
+  svg.appendChild(svgEl('circle', { cx: 50, cy: 50, r: 42, fill: `url(#dial_${label})`, stroke: '#4c3211', 'stroke-width': 1.5 }));
+  svg.appendChild(svgEl('circle', { cx: 50, cy: 50, r: 40.8, fill: 'none', stroke: 'rgba(44, 24, 5, 0.42)', 'stroke-width': 2.2 }));
 
   const minDeg = -132;
   const maxDeg = 132;
@@ -113,25 +129,46 @@ export function buildBrassGaugeSVG(
 
   const lblEl = svgEl('text', {
     x: 50, y: 69, 'text-anchor': 'middle',
-    'font-family': 'Georgia, serif', 'font-size': 7.5, 'font-weight': 'bold', fill: '#5c3415',
+    'font-family': 'Georgia, serif', 'font-size': 8.5, 'font-weight': 'bold', fill: '#5c3415',
   });
   lblEl.textContent = unit;
   svg.appendChild(lblEl);
 
   const readout = svgEl('text', {
-    x: 50, y: 80, 'text-anchor': 'middle',
-    'font-family': 'Georgia, serif', 'font-size': 11, 'font-weight': 'bold', fill: '#1d1007',
+    x: 50, y: 80.5, 'text-anchor': 'middle',
+    'font-family': "'Gill Sans', 'Trebuchet MS', system-ui, sans-serif",
+    'font-size': 12, 'font-weight': 'bold', fill: '#1d1007',
   }) as SVGTextElement;
   readout.textContent = '0';
   svg.appendChild(readout);
 
-  const needle = svgEl('line', {
-    x1: 50, y1: 50, x2: 50, y2: 14,
-    stroke: '#8f1e15', 'stroke-width': 2.6, 'stroke-linecap': 'round',
+  const needle = svgEl('g', {
     transform: `rotate(${minDeg} 50 50)`,
-  }) as SVGLineElement;
+  });
+  needle.appendChild(svgEl('line', {
+    x1: 50.9, y1: 62, x2: 50.9, y2: 15,
+    stroke: 'rgba(30, 14, 4, 0.24)', 'stroke-width': 2.2, 'stroke-linecap': 'round',
+  }));
+  needle.appendChild(svgEl('polygon', {
+    points: '48.3,50 49.1,63 50.9,63 51.7,50',
+    fill: '#3c2512',
+  }));
+  needle.appendChild(svgEl('circle', { cx: 50, cy: 61, r: 2.3, fill: '#b88329', stroke: '#2c1805', 'stroke-width': 0.8 }));
+  needle.appendChild(svgEl('polygon', {
+    points: '48.6,50 50,13.5 51.4,50',
+    fill: '#8f1e15',
+    stroke: '#3c0f0a',
+    'stroke-width': 0.4,
+  }));
   svg.appendChild(needle);
-  svg.appendChild(svgEl('circle', { cx: 50, cy: 50, r: 4.5, fill: '#2a180a', stroke: '#e8c468', 'stroke-width': 1.2 }));
+
+  svg.appendChild(svgEl('circle', { cx: 50, cy: 50, r: 5.0, fill: '#2a180a', stroke: '#e8c468', 'stroke-width': 1.2 }));
+  svg.appendChild(svgEl('circle', { cx: 50, cy: 50, r: 2.1, fill: '#d6a444' }));
+  svg.appendChild(svgEl('path', {
+    d: 'M 17 41 A 36 36 0 0 1 78 26 A 42 30 0 0 0 21 44 Z',
+    fill: `url(#glint_${label})`,
+    'pointer-events': 'none',
+  }));
 
   return {
     needle,
