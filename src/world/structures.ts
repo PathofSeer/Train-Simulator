@@ -112,7 +112,6 @@ export function buildStructures(route: RouteData, textures: WorldTextures): Stru
     roughness: 0.86,
     metalness: 0.02,
   });
-  const mahoganyMat = new THREE.MeshStandardMaterial({ color: 0x4b2412, roughness: 0.72 });
   const ironMat = new THREE.MeshStandardMaterial({ color: 0x22252a, roughness: 0.58, metalness: 0.65 });
   const brickMat = new THREE.MeshStandardMaterial({ color: 0x7c3e32, roughness: 0.88 });
   const lampGlowMat = new THREE.MeshBasicMaterial({ color: 0xffe49c });
@@ -462,7 +461,6 @@ export function buildStructures(route: RouteData, textures: WorldTextures): Stru
     const sg = new THREE.Group();
     sg.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(sp.flatRight, WORLD_UP, sp.tan.clone().negate()));
     sg.position.copy(sp.pos);
-    const isLegStation = st.id === 'braehead' || st.id === 'glenmore_bridge';
     const sBatch = new StaticMeshBatcher();
     const len = st.platformLen;
 
@@ -470,10 +468,13 @@ export function buildStructures(route: RouteData, textures: WorldTextures): Stru
     base.position.set(-4.35, 0.28, 0);
     const cap = new THREE.Mesh(new THREE.BoxGeometry(5.05, 0.16, len + 0.3), stoneCapMat);
     cap.position.set(-4.35, 0.9, 0);
+    const safetyLine = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.025, len + 0.1), trimMat);
+    safetyLine.position.set(-1.92, 0.99, 0);
     sBatch.addMesh(base);
     sBatch.addMesh(cap);
+    sBatch.addMesh(safetyLine);
 
-    const building = new THREE.Mesh(new THREE.BoxGeometry(3.2, 3.6, 22), mahoganyMat);
+    const building = new THREE.Mesh(new THREE.BoxGeometry(3.2, 3.6, 22), stoneMat);
     building.position.set(-6.1, 2.75, 0);
     const canopyMat = new THREE.MeshStandardMaterial({ color: st.roofColor, roughness: 0.72 });
     canopyMats.push({ mat: canopyMat, base: new THREE.Color(st.roofColor) });
@@ -483,107 +484,131 @@ export function buildStructures(route: RouteData, textures: WorldTextures): Stru
     sBatch.addMesh(building);
     sBatch.addMesh(canopy);
 
-    if (isLegStation) {
-      const plinth = new THREE.Mesh(new THREE.BoxGeometry(3.38, 0.56, 22.28), stoneCapMat);
-      plinth.position.set(-6.1, 1.24, 0);
-      sBatch.addMesh(plinth);
-      for (const qz of [-10.92, 10.92]) {
-        const q = new THREE.Mesh(quoinGeo, stoneCapMat);
-        q.position.set(-4.52, 2.75, qz);
-        sBatch.addMesh(q);
-      }
+    // Full Victorian stone architectural parity across all 5 Highland stations
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(3.38, 0.56, 22.28), stoneCapMat);
+    plinth.position.set(-6.1, 1.24, 0);
+    sBatch.addMesh(plinth);
+    for (const qz of [-10.92, 10.92]) {
+      const q = new THREE.Mesh(quoinGeo, stoneCapMat);
+      q.position.set(-4.52, 2.75, qz);
+      sBatch.addMesh(q);
+    }
 
-      for (const dz of [-3.4, 3.4]) {
-        const dFrame = new THREE.Mesh(doorFrameGeo, trimMat);
-        dFrame.position.set(-4.48, 2.15, dz);
-        const door = new THREE.Mesh(doorGeo, doorMat);
-        door.position.set(-4.46, 2.10, dz);
-        const step = new THREE.Mesh(stepGeo, stoneCapMat);
-        step.position.set(-4.35, 1.04, dz);
-        sBatch.addMesh(dFrame);
-        sBatch.addMesh(door);
-        sBatch.addMesh(step);
-      }
+    for (const dz of [-3.4, 3.4]) {
+      const dFrame = new THREE.Mesh(doorFrameGeo, trimMat);
+      dFrame.position.set(-4.48, 2.15, dz);
+      const door = new THREE.Mesh(doorGeo, doorMat);
+      door.position.set(-4.46, 2.10, dz);
+      const step = new THREE.Mesh(stepGeo, stoneCapMat);
+      step.position.set(-4.35, 1.04, dz);
+      sBatch.addMesh(dFrame);
+      sBatch.addMesh(door);
+      sBatch.addMesh(step);
+    }
 
-      for (const wz of [-8.2, -6.0, 6.0, 8.2]) {
-        const wf = new THREE.Mesh(winFrameGeo, trimMat);
-        wf.position.set(-4.48, 2.62, wz);
-        const wp = new THREE.Mesh(winPaneGeo, winGlassMat);
-        wp.position.set(-4.46, 2.62, wz);
-        const mv = new THREE.Mesh(mullionVGeo, ironMat);
-        mv.position.set(-4.45, 2.62, wz);
-        const mh = new THREE.Mesh(mullionHGeo, ironMat);
-        mh.position.set(-4.45, 2.62, wz);
-        const sill = new THREE.Mesh(sillGeo, stoneCapMat);
-        sill.position.set(-4.44, 1.84, wz);
-        sBatch.addMesh(wf);
-        sBatch.addMesh(wp);
-        sBatch.addMesh(mv);
-        sBatch.addMesh(mh);
-        sBatch.addMesh(sill);
-      }
-      for (const ez of [-11.02, 11.02]) {
-        const ep = new THREE.Mesh(new THREE.BoxGeometry(1.32, 1.24, 0.14), winGlassMat);
-        ep.position.set(-6.1, 2.62, ez);
-        const ef = new THREE.Mesh(new THREE.BoxGeometry(1.56, 1.48, 0.10), trimMat);
-        ef.position.set(-6.1, 2.62, ez);
-        sBatch.addMesh(ef);
-        sBatch.addMesh(ep);
-      }
+    for (const wz of [-8.2, -6.0, 6.0, 8.2]) {
+      const wf = new THREE.Mesh(winFrameGeo, trimMat);
+      wf.position.set(-4.48, 2.62, wz);
+      const wp = new THREE.Mesh(winPaneGeo, winGlassMat);
+      wp.position.set(-4.46, 2.62, wz);
+      const mv = new THREE.Mesh(mullionVGeo, ironMat);
+      mv.position.set(-4.45, 2.62, wz);
+      const mh = new THREE.Mesh(mullionHGeo, ironMat);
+      mh.position.set(-4.45, 2.62, wz);
+      const sill = new THREE.Mesh(sillGeo, stoneCapMat);
+      sill.position.set(-4.44, 1.84, wz);
+      sBatch.addMesh(wf);
+      sBatch.addMesh(wp);
+      sBatch.addMesh(mv);
+      sBatch.addMesh(mh);
+      sBatch.addMesh(sill);
+    }
+    for (const ez of [-11.02, 11.02]) {
+      const ep = new THREE.Mesh(new THREE.BoxGeometry(1.32, 1.24, 0.14), winGlassMat);
+      ep.position.set(-6.1, 2.62, ez);
+      const ef = new THREE.Mesh(new THREE.BoxGeometry(1.56, 1.48, 0.10), trimMat);
+      ef.position.set(-6.1, 2.62, ez);
+      sBatch.addMesh(ef);
+      sBatch.addMesh(ep);
+    }
 
-      const rFrame = new THREE.Mesh(doorFrameGeo, trimMat);
-      rFrame.position.set(-7.70, 2.15, 0);
-      const rDoor = new THREE.Mesh(doorGeo, doorMat);
-      rDoor.position.set(-7.72, 2.10, 0);
-      const rStep = new THREE.Mesh(stepGeo, stoneCapMat);
-      rStep.position.set(-7.84, 1.04, 0);
-      sBatch.addMesh(rFrame);
-      sBatch.addMesh(rDoor);
-      sBatch.addMesh(rStep);
-      for (const wz of [-8.0, -4.4, 4.4, 8.0]) {
-        const wf = new THREE.Mesh(winFrameGeo, trimMat);
-        wf.position.set(-7.70, 2.62, wz);
-        const wp = new THREE.Mesh(winPaneGeo, winGlassMat);
-        wp.position.set(-7.72, 2.62, wz);
-        const mv = new THREE.Mesh(mullionVGeo, ironMat);
-        mv.position.set(-7.73, 2.62, wz);
-        const mh = new THREE.Mesh(mullionHGeo, ironMat);
-        mh.position.set(-7.73, 2.62, wz);
-        const sill = new THREE.Mesh(sillGeo, stoneCapMat);
-        sill.position.set(-7.74, 1.84, wz);
-        sBatch.addMesh(wf);
-        sBatch.addMesh(wp);
-        sBatch.addMesh(mv);
-        sBatch.addMesh(mh);
-        sBatch.addMesh(sill);
-      }
+    const rFrame = new THREE.Mesh(doorFrameGeo, trimMat);
+    rFrame.position.set(-7.70, 2.15, 0);
+    const rDoor = new THREE.Mesh(doorGeo, doorMat);
+    rDoor.position.set(-7.72, 2.10, 0);
+    const rStep = new THREE.Mesh(stepGeo, stoneCapMat);
+    rStep.position.set(-7.84, 1.04, 0);
+    sBatch.addMesh(rFrame);
+    sBatch.addMesh(rDoor);
+    sBatch.addMesh(rStep);
+    for (const wz of [-8.0, -4.4, 4.4, 8.0]) {
+      const wf = new THREE.Mesh(winFrameGeo, trimMat);
+      wf.position.set(-7.70, 2.62, wz);
+      const wp = new THREE.Mesh(winPaneGeo, winGlassMat);
+      wp.position.set(-7.72, 2.62, wz);
+      const mv = new THREE.Mesh(mullionVGeo, ironMat);
+      mv.position.set(-7.73, 2.62, wz);
+      const mh = new THREE.Mesh(mullionHGeo, ironMat);
+      mh.position.set(-7.73, 2.62, wz);
+      const sill = new THREE.Mesh(sillGeo, stoneCapMat);
+      sill.position.set(-7.74, 1.84, wz);
+      sBatch.addMesh(wf);
+      sBatch.addMesh(wp);
+      sBatch.addMesh(mv);
+      sBatch.addMesh(mh);
+      sBatch.addMesh(sill);
+    }
 
-      const bRoofShape = new THREE.Shape();
-      bRoofShape.moveTo(-2.05, 0);
-      bRoofShape.lineTo(2.05, 0);
-      bRoofShape.lineTo(0, 1.65);
-      bRoofShape.closePath();
-      const bRoofGeo = new THREE.ExtrudeGeometry(bRoofShape, { depth: 23.0, bevelEnabled: false });
-      bRoofGeo.translate(0, 0, -11.5);
-      const bRoof = new THREE.Mesh(bRoofGeo, slateRoofMat);
-      bRoof.position.set(-6.1, 4.52, 0);
-      sBatch.addMesh(bRoof);
-      for (const cz of [-7.6, 7.6]) {
-        const chim = new THREE.Mesh(new THREE.BoxGeometry(0.92, 1.9, 1.1), stoneMat);
-        chim.position.set(-6.45, 6.05, cz);
-        const capC = new THREE.Mesh(new THREE.BoxGeometry(1.08, 0.18, 1.26), stoneCapMat);
-        capC.position.set(-6.45, 7.04, cz);
-        sBatch.addMesh(chim);
-        sBatch.addMesh(capC);
-        for (const pz of [-0.26, 0.26]) {
-          const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.15, 0.45, 6), potMat);
-          pot.position.set(-6.45, 7.34, cz + pz);
-          sBatch.addMesh(pot);
-        }
+    const bRoofShape = new THREE.Shape();
+    bRoofShape.moveTo(-2.05, 0);
+    bRoofShape.lineTo(2.05, 0);
+    bRoofShape.lineTo(0, 1.65);
+    bRoofShape.closePath();
+    const bRoofGeo = new THREE.ExtrudeGeometry(bRoofShape, { depth: 23.0, bevelEnabled: false });
+    bRoofGeo.translate(0, 0, -11.5);
+    const bRoof = new THREE.Mesh(bRoofGeo, slateRoofMat);
+    bRoof.position.set(-6.1, 4.52, 0);
+    sBatch.addMesh(bRoof);
+    bRoofGeo.dispose();
+    for (const cz of [-7.6, 7.6]) {
+      const chim = new THREE.Mesh(new THREE.BoxGeometry(0.92, 1.9, 1.1), stoneMat);
+      chim.position.set(-6.45, 6.05, cz);
+      const capC = new THREE.Mesh(new THREE.BoxGeometry(1.08, 0.18, 1.26), stoneCapMat);
+      capC.position.set(-6.45, 7.04, cz);
+      sBatch.addMesh(chim);
+      sBatch.addMesh(capC);
+      for (const pz of [-0.26, 0.26]) {
+        const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.15, 0.45, 6), potMat);
+        pot.position.set(-6.45, 7.34, cz + pz);
+        sBatch.addMesh(pot);
       }
-      const valance = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.34, 28.0), trimMat);
-      valance.position.set(-1.94, 4.18, 0);
-      sBatch.addMesh(valance);
+    }
+    const valance = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.34, 28.0), trimMat);
+    valance.position.set(-1.94, 4.18, 0);
+    sBatch.addMesh(valance);
+
+    // Waiting benches & vintage tinned-steel milk churns on platform
+    for (const bz of [-7.2, 7.2]) {
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.08, 2.2), doorMat);
+      seat.position.set(-3.8, 1.44, bz);
+      const back = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.46, 2.2), doorMat);
+      back.position.set(-4.04, 1.72, bz);
+      sBatch.addMesh(seat);
+      sBatch.addMesh(back);
+      for (const lz of [-0.88, 0.88]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.46, 0.09), ironMat);
+        leg.position.set(-3.8, 1.21, bz + lz);
+        sBatch.addMesh(leg);
+      }
+    }
+    const churnCol = new THREE.Color().setHex(0xbac2ca);
+    for (const [mx, mz] of [[-4.55, 14.4], [-4.22, 14.75], [-4.62, 15.05]]) {
+      const churnBody = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 0.56, 8), propVertexMat);
+      churnBody.position.set(mx, 1.26, mz);
+      const churnNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.14, 0.16, 8), propVertexMat);
+      churnNeck.position.set(mx, 1.61, mz);
+      sBatch.addMesh(churnBody, churnCol);
+      sBatch.addMesh(churnNeck, churnCol);
     }
 
     // Living Villages props merged into 1 linear vertex-colored mesh per station!
@@ -603,10 +628,12 @@ export function buildStructures(route: RouteData, textures: WorldTextures): Stru
       sBatch.addMesh(cask, caskColor);
     }
     for (const [sx, sz] of [[-4.5, -11.5], [-3.9, -11.8]]) {
-      const sack = new THREE.Mesh(new THREE.DodecahedronGeometry(0.34, 0), propVertexMat);
-      sack.scale.set(1.1, 0.72, 1.3);
-      sack.position.set(sx, 1.24, sz);
-      sBatch.addMesh(sack, sackColor);
+      const sack = new THREE.DodecahedronGeometry(0.34, 0);
+      const sackM = new THREE.Mesh(sack, propVertexMat);
+      sackM.scale.set(1.1, 0.72, 1.3);
+      sackM.position.set(sx, 1.24, sz);
+      sBatch.addMesh(sackM, sackColor);
+      sack.dispose();
     }
 
     for (const pz of [-11, -3.5, 3.5, 11]) {
@@ -658,21 +685,76 @@ export function buildStructures(route: RouteData, textures: WorldTextures): Stru
       shedRoof.position.set(st.sidingSide * 9.8, 4.18, 0);
       sBatch.addMesh(shed);
       sBatch.addMesh(shedRoof);
-      if (isLegStation) {
-        const faceX = st.sidingSide * 9.8 - st.sidingSide * 3.12;
-        const gDoor = new THREE.Mesh(new THREE.BoxGeometry(0.16, 3.0, 3.2), doorMat);
-        gDoor.position.set(faceX, 1.45, 0);
-        const gRail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.16, 5.2), ironMat);
-        gRail.position.set(faceX, 3.10, 0.6);
-        const gLoft = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.0, 0.16), winGlassMat);
-        gLoft.position.set(st.sidingSide * 9.8, 4.9, 7.05);
-        const gLoft2 = gLoft.clone();
-        gLoft2.position.z = -7.05;
-        sBatch.addMesh(gDoor);
-        sBatch.addMesh(gRail);
-        sBatch.addMesh(gLoft);
-        sBatch.addMesh(gLoft2);
+      shedRoofGeo.dispose();
+      const faceX = st.sidingSide * 9.8 - st.sidingSide * 3.12;
+      const gDoor = new THREE.Mesh(new THREE.BoxGeometry(0.16, 3.0, 3.2), doorMat);
+      gDoor.position.set(faceX, 1.45, 0);
+      const gRail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.16, 5.2), ironMat);
+      gRail.position.set(faceX, 3.10, 0.6);
+      const gLoft = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.0, 0.16), winGlassMat);
+      gLoft.position.set(st.sidingSide * 9.8, 4.9, 7.05);
+      const gLoft2 = gLoft.clone();
+      gLoft2.position.z = -7.05;
+      sBatch.addMesh(gDoor);
+      sBatch.addMesh(gRail);
+      sBatch.addMesh(gLoft);
+      sBatch.addMesh(gLoft2);
+    }
+
+    // Victorian 2-storey Signal Box on siding side of key junction stations
+    if (st.id === 'glenmore_bridge' || st.id === 'pinecrest' || st.id === 'kestrel_falls') {
+      const sbx = st.sidingSide * 8.8;
+      const sbz = 20.5;
+      const sbBase = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.8, 5.2), stoneMat);
+      sbBase.position.set(sbx, 1.1, sbz);
+      const sbBelt = new THREE.Mesh(new THREE.BoxGeometry(3.65, 0.24, 5.45), stoneCapMat);
+      sbBelt.position.set(sbx, 2.6, sbz);
+      const sbWainscot = new THREE.Mesh(new THREE.BoxGeometry(3.32, 0.72, 5.12), trimMat);
+      sbWainscot.position.set(sbx, 3.08, sbz);
+      const sbGlass = new THREE.Mesh(new THREE.BoxGeometry(3.26, 1.18, 5.04), winGlassMat);
+      sbGlass.position.set(sbx, 4.02, sbz);
+      const sbFrieze = new THREE.Mesh(new THREE.BoxGeometry(3.42, 0.28, 5.22), trimMat);
+      sbFrieze.position.set(sbx, 4.74, sbz);
+      sBatch.addMesh(sbBase);
+      sBatch.addMesh(sbBelt);
+      sBatch.addMesh(sbWainscot);
+      sBatch.addMesh(sbGlass);
+      sBatch.addMesh(sbFrieze);
+      for (const mx of [-1.64, 1.64]) {
+        for (const mz of [-2.52, -0.84, 0.84, 2.52]) {
+          const mul = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.28, 0.12), ironMat);
+          mul.position.set(sbx + mx, 4.02, sbz + mz);
+          sBatch.addMesh(mul);
+        }
       }
+      // Hipped slate roof & chimney stub
+      const hipGeo = new THREE.ConeGeometry(2.6, 1.75, 4);
+      hipGeo.rotateY(Math.PI / 4);
+      const sbRoof = new THREE.Mesh(hipGeo, slateRoofMat);
+      sbRoof.scale.set(1.12, 1.0, 1.68);
+      sbRoof.position.set(sbx, 5.72, sbz);
+      const sbChim = new THREE.Mesh(new THREE.BoxGeometry(0.65, 1.45, 0.65), stoneMat);
+      sbChim.position.set(sbx + st.sidingSide * 0.9, 6.15, sbz - 1.4);
+      const sbPot = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.14, 0.42, 6), potMat);
+      sbPot.position.set(sbx + st.sidingSide * 0.9, 7.05, sbz - 1.4);
+      sBatch.addMesh(sbRoof);
+      sBatch.addMesh(sbChim);
+      sBatch.addMesh(sbPot);
+      hipGeo.dispose();
+
+      // Exterior timber staircase ascending the rear gable to the upper operating floor
+      const stairLen = 3.6;
+      const stair = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.18, stairLen), doorMat);
+      stair.position.set(sbx, 1.55, sbz - 3.9);
+      stair.rotation.x = 0.72;
+      const sRail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, stairLen), ironMat);
+      sRail.position.set(sbx + st.sidingSide * 0.44, 2.32, sbz - 3.9);
+      sRail.rotation.x = 0.72;
+      const sPost = new THREE.Mesh(new THREE.BoxGeometry(0.10, 1.0, 0.10), ironMat);
+      sPost.position.set(sbx + st.sidingSide * 0.44, 0.85, sbz - 5.2);
+      sBatch.addMesh(stair);
+      sBatch.addMesh(sRail);
+      sBatch.addMesh(sPost);
     }
 
     const sMeshes = sBatch.flushInto(sg, `station_${st.id}`);
@@ -709,6 +791,7 @@ export function buildStructures(route: RouteData, textures: WorldTextures): Stru
     const pileCol = new THREE.Color().setHex(0x3b2a1c);
     const wallCol = new THREE.Color().setHex(0xe6dfd0);
     const slateCol = new THREE.Color().setHex(0x343d48);
+    const ironCol = new THREE.Color().setHex(0x22252a);
 
     const headlandRock = new THREE.Mesh(new THREE.CylinderGeometry(64, 88, 19, 10), harbourVertexMat);
     headlandRock.scale.set(1.25, 1, 0.78);
@@ -732,6 +815,19 @@ export function buildStructures(route: RouteData, textures: WorldTextures): Stru
     hBatch.addMesh(quay);
     hBatch.addMesh(quayCap);
     hBatch.addMesh(arm);
+
+    // Cast-iron quay mooring bollards along the stone sea wall
+    for (let bx = -44; bx <= 44; bx += 18) {
+      const bPlate = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.50, 0.14, 8), ironMat);
+      bPlate.position.set(bx, 5.25, -4.0);
+      const bPost = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.72, 8), ironMat);
+      bPost.position.set(bx, 5.66, -4.0);
+      const bCap = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.24, 0.18, 8), ironMat);
+      bCap.position.set(bx, 6.08, -4.0);
+      hBatch.addMesh(bPlate);
+      hBatch.addMesh(bPost);
+      hBatch.addMesh(bCap);
+    }
 
     const lhTower = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 4.1, 24, 16), propVertexMat);
     lhTower.position.set(-52, 15.5, 58);
@@ -757,42 +853,112 @@ export function buildStructures(route: RouteData, textures: WorldTextures): Stru
       }
     }
 
+    // Harbour cottages with pitched slate gable ExtrudeGeometry roofs, chimneys & lit windows
     for (const [cx, cz, rot, w] of [[-26, -28, 0.08, 16], [-4, -30, -0.04, 19], [22, -29, 0.1, 15], [44, -27, -0.14, 17]]) {
-      const house = new THREE.Mesh(new THREE.BoxGeometry(w, 6.2, 9.5), propVertexMat);
-      house.position.set(cx, 7.5, cz);
-      house.rotation.y = rot;
-      const roof = new THREE.Mesh(new THREE.ConeGeometry(w * 0.58, 4.2, 4), propVertexMat);
-      roof.scale.set(1.2, 1, 0.78);
-      roof.rotation.y = Math.PI / 4 + rot;
-      roof.position.set(cx, 12.2, cz);
-      hBatch.addMesh(house, wallCol);
-      hBatch.addMesh(roof, slateCol);
-    }
-
-    const hullColors = [0x8c2a1e, 0x1e4c6e, 0x2c5a3b, 0x6b3f22];
-    const boatOffsets = [[-16, 16, 0.3], [4, 24, -0.18], [38, 22, 0.55], [-28, 40, -0.4]];
-    const mastCol = new THREE.Color().setHex(0x5c422c);
-    boatOffsets.forEach(([bx, bz, rot], idx) => {
-      const bMat = new THREE.Matrix4().compose(
-        new THREE.Vector3(bx, 0.4, bz),
+      const cMat = new THREE.Matrix4().compose(
+        new THREE.Vector3(cx, 7.5, cz),
         new THREE.Quaternion().setFromAxisAngle(WORLD_UP, rot),
         new THREE.Vector3(1, 1, 1),
       );
-      const hull = new THREE.Mesh(new THREE.BoxGeometry(4.4, 2.2, 11.5), propVertexMat);
-      hull.position.y = 0.6;
-      hull.updateMatrix();
-      hBatch.add(hull.geometry, propVertexMat, new THREE.Matrix4().multiplyMatrices(bMat, hull.matrix), new THREE.Color().setHex(hullColors[idx % hullColors.length]));
+      const addH = (mesh: THREE.Mesh, col?: THREE.Color) => {
+        mesh.updateMatrix();
+        hBatch.add(mesh.geometry, mesh.material as THREE.Material, new THREE.Matrix4().multiplyMatrices(cMat, mesh.matrix), col);
+      };
+      const house = new THREE.Mesh(new THREE.BoxGeometry(w, 6.2, 9.5), propVertexMat);
+      addH(house, wallCol);
 
-      const cabin = new THREE.Mesh(new THREE.BoxGeometry(3.0, 2.1, 3.6), propVertexMat);
-      cabin.position.set(0, 2.2, -1.8);
-      cabin.updateMatrix();
-      hBatch.add(cabin.geometry, propVertexMat, new THREE.Matrix4().multiplyMatrices(bMat, cabin.matrix), wallCol);
+      const gShape = new THREE.Shape();
+      gShape.moveTo(-5.25, 0);
+      gShape.lineTo(5.25, 0);
+      gShape.lineTo(0, 3.6);
+      gShape.closePath();
+      const gRoofGeo = new THREE.ExtrudeGeometry(gShape, { depth: w + 0.9, bevelEnabled: false });
+      gRoofGeo.translate(0, 0, -(w + 0.9) * 0.5);
+      gRoofGeo.rotateY(Math.PI / 2);
+      const roof = new THREE.Mesh(gRoofGeo, propVertexMat);
+      roof.position.set(0, 3.1, 0);
+      addH(roof, slateCol);
+      gRoofGeo.dispose();
 
-      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 7.8, 6), propVertexMat);
-      mast.position.set(0, 4.6, 1.4);
-      mast.updateMatrix();
-      hBatch.add(mast.geometry, propVertexMat, new THREE.Matrix4().multiplyMatrices(bMat, mast.matrix), mastCol);
+      const chim = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.4, 1.1), stoneMat);
+      chim.position.set(w * 0.34, 6.2, -0.2);
+      addH(chim);
+      const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.19, 0.55, 6), potMat);
+      pot.position.set(w * 0.34, 7.65, -0.2);
+      addH(pot);
+
+      for (const wx of [-w * 0.28, w * 0.28]) {
+        for (const wy of [-0.6, 1.65]) {
+          const wPane = new THREE.Mesh(new THREE.BoxGeometry(1.45, 1.25, 0.16), winGlassMat);
+          wPane.position.set(wx, wy, 4.78);
+          addH(wPane);
+        }
+      }
+    }
+
+    // Sculpted Scottish fishing trawlers (pointed-bow extruded hull, wheelhouse, funnel, mast & gaff boom)
+    const hullColors = [0x8c2a1e, 0x1e4c6e, 0x2c5a3b, 0x6b3f22];
+    const boatOffsets = [[-16, 16, 0.3], [4, 24, -0.18], [38, 22, 0.55], [-28, 40, -0.4]];
+    const mastCol = new THREE.Color().setHex(0x5c422c);
+    const hullShape = new THREE.Shape();
+    hullShape.moveTo(0, -6.2);
+    hullShape.quadraticCurveTo(1.85, -3.4, 2.35, 0.5);
+    hullShape.lineTo(1.95, 5.4);
+    hullShape.lineTo(-1.95, 5.4);
+    hullShape.lineTo(-2.35, 0.5);
+    hullShape.quadraticCurveTo(-1.85, -3.4, 0, -6.2);
+    hullShape.closePath();
+    const trawlerHullGeo = new THREE.ExtrudeGeometry(hullShape, {
+      depth: 2.1,
+      bevelEnabled: true,
+      bevelSize: 0.12,
+      bevelThickness: 0.12,
+      bevelSegments: 2,
+      curveSegments: 10,
     });
+    trawlerHullGeo.rotateX(-Math.PI / 2);
+
+    boatOffsets.forEach(([bx, bz, rot], idx) => {
+      const bMat = new THREE.Matrix4().compose(
+        new THREE.Vector3(bx, 0.0, bz),
+        new THREE.Quaternion().setFromAxisAngle(WORLD_UP, rot),
+        new THREE.Vector3(1, 1, 1),
+      );
+      const addB = (mesh: THREE.Mesh, col?: THREE.Color) => {
+        mesh.updateMatrix();
+        hBatch.add(mesh.geometry, mesh.material as THREE.Material, new THREE.Matrix4().multiplyMatrices(bMat, mesh.matrix), col);
+      };
+      const hull = new THREE.Mesh(trawlerHullGeo, propVertexMat);
+      addB(hull, new THREE.Color().setHex(hullColors[idx % hullColors.length]));
+
+      const deckTrim = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.22, 7.6), propVertexMat);
+      deckTrim.position.set(0, 2.18, -0.5);
+      addB(deckTrim, wallCol);
+
+      const cabin = new THREE.Mesh(new THREE.BoxGeometry(2.7, 2.1, 3.2), propVertexMat);
+      cabin.position.set(0, 3.15, -2.1);
+      addB(cabin, wallCol);
+      const glassBand = new THREE.Mesh(new THREE.BoxGeometry(2.78, 0.55, 2.85), propVertexMat);
+      glassBand.position.set(0, 3.65, -2.02);
+      addB(glassBand, ironCol);
+
+      const funnel = new THREE.Mesh(new THREE.CylinderGeometry(0.30, 0.36, 2.1, 8), propVertexMat);
+      funnel.position.set(0, 4.9, -2.85);
+      addB(funnel, ironCol);
+      const funnelBand = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.34, 0.45, 8), propVertexMat);
+      funnelBand.position.set(0, 5.25, -2.85);
+      addB(funnelBand, lhRedCol);
+
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.16, 8.2, 6), propVertexMat);
+      mast.position.set(0, 5.8, 1.5);
+      addB(mast, mastCol);
+
+      const gaff = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 4.6, 5), propVertexMat);
+      gaff.position.set(0, 6.2, -0.1);
+      gaff.rotation.x = 0.85;
+      addB(gaff, mastCol);
+    });
+    trawlerHullGeo.dispose();
 
     hBatch.flushInto(hG, 'harbour');
     group.add(hG);
