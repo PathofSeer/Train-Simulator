@@ -89,8 +89,28 @@ export interface RouteData {
   landmarks: RouteLandmarks;
   bookmarks: BiomeBookmark[];
   sampleAtS(s: number): RouteSample;
+  sampleAtSInto(s: number, out: RouteSample): RouteSample;
   getNearestNonTunnel(wx: number, wz: number): { dist: number; sample: RouteSample | null };
   getNearestAny(wx: number, wz: number): { dist: number; sample: RouteSample };
+}
+
+export function createRouteSample(): RouteSample {
+  return {
+    s: 0,
+    pos: new THREE.Vector3(),
+    tan: new THREE.Vector3(0, 0, -1),
+    right: new THREE.Vector3(1, 0, 0),
+    up: new THREE.Vector3(0, 1, 0),
+    flatRight: new THREE.Vector3(1, 0, 0),
+    grade: 0,
+    curvature: 0,
+    bankAngle: 0,
+    biome: 'loch_shore',
+    inTunnel: false,
+    onBridge: false,
+    bridgeDepth: 0,
+    isStation: false,
+  };
 }
 
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
@@ -367,11 +387,13 @@ export function buildRoute(): RouteData {
     }
   }
 
-  // Fast 2D spatial hash grid for non-tunnel track carving (O(1) terrain height queries!)
+  // Fast 2D spatial hash grid for non-tunnel track carving (O(1) terrain height queries, zero string keys!)
   const CELL = 120;
-  const grid = new Map<string, RouteSample[]>();
-  const allGrid = new Map<string, RouteSample[]>();
-  const cellKey = (cx: number, cz: number) => `${cx},${cz}`;
+  const HASH_BIAS = 32768;
+  const HASH_STRIDE = 65536;
+  const grid = new Map<number, RouteSample[]>();
+  const allGrid = new Map<number, RouteSample[]>();
+  const cellKey = (cx: number, cz: number): number => (cx + HASH_BIAS) * HASH_STRIDE + (cz + HASH_BIAS);
 
   // Step by 2 (~10m spacing) for terrain query accuracy & speed
   for (let i = 0; i < SAMPLE_COUNT; i += 2) {
@@ -390,7 +412,7 @@ export function buildRoute(): RouteData {
     }
   }
 
-  function queryGrid(targetMap: Map<string, RouteSample[]>, wx: number, wz: number) {
+  function queryGrid(targetMap: Map<number, RouteSample[]>, wx: number, wz: number) {
     const cx = Math.floor(wx / CELL);
     const cz = Math.floor(wz / CELL);
     let bestD2 = Infinity;
@@ -414,7 +436,7 @@ export function buildRoute(): RouteData {
     return { dist: Math.sqrt(bestD2), sample: best };
   }
 
-  function sampleAtS(sRaw: number): RouteSample {
+  function sampleAtSInto(sRaw: number, out: RouteSample): RouteSample {
     const s = wrapMod(sRaw, totalLength);
     const approx = Math.floor((s / totalLength) * SAMPLE_COUNT) % SAMPLE_COUNT;
     // Short local walk for exact arc-length lookup
@@ -426,22 +448,25 @@ export function buildRoute(): RouteData {
     const span = idx === SAMPLE_COUNT - 1 ? totalLength - a.s : b.s - a.s;
     const t = span > 1e-4 ? clamp((s - a.s) / span, 0, 1) : 0;
 
-    return {
-      s,
-      pos: new THREE.Vector3().lerpVectors(a.pos, b.pos, t),
-      tan: new THREE.Vector3().lerpVectors(a.tan, b.tan, t).normalize(),
-      right: new THREE.Vector3().lerpVectors(a.right, b.right, t).normalize(),
-      up: new THREE.Vector3().lerpVectors(a.up, b.up, t).normalize(),
-      flatRight: new THREE.Vector3().lerpVectors(a.flatRight, b.flatRight, t).normalize(),
-      grade: lerp(a.grade, b.grade, t),
-      curvature: lerp(a.curvature, b.curvature, t),
-      bankAngle: lerp(a.bankAngle, b.bankAngle, t),
-      biome: t < 0.5 ? a.biome : b.biome,
-      inTunnel: a.inTunnel && b.inTunnel,
-      onBridge: a.onBridge || b.onBridge,
-      bridgeDepth: lerp(a.bridgeDepth, b.bridgeDepth, t),
-      isStation: a.isStation || b.isStation,
-    };
+    out.s = s;
+    out.pos.lerpVectors(a.pos, b.pos, t);
+    out.tan.lerpVectors(a.tan, b.tan, t).normalize();
+    out.right.lerpVectors(a.right, b.right, t).normalize();
+    out.up.lerpVectors(a.up, b.up, t).normalize();
+    out.flatRight.lerpVectors(a.flatRight, b.flatRight, t).normalize();
+    out.grade = lerp(a.grade, b.grade, t);
+    out.curvature = lerp(a.curvature, b.curvature, t);
+    out.bankAngle = lerp(a.bankAngle, b.bankAngle, t);
+    out.biome = t < 0.5 ? a.biome : b.biome;
+    out.inTunnel = a.inTunnel && b.inTunnel;
+    out.onBridge = a.onBridge || b.onBridge;
+    out.bridgeDepth = lerp(a.bridgeDepth, b.bridgeDepth, t);
+    out.isStation = a.isStation || b.isStation;
+    return out;
+  }
+
+  function sampleAtS(sRaw: number): RouteSample {
+    return sampleAtSInto(sRaw, createRouteSample());
   }
 
   // Biome & landmark jump bookmarks for the Milestone 1 inspection camera switcher
@@ -470,6 +495,7 @@ export function buildRoute(): RouteData {
     },
     bookmarks,
     sampleAtS,
+    sampleAtSInto,
     getNearestNonTunnel: (wx, wz) => queryGrid(grid, wx, wz),
     getNearestAny: (wx, wz) => {
       const r = queryGrid(allGrid, wx, wz);

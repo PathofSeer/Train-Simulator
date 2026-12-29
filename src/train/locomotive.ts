@@ -27,6 +27,7 @@ export interface LocomotiveRig {
   cylLeftLocal: THREE.Vector3;
   cylRightLocal: THREE.Vector3;
   update(wheelAngleRad: number, reverserCutoff: number): void;
+  setValveGearVisible(visible: boolean): void;
   setHeadlamp(factor: number): void;
   setLivery(boilerHex: number): void;
   setHeadboard(title: string, sub: string): void;
@@ -905,6 +906,9 @@ export function buildLocomotive(textures: WorldTextures): LocomotiveRig {
   }
 
   // Walschaerts Valve Gear on BOTH sides (unit Z rods aligned dynamically every frame!)
+  const valveGearGroup = new THREE.Group();
+  valveGearGroup.name = 'walschaerts_valve_gear';
+  g.add(valveGearGroup);
   const unitRodGeo = new THREE.BoxGeometry(0.055, 0.11, 1.0);
   const thinRodGeo = new THREE.BoxGeometry(0.04, 0.065, 1.0);
   const sideRodGeo = new THREE.BoxGeometry(0.065, 0.125, AXLE_Z[2] - AXLE_Z[0] + 0.24);
@@ -941,7 +945,7 @@ export function buildLocomotive(textures: WorldTextures): LocomotiveRig {
     const dieBlock = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.10, 0.10), brassMat);
     dieBlock.position.set(xGear, LINK_Y, LINK_Z);
 
-    g.add(
+    valveGearGroup.add(
       sideRod, mainRod, pistonRod, crosshead,
       returnCrank, eccentricRod, expansionLink, dieBlock,
       radiusRod, combinationLever, unionLink, valveSpindle
@@ -973,47 +977,11 @@ export function buildLocomotive(textures: WorldTextures): LocomotiveRig {
   const tmpPos = new THREE.Vector3();
   const tmpScale = new THREE.Vector3(1, 1, 1);
   const tmpMat = new THREE.Matrix4();
+  let valveGearVisible = true;
+  let lastWheelAngle = 0;
+  let lastCutoff = 0.6;
 
-  function update(wheelAngleRad: number, reverserCutoff: number): void {
-    // Coupled driving wheels: WHEEL_SPIN_SIGN = -1 rolls forward (-Z);
-    // left side rotated by PI around Y with PI phase offset so crankpins stay locked!
-    for (let i = 0; i < driverWheelSlots.length; i++) {
-      const slot = driverWheelSlots[i];
-      const th = WHEEL_SPIN_SIGN * wheelAngleRad + (slot.side < 0 ? Math.PI * 0.5 : 0);
-      tmpPos.set(slot.x, slot.y, slot.z);
-      if (slot.side < 0) {
-        qSpinX.setFromAxisAngle(xAxis, th - Math.PI);
-        qFinal.multiplyQuaternions(qSpinX, qFlipY);
-      } else {
-        qFinal.setFromAxisAngle(xAxis, th);
-      }
-      tmpMat.compose(tmpPos, qFinal, tmpScale);
-      drvHubInst.setMatrixAt(i, tmpMat);
-      drvTyreInst.setMatrixAt(i, tmpMat);
-      drvPinInst.setMatrixAt(i, tmpMat);
-    }
-    drvHubInst.instanceMatrix.needsUpdate = true;
-    drvTyreInst.instanceMatrix.needsUpdate = true;
-    drvPinInst.instanceMatrix.needsUpdate = true;
-
-    // Front bogie wheels (proportional spin R_DRIVE / R_BOGIE)
-    const bogieAng = WHEEL_SPIN_SIGN * wheelAngleRad * (R_DRIVE / R_BOGIE);
-    for (let i = 0; i < bogieWheelSlots.length; i++) {
-      const slot = bogieWheelSlots[i];
-      tmpPos.set(slot.x, slot.y, slot.z);
-      if (slot.side < 0) {
-        qSpinX.setFromAxisAngle(xAxis, bogieAng - Math.PI);
-        qFinal.multiplyQuaternions(qSpinX, qFlipY);
-      } else {
-        qFinal.setFromAxisAngle(xAxis, bogieAng);
-      }
-      tmpMat.compose(tmpPos, qFinal, tmpScale);
-      bogHubInst.setMatrixAt(i, tmpMat);
-      bogTyreInst.setMatrixAt(i, tmpMat);
-    }
-    bogHubInst.instanceMatrix.needsUpdate = true;
-    bogTyreInst.instanceMatrix.needsUpdate = true;
-
+  function updateValveGear(wheelAngleRad: number, reverserCutoff: number): void {
     const normCutoff = Math.max(-1, Math.min(1, reverserCutoff / 0.75));
     for (const gs of gearSides) {
       const th = WHEEL_SPIN_SIGN * wheelAngleRad + (gs.side < 0 ? Math.PI * 0.5 : 0);
@@ -1058,6 +1026,63 @@ export function buildLocomotive(textures: WorldTextures): LocomotiveRig {
     }
   }
 
+  function update(wheelAngleRad: number, reverserCutoff: number): void {
+    lastWheelAngle = wheelAngleRad;
+    lastCutoff = reverserCutoff;
+
+    // Coupled driving wheels: WHEEL_SPIN_SIGN = -1 rolls forward (-Z);
+    // left side rotated by PI around Y with PI phase offset so crankpins stay locked!
+    for (let i = 0; i < driverWheelSlots.length; i++) {
+      const slot = driverWheelSlots[i];
+      const th = WHEEL_SPIN_SIGN * wheelAngleRad + (slot.side < 0 ? Math.PI * 0.5 : 0);
+      tmpPos.set(slot.x, slot.y, slot.z);
+      if (slot.side < 0) {
+        qSpinX.setFromAxisAngle(xAxis, th - Math.PI);
+        qFinal.multiplyQuaternions(qSpinX, qFlipY);
+      } else {
+        qFinal.setFromAxisAngle(xAxis, th);
+      }
+      tmpMat.compose(tmpPos, qFinal, tmpScale);
+      drvHubInst.setMatrixAt(i, tmpMat);
+      drvTyreInst.setMatrixAt(i, tmpMat);
+      drvPinInst.setMatrixAt(i, tmpMat);
+    }
+    drvHubInst.instanceMatrix.needsUpdate = true;
+    drvTyreInst.instanceMatrix.needsUpdate = true;
+    drvPinInst.instanceMatrix.needsUpdate = true;
+
+    // Front bogie wheels (proportional spin R_DRIVE / R_BOGIE)
+    const bogieAng = WHEEL_SPIN_SIGN * wheelAngleRad * (R_DRIVE / R_BOGIE);
+    for (let i = 0; i < bogieWheelSlots.length; i++) {
+      const slot = bogieWheelSlots[i];
+      tmpPos.set(slot.x, slot.y, slot.z);
+      if (slot.side < 0) {
+        qSpinX.setFromAxisAngle(xAxis, bogieAng - Math.PI);
+        qFinal.multiplyQuaternions(qSpinX, qFlipY);
+      } else {
+        qFinal.setFromAxisAngle(xAxis, bogieAng);
+      }
+      tmpMat.compose(tmpPos, qFinal, tmpScale);
+      bogHubInst.setMatrixAt(i, tmpMat);
+      bogTyreInst.setMatrixAt(i, tmpMat);
+    }
+    bogHubInst.instanceMatrix.needsUpdate = true;
+    bogTyreInst.instanceMatrix.needsUpdate = true;
+
+    if (valveGearVisible) {
+      updateValveGear(wheelAngleRad, reverserCutoff);
+    }
+  }
+
+  function setValveGearVisible(visible: boolean): void {
+    if (valveGearVisible === visible) return;
+    valveGearVisible = visible;
+    valveGearGroup.visible = visible;
+    if (visible) {
+      updateValveGear(lastWheelAngle, lastCutoff);
+    }
+  }
+
   update(0, 0.6);
 
   function setHeadlamp(factor: number): void {
@@ -1088,6 +1113,7 @@ export function buildLocomotive(textures: WorldTextures): LocomotiveRig {
     cylLeftLocal: new THREE.Vector3(LOCO_BOUNDS.cylLeftLocal.x, LOCO_BOUNDS.cylLeftLocal.y, LOCO_BOUNDS.cylLeftLocal.z),
     cylRightLocal: new THREE.Vector3(LOCO_BOUNDS.cylRightLocal.x, LOCO_BOUNDS.cylRightLocal.y, LOCO_BOUNDS.cylRightLocal.z),
     update,
+    setValveGearVisible,
     setHeadlamp,
     setLivery,
     setHeadboard,

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { RouteData } from '../world/routeData';
+import { createRouteSample, type RouteData } from '../world/routeData';
 import type { SteamPhysicsState } from '../train/physics';
 import { clamp, expLerpFactor, lerp } from '../world/noise';
 import { sampleTerrainHeight } from '../world/terrainMath';
@@ -159,6 +159,7 @@ export class HighlandMoments {
   private auroraLogged = false;
   private auroraLevel = 0;
   private normalPlayMode = false;
+  private readonly scratchSample = createRouteSample();
 
   constructor(route: RouteData) {
     this.route = route;
@@ -422,7 +423,7 @@ export class HighlandMoments {
       }
       if (this.deerScattering) {
         this.deerOffset += dt * 9.5;
-        const sp = this.route.sampleAtS(this.deerBaseS);
+        const sp = this.route.sampleAtSInto(this.deerBaseS, this.scratchSample);
         this.deerGroup.position.copy(sp.pos).addScaledVector(sp.flatRight, this.deerOffset);
         const children = this.deerGroup.children;
         for (let i = 0; i < children.length; i++) {

@@ -1,6 +1,6 @@
 import { clamp, expLerpFactor, wrapMod } from '../world/noise';
 import { computeSignedStationOffset } from '../world/operationsLogic';
-import type { RouteData } from '../world/routeData';
+import { createRouteSample, type RouteData } from '../world/routeData';
 import type {
   LevelAnchor,
   LevelDef,
@@ -324,10 +324,11 @@ export function sampleGradientAhead(
 ): GradientStripSample[] {
   const stepM = rangeM / steps;
   const out: GradientStripSample[] = [];
+  const smp = createRouteSample();
   for (let i = 0; i < steps; i++) {
     const distM = i * stepM;
     const sampleS = wrapMod(s + distM, route.totalLength);
-    const smp = route.sampleAtS(sampleS);
+    route.sampleAtSInto(sampleS, smp);
     const isStop = Math.abs(computeSignedStationOffset(sampleS, endStationS, route.totalLength)) <= stepM * 0.6;
     out.push({
       distM,

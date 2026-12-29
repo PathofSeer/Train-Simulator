@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { WorldTextures } from '../world/textures';
-import type { RouteData } from '../world/routeData';
+import { createRouteSample, type RouteData } from '../world/routeData';
 import { wrapMod } from '../world/noise';
 import { StaticMeshBatcher, mergeNormalizedGeometries, type MergeEntry } from '../world/geometryMerge';
 
@@ -694,6 +694,9 @@ export function buildArticulatedConsist(textures: WorldTextures): ArticulatedCon
     wheelInst.instanceMatrix.needsUpdate = true;
   }
 
+  const pf = createRouteSample();
+  const pr = createRouteSample();
+
   function update(locoS: number, wheelTravelM: number, coalPct: number, route: RouteData): void {
     const cFrac = Math.max(0.15, Math.min(1, coalPct / 100));
     coalPileMesh.scale.y = 0.18 + cFrac * 0.36;
@@ -703,8 +706,8 @@ export function buildArticulatedConsist(textures: WorldTextures): ArticulatedCon
     for (const v of vehicles) {
       const sf = wrapMod(locoS - v.frontOffsetM, total);
       const sr = wrapMod(locoS - v.rearOffsetM, total);
-      const pf = route.sampleAtS(sf);
-      const pr = route.sampleAtS(sr);
+      route.sampleAtSInto(sf, pf);
+      route.sampleAtSInto(sr, pr);
 
       v.group.position.addVectors(pf.pos, pr.pos).multiplyScalar(0.5);
       dir.subVectors(pf.pos, pr.pos).normalize();

@@ -74,6 +74,10 @@ export class LevelRunner {
   private endPlatformLen: number;
   private endStationName: string;
   private speedBonusMPH = 0;
+  private readonly promptMap: Map<string, LevelDef['prompts'][number]>;
+  private readonly deerEvt: LevelDef['events'][number] | undefined;
+  private readonly hasGhostEvt: boolean;
+  private readonly slowZone: ResolvedSpeedZone | undefined;
 
   constructor(level: LevelDef, route: RouteData, seenPrompts: Iterable<string> = []) {
     this.level = level;
@@ -88,6 +92,10 @@ export class LevelRunner {
     this.speedZones = resolveLevelSpeedZones(level, route);
     this.signals = resolveLevelSignals(level, route);
     this.seenPrompts = new Set(seenPrompts);
+    this.promptMap = new Map(level.prompts.map((p) => [p.id, p]));
+    this.deerEvt = level.events.find((e) => e.id === 'deer');
+    this.hasGhostEvt = level.events.some((e) => e.id === 'ghost');
+    this.slowZone = this.speedZones.find((z) => z.limitMPH > 20 && z.limitMPH <= 40);
   }
 
   public setSpeedBonusMPH(bonus: number): void {
@@ -144,7 +152,7 @@ export class LevelRunner {
   }
 
   private getTimeAllowanceSec(): number {
-    return this.ghostDiscovered && this.level.events.some((e) => e.id === 'ghost') ? 40 : 0;
+    return this.ghostDiscovered && this.hasGhostEvt ? 40 : 0;
   }
 
   private callOnce(tag: string, line: string, cb: LevelRunnerCallbacks): void {
@@ -163,7 +171,7 @@ export class LevelRunner {
     this.prevS = phys.s;
     const signedDist = computeSignedStationOffset(phys.s, this.endS, total);
     const limitMPH = this.getSpeedLimitMPH(phys.s);
-    const deerEvt = this.level.events.find((e) => e.id === 'deer');
+    const deerEvt = this.deerEvt;
     const distToDeer = deerEvt ? computeSignedStationOffset(phys.s, deerEvt.s, total) : Infinity;
 
     if (!this.finished) {
@@ -213,10 +221,9 @@ export class LevelRunner {
 
       // First-run contextual prompts (short, only when relevant, marked seen once cleared)
       this.activePrompt = null;
-      const promptMap = new Map(this.level.prompts.map((p) => [p.id, p]));
       const pick = (id: 'start' | 'whistle' | 'limit' | 'brake') => {
         if (this.seenPrompts.has(id)) return;
-        const p = promptMap.get(id);
+        const p = this.promptMap.get(id);
         if (p) this.activePrompt = p;
       };
       if (!this.started && phys.absSpeedMPH < 1.2) {
@@ -233,7 +240,7 @@ export class LevelRunner {
         cb.onPromptSeen('whistle');
       }
 
-      const slowZone = this.speedZones.find((z) => z.limitMPH > 20 && z.limitMPH <= 40);
+      const slowZone = this.slowZone;
       const distToSlow = slowZone ? computeSignedStationOffset(phys.s, slowZone.sStart, this.route.totalLength) : Infinity;
       if (!this.activePrompt && slowZone && distToSlow > -40 && distToSlow < 360) {
         pick('limit');

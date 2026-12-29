@@ -6,7 +6,8 @@ import {
   detectIsMobile,
   type QualityTierId,
 } from './config/quality';
-import { buildRoute, type BiomeId, type RouteData } from './world/routeData';
+import { buildRoute, createRouteSample, type BiomeId, type RouteData } from './world/routeData';
+import { snapShadowTargetToTexelGrid } from './world/shadowSnap';
 import { loadWorldTextures } from './world/textures';
 import { createTerrainSystem, type TerrainSystem } from './world/terrain';
 import { buildTrackSystem, type TrackSystem } from './world/track';
@@ -132,6 +133,10 @@ class HighlandSteamApp implements GameLifecycle {
   private readonly tmpFogColor = new THREE.Color();
   private readonly tmpToCam = new THREE.Vector3();
   private readonly locoVelWorld = new THREE.Vector3();
+  private readonly snappedShadowTarget = new THREE.Vector3();
+  private readonly scratchSpPre = createRouteSample();
+  private readonly scratchRenderSp = createRouteSample();
+  private readonly scratchShadowSp = createRouteSample();
 
   private fpsFrames = 0;
   private lastFpsTime = performance.now();
@@ -929,7 +934,7 @@ class HighlandSteamApp implements GameLifecycle {
       let substeps = 0;
       while (this.physicsAccum >= FIXED_DT && substeps < MAX_PHYSICS_SUBSTEPS && !this.isPaused) {
         this.syncPrevRenderPose();
-        const spPre = this.route.sampleAtS(this.physics.state.s);
+        const spPre = this.route.sampleAtSInto(this.physics.state.s, this.scratchSpPre);
         this.physics.step(FIXED_DT, ctrl, spPre, this.route.totalLength, this.weather.state.railWetness, this.weather.state.snowCover);
         this.operations.stepComfort(FIXED_DT, this.physics.state.accelMs2, this.physics.state.absSpeedMPH);
         this.stepActiveLevelRunner(FIXED_DT);
@@ -937,13 +942,13 @@ class HighlandSteamApp implements GameLifecycle {
         substeps++;
       }
     }
-    const sp = this.route.sampleAtS(this.physics.state.s);
+    const sp = this.route.sampleAtSInto(this.physics.state.s, this.scratchSpPre);
     const renderAlpha = clamp(this.physicsAccum / FIXED_DT, 0, 1);
     const renderS = lerpWrapped(this.prevPoseS, this.physics.state.s, renderAlpha, this.route.totalLength);
     const renderWheelAngle = lerp(this.prevPoseWheelAngle, this.physics.state.wheelAngleRad, renderAlpha);
     const renderWheelTravel = lerp(this.prevPoseWheelTravel, this.physics.state.wheelTravelM, renderAlpha);
     const renderCabSway = lerp(this.prevPoseCabSway, this.physics.state.cabSwayPhase, renderAlpha);
-    const renderSp = this.route.sampleAtS(renderS);
+    const renderSp = this.route.sampleAtSInto(renderS, this.scratchRenderSp);
 
     const opsTel = this.operations.update(
       this.isPaused ? 0 : dt,
@@ -991,6 +996,10 @@ class HighlandSteamApp implements GameLifecycle {
     this.atmosphere.setAuroraOpacity(mState.auroraTarget);
     this.routeMap.update(this.physics.state.s, opsTel.upcomingSignal?.aspect);
 
+    const hideValveGear = this.cameraRig.mode === 'cab'
+      && !this.cameraRig.cabLeanOut
+      && this.cameraRig.cabLeanBlendValue < 0.05;
+    this.loco.setValveGearVisible(!hideValveGear);
     this.loco.group.position.copy(renderSp.pos);
     this.tmpNegTan.copy(renderSp.tan).negate();
     this.basisMat.makeBasis(renderSp.right, renderSp.up, this.tmpNegTan);
@@ -1024,7 +1033,15 @@ class HighlandSteamApp implements GameLifecycle {
       inDarkTunnel ? 1 : 0,
       expLerpFactor(4.5, dt),
     );
-    const shadowTarget = this.route.sampleAtS(wrapMod(renderS - 32, this.route.totalLength)).pos;
+    const rawShadowTarget = this.route.sampleAtSInto(wrapMod(renderS - 32, this.route.totalLength), this.scratchShadowSp).pos;
+    const shHalf = this.qualityId === 'high' ? 54 : 48;
+    const shadowTarget = snapShadowTargetToTexelGrid(
+      rawShadowTarget,
+      atm.sunDir,
+      shHalf,
+      this.sun.shadow.mapSize.x,
+      this.snappedShadowTarget,
+    );
     this.sun.color.copy(atm.sunColor);
     this.sun.intensity = atm.sunIntensity * (1 - this.tunnelLightBlend * 0.96);
     this.sun.position.copy(shadowTarget).addScaledVector(atm.sunDir, 180);
@@ -1047,7 +1064,16 @@ class HighlandSteamApp implements GameLifecycle {
     this.track.setRailWetness(wx.railWetness);
     this.vegetation.setSeasonAndWeather(atm.seasonFoliageTint, wx.snowCover, wx.windStrength, dt);
 
-    this.cab.update(this.isPaused ? 0 : dt, this.physics.state, ctrl.sanders, ctrl.injector, ctrl.whistle, renderSp.inTunnel, wx.rainAmount);
+    this.cab.update(
+      this.isPaused ? 0 : dt,
+      this.physics.state,
+      ctrl.sanders,
+      ctrl.injector,
+      ctrl.whistle,
+      renderSp.inTunnel,
+      wx.rainAmount,
+      this.cameraRig.mode === 'cab',
+    );
     this.steam.update(this.isPaused ? 0 : dt, this.loco, this.physics.state, ctrl.whistle, renderSp.inTunnel, renderSp.pos.y, this.locoVelWorld);
 
     this.cameraRig.update(

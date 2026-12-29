@@ -1,4 +1,4 @@
-import type { RouteData } from '../world/routeData';
+import { createRouteSample, type RouteData } from '../world/routeData';
 import type { SignalAspect } from '../world/operations';
 
 /**
@@ -19,6 +19,7 @@ export class RouteMapModal {
   private minZ = Infinity;
   private maxZ = -Infinity;
   private onTogglePause?: (paused: boolean) => void;
+  private readonly scratchSample = createRouteSample();
 
   constructor(container: HTMLElement, route: RouteData, onTogglePause?: (paused: boolean) => void) {
     this.route = route;
@@ -128,7 +129,7 @@ export class RouteMapModal {
 
   public update(s: number, signalAspect?: SignalAspect): void {
     if (!this.isOpen) return;
-    const sp = this.route.sampleAtS(s);
+    const sp = this.route.sampleAtSInto(s, this.scratchSample);
     const mx = this.projectX(sp.pos.x).toFixed(1);
     const my = this.projectY(sp.pos.z).toFixed(1);
     this.locoDot.setAttribute('cx', mx);

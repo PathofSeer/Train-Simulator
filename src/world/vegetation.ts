@@ -228,6 +228,7 @@ export function buildVegetationAndLineFurniture(route: RouteData, quality: Quali
     flatShading: true,
     vertexColors: true,
   });
+  leafMat.customProgramCacheKey = () => 'highland_leaf_wind_v1';
   leafMat.onBeforeCompile = (shader) => {
     shader.uniforms.uWindTime = windUniforms.uWindTime;
     shader.uniforms.uWindAmp = windUniforms.uWindAmp;

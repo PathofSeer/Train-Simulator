@@ -45,7 +45,8 @@ export interface InteractiveCab {
     injectorOn: boolean,
     whistleOn: boolean,
     inTunnel: boolean,
-    rainAmount?: number
+    rainAmount?: number,
+    isCabView?: boolean
   ): void;
   /** Raycast interactive handler helpers */
   hitTest(raycaster: THREE.Raycaster): { id: CabControlId; tip: string } | null;
@@ -1259,7 +1260,8 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
     injectorOn: boolean,
     whistleOn: boolean,
     inTunnel: boolean,
-    rainAmount = 0
+    rainAmount = 0,
+    isCabView = true
   ): void {
     flickerT += dt;
 
@@ -1267,7 +1269,7 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
     const targetGlass = inTunnel ? 0 : rainAmount;
     rainGlassLevel = lerp(rainGlassLevel, targetGlass, expLerpFactor(inTunnel ? 2.6 : 1.8, dt));
     rainGlassMat.opacity = rainGlassLevel * 0.85;
-    if (rainGlassLevel > 0.02) {
+    if (isCabView && rainGlassLevel > 0.02) {
       rainCtx.clearRect(0, 0, 256, 256);
       rainCtx.fillStyle = `rgba(186, 210, 232, ${(rainGlassLevel * 0.14).toFixed(3)})`;
       rainCtx.fillRect(0, 0, 256, 256);
@@ -1347,10 +1349,12 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
       fm.emissiveIntensity = lerp(fm.emissiveIntensity, targetGaugeEmit, k4);
     }
 
-    // Live numbered 3D analog gauges
-    draw3DGauge(gBoiler, phys.boilerPSI);
-    draw3DGauge(gBrake, phys.brakePipePSI);
-    draw3DGauge(gSpeed, phys.absSpeedMPH);
+    // Live numbered 3D analog gauges (skipped when camera is outside the cab)
+    if (isCabView) {
+      draw3DGauge(gBoiler, phys.boilerPSI);
+      draw3DGauge(gBrake, phys.brakePipePSI);
+      draw3DGauge(gSpeed, phys.absSpeedMPH);
+    }
 
     // Animated Klinger cylindrical water sight column
     const wFrac = clamp(phys.waterGlassPct / 100, 0.04, 1);

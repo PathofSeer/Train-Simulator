@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { RouteData, RouteSample } from '../world/routeData';
+import { createRouteSample, type RouteData, type RouteSample } from '../world/routeData';
 import type { SteamPhysicsState } from '../train/physics';
 import type { CameraMode } from '../ui/hud';
 import { clamp, expLerpFactor, wrapMod } from '../world/noise';
@@ -38,6 +38,8 @@ export class CameraRig {
   private readonly tmpQuatA = new THREE.Quaternion();
   private readonly tmpQuatB = new THREE.Quaternion();
   private readonly tmpEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+  private readonly tmpSampleA = createRouteSample();
+  private readonly tmpSampleB = createRouteSample();
 
   private readonly route: RouteData;
 
@@ -80,7 +82,7 @@ export class CameraRig {
   }
 
   public snapDroneAbove(s: number): void {
-    const sp = this.route.sampleAtS(s);
+    const sp = this.route.sampleAtSInto(s, this.tmpSampleA);
     const distHarbour = Math.abs(s - this.route.harbourCenterS);
     if (distHarbour < 160) {
       this.dronePos.set(1975, 86, 2740);
@@ -174,8 +176,8 @@ export class CameraRig {
 
     if (this.mode === 'chase') {
       const totalLen = this.route.totalLength;
-      const aheadInTunnel = this.route.sampleAtS(wrapMod(sp.s + 16, totalLen)).inTunnel;
-      const behindInTunnel = this.route.sampleAtS(wrapMod(sp.s - 14, totalLen)).inTunnel;
+      const aheadInTunnel = this.route.sampleAtSInto(wrapMod(sp.s + 16, totalLen), this.tmpSampleA).inTunnel;
+      const behindInTunnel = this.route.sampleAtSInto(wrapMod(sp.s - 14, totalLen), this.tmpSampleB).inTunnel;
       const tunnelFrame = sp.inTunnel || aheadInTunnel || behindInTunnel;
 
       const tYaw = tunnelFrame ? 0.0 : sp.isStation ? 0.44 : 0.72;
@@ -221,11 +223,11 @@ export class CameraRig {
     }
 
     if (this.mode === 'trackside') {
-      const anchor = this.route.sampleAtS(this.tracksideAnchorS);
-      if (anchor.pos.distanceTo(sp.pos) > 220) {
+      let ts = this.route.sampleAtSInto(this.tracksideAnchorS, this.tmpSampleA);
+      if (ts.pos.distanceTo(sp.pos) > 220) {
         this.tracksideAnchorS = wrapMod(phys.s + 95, this.route.totalLength);
+        ts = this.route.sampleAtSInto(this.tracksideAnchorS, this.tmpSampleA);
       }
-      const ts = this.route.sampleAtS(this.tracksideAnchorS);
       const side = ts.inTunnel ? 0 : 12;
       const upOff = ts.inTunnel ? 3.2 : 5.2;
       camera.position.copy(ts.pos).addScaledVector(ts.flatRight, side).addScaledVector(WORLD_UP, upOff);
