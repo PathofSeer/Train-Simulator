@@ -310,7 +310,7 @@ export function buildVegetationAndLineFurniture(route: RouteData, quality: Quali
   const boulders = new THREE.InstancedMesh(bGeo, bMat, rockCountTarget);
   let placed = 0;
   attempts = 0;
-  while (placed < rockCountTarget && attempts < rockCountTarget * 6) {
+  while (placed < rockCountTarget && attempts < rockCountTarget * 8) {
     attempts++;
     const smp = route.samples[Math.floor(rng.next() * route.samples.length)];
     if (smp.inTunnel) continue;
@@ -324,6 +324,7 @@ export function buildVegetationAndLineFurniture(route: RouteData, quality: Quali
     if (y < SEA_WATER_Y + 0.5) continue;
 
     const slope = computeTerrainSlope(route, x, z);
+    if (slope > TREE_MAX_SLOPE) continue;
     dummy.position.set(x, y - 0.35 - slope * 1.1, z);
     dummy.rotation.set(rng.range(0, 3), rng.range(0, 3), rng.range(0, 3));
     const sx = rng.range(0.7, 3.2);

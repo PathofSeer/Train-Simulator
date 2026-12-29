@@ -159,6 +159,26 @@ export function buildStructures(route: RouteData, textures: WorldTextures): Stru
     );
 
     // Solid 44 m stone approach abutments at both ends so viaduct approaches never float over gorge walls
+    const scaleBoxMasonryUVs = (geo: THREE.BoxGeometry, sx: number, sy: number, sz: number, tileM = 6.0): void => {
+      const uv = geo.attributes.uv as THREE.BufferAttribute;
+      const faces: Array<[number, number]> = [
+        [sz / tileM, sy / tileM], // +X
+        [sz / tileM, sy / tileM], // -X
+        [sx / tileM, sz / tileM], // +Y
+        [sx / tileM, sz / tileM], // -Y
+        [sx / tileM, sy / tileM], // +Z
+        [sx / tileM, sy / tileM], // -Z
+      ];
+      for (let f = 0; f < 6; f++) {
+        const [su, sv] = faces[f];
+        for (let k = 0; k < 4; k++) {
+          const idx = f * 4 + k;
+          uv.setXY(idx, uv.getX(idx) * su, uv.getY(idx) * sv);
+        }
+      }
+      uv.needsUpdate = true;
+    };
+
     const approachSpans: Array<[number, number, number]> = [
       [Math.max(0, v.sStart - VIADUCT_APPROACH_LEN_M), v.sStart + 2, v.sStart],
       [v.sEnd - 2, Math.min(route.totalLength, v.sEnd + VIADUCT_APPROACH_LEN_M), v.sEnd],
@@ -176,8 +196,9 @@ export function buildStructures(route: RouteData, textures: WorldTextures): Stru
       }
       const wallDrop = Math.max(18, maxGap + 12);
       const wallHalfBot = Math.min(7.5, 3.0 + wallDrop * 0.08);
+      const wallU = (wallDrop - 1.65) / 6.0;
       vBatch.add(
-        buildBridgeRibbon(aSamples, [[-wallHalfBot, -wallDrop, 0], [-2.95, -0.5, 0.25], [2.95, -0.5, 0.75], [wallHalfBot, -wallDrop, 1]], aS0, aS1),
+        buildBridgeRibbon(aSamples, [[-wallHalfBot, -wallDrop, 0], [-2.95, -1.65, wallU], [2.95, -1.65, wallU + 1.0], [wallHalfBot, -wallDrop, wallU * 2 + 1.0]], aS0, aS1),
         stoneMat,
       );
       vBatch.add(
@@ -203,10 +224,13 @@ export function buildStructures(route: RouteData, textures: WorldTextures): Stru
       const endH = Math.max(v.depth + 16, endSp.pos.y - endGY + 14);
       const endBasis = new THREE.Matrix4().makeBasis(endSp.flatRight, WORLD_UP, endSp.tan.clone().negate());
       const endQuat = new THREE.Quaternion().setFromRotationMatrix(endBasis);
-      const abutmentPier = new THREE.Mesh(new THREE.BoxGeometry(deckW + 2.4, endH, 6.2), stoneMat);
+      const abutGeo = new THREE.BoxGeometry(deckW + 2.4, endH, 6.2);
+      scaleBoxMasonryUVs(abutGeo, deckW + 2.4, endH, 6.2);
+      const abutmentPier = new THREE.Mesh(abutGeo, stoneMat);
       abutmentPier.quaternion.copy(endQuat);
       abutmentPier.position.set(endSp.pos.x, endSp.pos.y - endH * 0.5 - 0.65, endSp.pos.z);
       vBatch.addMesh(abutmentPier);
+      abutGeo.dispose();
       const abutmentCap = new THREE.Mesh(new THREE.BoxGeometry(deckW + 2.8, 0.55, 6.6), stoneCapMat);
       abutmentCap.quaternion.copy(endQuat);
       abutmentCap.position.set(endSp.pos.x, endSp.pos.y - 0.48, endSp.pos.z);
@@ -222,11 +246,14 @@ export function buildStructures(route: RouteData, textures: WorldTextures): Stru
         sampleTerrainHeight(route, smp.pos.x - smp.flatRight.x * 3, smp.pos.z - smp.flatRight.z * 3),
       );
       const pierH = Math.max(v.depth + 14, smp.pos.y - gY + 12);
-      const pier = new THREE.Mesh(new THREE.BoxGeometry(deckW + 1.15, pierH, 4.4), stoneMat);
+      const pierGeo = new THREE.BoxGeometry(deckW + 1.15, pierH, 4.4);
+      scaleBoxMasonryUVs(pierGeo, deckW + 1.15, pierH, 4.4);
+      const pier = new THREE.Mesh(pierGeo, stoneMat);
       const basis = new THREE.Matrix4().makeBasis(smp.flatRight, WORLD_UP, smp.tan.clone().negate());
       pier.quaternion.setFromRotationMatrix(basis);
       pier.position.set(smp.pos.x, smp.pos.y - pierH * 0.5 - 0.65, smp.pos.z);
       vBatch.addMesh(pier);
+      pierGeo.dispose();
 
       const collar = new THREE.Mesh(new THREE.BoxGeometry(deckW + 1.65, 0.72, 4.9), stoneCapMat);
       collar.quaternion.copy(pier.quaternion);
