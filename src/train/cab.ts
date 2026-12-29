@@ -394,39 +394,191 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
   addStatic(apron);
   addStatic(kickTrim);
 
-  // Panelled mahogany wainscoting side walls (outer edge 1.33 <= 1.34 clearance)
+  const applyPlanarUVs = (geo: THREE.BufferGeometry, scale = 0.72): void => {
+    const pos = geo.attributes.position as THREE.BufferAttribute;
+    const uv = geo.attributes.uv as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+      uv.setXY(i, pos.getX(i) * scale, pos.getY(i) * scale);
+    }
+    uv.needsUpdate = true;
+  };
+
+  // Framed Victorian raised-stile mahogany wainscoting side walls (outer edge 1.330 <= 1.34 clearance)
   for (const sx of [-1, 1]) {
-    const pan = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.10, 2.38), woodMat);
-    pan.position.set(sx * 1.30, 2.00, 1.44);
-    const railTop = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.06, 2.38), ironMat);
-    railTop.position.set(sx * 1.295, 2.50, 1.44);
-    const railBot = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.08, 2.38), ironMat);
-    railBot.position.set(sx * 1.295, 1.54, 1.44);
+    // Backing panel (x = 1.314 ± 0.016 -> outer face 1.330)
+    const pan = new THREE.Mesh(new THREE.BoxGeometry(0.032, 1.06, 2.36), woodMat);
+    pan.position.set(sx * 1.314, 1.99, 1.44);
     addStatic(pan);
+
+    // 4 raised vertical hardwood stiles forming 3 recessed Victorian panels per side
+    for (const sz of [0.38, 1.04, 1.74, 2.46]) {
+      const stile = new THREE.Mesh(new THREE.BoxGeometry(0.026, 1.02, 0.11), woodMat);
+      stile.position.set(sx * 1.292, 1.99, sz);
+      addStatic(stile);
+    }
+
+    // Chamfered upper dado rail, lower skirting plinth, riveted iron kickplate & brass dado beading
+    const railTop = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.068, 2.36), woodMat);
+    railTop.position.set(sx * 1.294, 2.49, 1.44);
+    const railBot = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.072, 2.36), woodMat);
+    railBot.position.set(sx * 1.296, 1.54, 1.44);
+    const kickPlate = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.24, 2.34), ironMat);
+    kickPlate.position.set(sx * 1.288, 1.62, 1.44);
+    const brassBead = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.022, 2.34), brassMat);
+    brassBead.position.set(sx * 1.278, 2.44, 1.44);
     addStatic(railTop);
     addStatic(railBot);
+    addStatic(kickPlate);
+    addStatic(brassBead);
 
-    // Padded leather window armrests
-    const armrest = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.055, 1.16), leatherMat);
-    armrest.position.set(sx * 1.26, 2.54, 1.48);
-    addStatic(armrest);
+    // Kickplate brass rivets
+    const kRiv = new THREE.SphereGeometry(0.008, 6, 5);
+    for (let rz = 0.44; rz <= 2.44; rz += 0.33) {
+      const rv = new THREE.Mesh(kRiv, brassMat);
+      rv.position.set(sx * 1.274, 1.71, rz);
+      addStatic(rv);
+    }
+    kRiv.dispose();
 
-    // Tip-up driver & fireman seats on cast-iron floor stanchions
-    const stanchion = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.055, 0.56, 8), ironMat);
+    // Contoured leather window armrest with rounded tubular leather bolster lip
+    const armPad = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.042, 1.66), leatherMat);
+    armPad.position.set(sx * 1.29, 2.55, 1.38);
+    const bolster = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 1.66, 10), leatherMat);
+    bolster.rotation.x = Math.PI / 2;
+    bolster.position.set(sx * 1.25, 2.55, 1.38);
+    addStatic(armPad);
+    addStatic(bolster);
+
+    // Brass-framed sliding side window sash (forward 35% of window opening)
+    const sashTop = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.024, 0.58), brassMat);
+    sashTop.position.set(sx * 1.318, 3.36, 0.84);
+    const sashBot = sashTop.clone();
+    sashBot.position.y = 2.60;
+    const sashFront = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.78, 0.024), brassMat);
+    sashFront.position.set(sx * 1.318, 2.98, 0.56);
+    const sashRear = sashFront.clone();
+    sashRear.position.z = 1.12;
+    addStatic(sashTop);
+    addStatic(sashBot);
+    addStatic(sashFront);
+    addStatic(sashRear);
+    const sashGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.54, 0.74), glassCoverMat);
+    sashGlass.position.set(sx * 1.318, 2.98, 0.84);
+    sashGlass.rotation.y = sx > 0 ? -Math.PI / 2 : Math.PI / 2;
+    g.add(sashGlass);
+
+    // Front corner pillar vertical tubular brass grab rail + stanchion bosses
+    const fgRail = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 1.04, 8), brassMat);
+    fgRail.position.set(sx * 1.22, 2.86, 0.44);
+    addStatic(fgRail);
+    for (const fy of [2.36, 3.36]) {
+      const boss = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.032, 0.04, 8), brassMat);
+      boss.rotation.x = Math.PI / 2;
+      boss.position.set(sx * 1.22, fy, 0.42);
+      const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.015, 0.05, 8), brassMat);
+      stand.rotation.x = Math.PI / 2;
+      stand.position.set(sx * 1.22, fy, 0.43);
+      addStatic(boss);
+      addStatic(stand);
+    }
+
+    // Overhead tubular brass roof hand-grip rail anchored to the 4 carlines
+    const ohRail = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 1.66, 8), brassMat);
+    ohRail.rotation.x = Math.PI / 2;
+    ohRail.position.set(sx * 0.92, 3.68, 1.55);
+    addStatic(ohRail);
+    for (const rz of [0.68, 1.28, 1.88, 2.48]) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.007, 6, 10), brassMat);
+      ring.position.set(sx * 0.92, 3.69, rz);
+      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.011, 0.07, 6), brassMat);
+      stem.position.set(sx * 0.92, 3.73, rz);
+      addStatic(ring);
+      addStatic(stem);
+    }
+
+    // Sculpted tip-up driver & fireman seats (tapered pedestal + rounded cushion w/ brass piping + curved backrest)
+    const stanchion = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.062, 0.56, 10), ironMat);
     stanchion.position.set(sx * 1.08, 1.76, 2.18);
-    const seatFlange = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.11, 0.04, 10), ironMat);
+    const seatFlange = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.125, 0.04, 12), ironMat);
     seatFlange.position.set(sx * 1.08, 1.50, 2.18);
-    const cushion = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.07, 0.36), leatherMat);
+    const cushion = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.18, 0.075, 14), leatherMat);
+    cushion.scale.set(1.04, 1.0, 0.96);
     cushion.position.set(sx * 1.06, 2.04, 2.18);
-    const backrest = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.28, 0.06), leatherMat);
-    backrest.position.set(sx * 1.06, 2.22, 2.36);
+    const seatPipe = new THREE.Mesh(new THREE.TorusGeometry(0.188, 0.010, 6, 18), brassMat);
+    seatPipe.rotation.x = Math.PI / 2;
+    seatPipe.scale.set(1.04, 0.96, 1.0);
+    seatPipe.position.set(sx * 1.06, 2.065, 2.18);
+    const backrest = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.055, 12, 1, false, 0, Math.PI), leatherMat);
+    backrest.rotation.x = Math.PI / 2;
+    backrest.scale.set(1.0, 1.0, 1.45);
+    backrest.position.set(sx * 1.06, 2.14, 2.36);
     addStatic(stanchion);
     addStatic(seatFlange);
     addStatic(cushion);
+    addStatic(seatPipe);
     addStatic(backrest);
   }
 
-  // Arched front cab bulkhead matching exterior elliptical cab roof (crown y = 3.88 m)
+  // Authentic cab detail props: brass-clipped Working Timetable clipboard (right) + Brass Oil Can (left)
+  const ttCanvas = document.createElement('canvas');
+  ttCanvas.width = 160;
+  ttCanvas.height = 220;
+  const ttCtx = ttCanvas.getContext('2d')!;
+  ttCtx.fillStyle = '#efe3c6';
+  ttCtx.fillRect(0, 0, 160, 220);
+  ttCtx.strokeStyle = '#3b2412';
+  ttCtx.lineWidth = 6;
+  ttCtx.strokeRect(4, 4, 152, 212);
+  ttCtx.fillStyle = '#241508';
+  ttCtx.textAlign = 'center';
+  ttCtx.font = 'bold 14px Georgia, serif';
+  ttCtx.fillText('HIGHLAND 1936', 80, 28);
+  ttCtx.font = 'bold 11px sans-serif';
+  ttCtx.fillText('WORKING TIMETABLE', 80, 46);
+  ttCtx.fillStyle = '#5c2618';
+  ttCtx.font = '10px monospace';
+  const ttLines = [
+    'BRAEHEAD    06:00',
+    'GLENMORE    06:05',
+    'CAIRN MOOR  06:10',
+    'PINECREST   06:18',
+    'KESTREL     06:22',
+    'MAX 55 / 35 MPH',
+  ];
+  ttLines.forEach((ln, idx) => ttCtx.fillText(ln, 80, 78 + idx * 21));
+  const ttTex = new THREE.CanvasTexture(ttCanvas);
+  ttTex.colorSpace = THREE.SRGBColorSpace;
+  const ttBoard = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.28, 0.20), ironMat);
+  ttBoard.position.set(1.255, 2.18, 0.68);
+  const ttClip = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.032, 0.09), brassMat);
+  ttClip.position.set(1.246, 2.31, 0.68);
+  addStatic(ttBoard);
+  addStatic(ttClip);
+  const ttCard = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.18, 0.25),
+    new THREE.MeshStandardMaterial({ map: ttTex, roughness: 0.72 })
+  );
+  ttCard.position.set(1.244, 2.175, 0.68);
+  ttCard.rotation.y = -Math.PI / 2;
+  g.add(ttCard);
+
+  // Turned brass long-spout oil can resting on left iron shelf
+  const oilShelf = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.024, 0.24), ironMat);
+  oilShelf.position.set(-1.21, 2.34, 0.68);
+  const oilBody = new THREE.Mesh(new THREE.CylinderGeometry(0.040, 0.056, 0.095, 12), brassMat);
+  oilBody.position.set(-1.20, 2.40, 0.68);
+  const oilSpout = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.012, 0.14, 8), brassMat);
+  oilSpout.position.set(-1.18, 2.49, 0.68);
+  oilSpout.rotation.z = -0.22;
+  const oilHandle = new THREE.Mesh(new THREE.TorusGeometry(0.024, 0.005, 6, 10, Math.PI), brassMat);
+  oilHandle.rotation.z = Math.PI / 2;
+  oilHandle.position.set(-1.24, 2.41, 0.68);
+  addStatic(oilShelf);
+  addStatic(oilBody);
+  addStatic(oilSpout);
+  addStatic(oilHandle);
+
+  // Riveted dark cast-iron arched front cab bulkhead matching exterior elliptical roof (crown y = 3.88 m)
   const bulkShape = new THREE.Shape();
   bulkShape.moveTo(-CAB_LAYOUT_BOUNDS.innerHalfWidth, 1.46);
   bulkShape.lineTo(CAB_LAYOUT_BOUNDS.innerHalfWidth, 1.46);
@@ -443,9 +595,46 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
   }
   const bulkGeo = new THREE.ExtrudeGeometry(bulkShape, { depth: 0.10, bevelEnabled: false, curveSegments: 18 });
   bulkGeo.translate(0, 0, 0.20);
-  addStatic(new THREE.Mesh(bulkGeo, woodMat));
+  applyPlanarUVs(bulkGeo, 0.72);
+  addStatic(new THREE.Mesh(bulkGeo, ironMat));
 
-  // 4 curved oak-and-iron roof carline ribs arching beneath the exterior roof
+  // Cast-iron bulkhead corner gusset pillars with brass rivet studs & curved brass arch fillet trim
+  const bRivGeo = new THREE.SphereGeometry(0.010, 6, 5);
+  for (const sx of [-1, 1]) {
+    const gusset = new THREE.Mesh(new THREE.BoxGeometry(0.09, 2.04, 0.08), ironMat);
+    gusset.position.set(sx * 1.29, 2.50, 0.34);
+    addStatic(gusset);
+    for (let ry = 1.66; ry <= 3.38; ry += 0.28) {
+      const rv = new THREE.Mesh(bRivGeo, brassMat);
+      rv.position.set(sx * 1.26, ry, 0.382);
+      addStatic(rv);
+    }
+  }
+  const archTrimCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-1.30, 3.50, 0.315),
+    new THREE.Vector3(-0.74, 3.78, 0.315),
+    new THREE.Vector3(0, 3.86, 0.315),
+    new THREE.Vector3(0.74, 3.78, 0.315),
+    new THREE.Vector3(1.30, 3.50, 0.315),
+  ]);
+  addStatic(new THREE.Mesh(new THREE.TubeGeometry(archTrimCurve, 16, 0.018, 6, false), brassMat));
+
+  // Curved tongue-and-groove matchboard timber ceiling lining just above the 4 roof carlines
+  const ceilCurve = [
+    [-1.32, 3.52], [-1.05, 3.68], [-0.74, 3.80], [-0.38, 3.86],
+    [0.0, 3.88], [0.38, 3.86], [0.74, 3.80], [1.05, 3.68], [1.32, 3.52],
+  ];
+  for (let i = 0; i < ceilCurve.length - 1; i++) {
+    const [x0, y0] = ceilCurve[i];
+    const [x1, y1] = ceilCurve[i + 1];
+    const segLen = Math.hypot(x1 - x0, y1 - y0);
+    const slat = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.02, 0.026, 2.34), woodMat);
+    slat.position.set((x0 + x1) * 0.5, (y0 + y1) * 0.5 + 0.022, 1.48);
+    slat.rotation.z = Math.atan2(y1 - y0, x1 - x0);
+    addStatic(slat);
+  }
+
+  // 4 curved iron roof carline ribs arching cleanly beneath the matchboard ceiling
   for (const rz of [0.68, 1.28, 1.88, 2.48]) {
     const ribCurve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(-1.30, 3.50, rz),
@@ -454,7 +643,7 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
       new THREE.Vector3(0.74, 3.78, rz),
       new THREE.Vector3(1.30, 3.50, rz),
     ]);
-    addStatic(new THREE.Mesh(new THREE.TubeGeometry(ribCurve, 14, 0.032, 6, false), ironMat));
+    addStatic(new THREE.Mesh(new THREE.TubeGeometry(ribCurve, 14, 0.030, 6, false), ironMat));
   }
 
   // Real overhead brass cab lamp fixture with warm PointLight
@@ -479,7 +668,7 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
   cabLamp.position.set(0.12, 3.64, 1.32);
   g.add(cabLamp);
 
-  // Brass spectacle bezels, tinted glass & animated rain-on-glass panes
+  // Brass spectacle bezels with 12 bolted retaining studs, tinted glass & animated rain-on-glass panes
   const rainCanvas = document.createElement('canvas');
   rainCanvas.width = 256;
   rainCanvas.height = 256;
@@ -507,6 +696,12 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
     bezel.scale.set(sp.rx / 0.35, sp.ry / 0.35, 1);
     bezel.position.set(sp.x, sp.y, 0.31);
     addStatic(bezel);
+    for (let bi = 0; bi < 12; bi++) {
+      const a = (bi / 12) * Math.PI * 2;
+      const stud = new THREE.Mesh(bRivGeo, ironMat);
+      stud.position.set(sp.x + Math.cos(a) * (sp.rx + 0.002), sp.y + Math.sin(a) * (sp.ry + 0.002), 0.335);
+      addStatic(stud);
+    }
 
     const tint = new THREE.Mesh(new THREE.CircleGeometry(0.34, 22), glassCoverMat);
     tint.scale.set(sp.rx / 0.34, sp.ry / 0.34, 1);
@@ -518,6 +713,7 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
     pane.position.set(sp.x, sp.y, sp.z);
     g.add(pane);
   }
+  bRivGeo.dispose();
 
   // ------------------------------------------------------------------
   // 2. Sculpted Belpaire Backhead, Recessed Firehole, Manifold & Gauge Bridge
@@ -617,11 +813,26 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
   plate.position.set(0, 2.24, 0.605);
   g.add(plate);
 
-  // Rear tender doorway framing
+  // Rear tender doorway framing & vertical tubular brass grab rails with stanchion bosses
   for (const sx of [-0.54, 0.54]) {
     const jamb = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.68, 0.14), ironMat);
     jamb.position.set(sx, 2.30, 2.58);
     addStatic(jamb);
+
+    const railX = Math.sign(sx) * 0.58;
+    const rgRail = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 1.18, 8), brassMat);
+    rgRail.position.set(railX, 2.24, 2.465);
+    addStatic(rgRail);
+    for (const fy of [1.66, 2.82]) {
+      const boss = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.030, 0.024, 8), brassMat);
+      boss.rotation.x = Math.PI / 2;
+      boss.position.set(railX, fy, 2.502);
+      const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.015, 0.042, 8), brassMat);
+      stand.rotation.x = Math.PI / 2;
+      stand.position.set(railX, fy, 2.482);
+      addStatic(boss);
+      addStatic(stand);
+    }
   }
 
   // ------------------------------------------------------------------

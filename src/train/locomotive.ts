@@ -724,23 +724,90 @@ export function buildLocomotive(textures: WorldTextures): LocomotiveRig {
   const cabFront = 0.22;
   const sideX = LOCO_BOUNDS.cabSideCenterX;
   const sideT = LOCO_BOUNDS.cabSideThickness;
-  for (const sx of [-1, 1]) {
-    const lowSide = new THREE.Mesh(new THREE.BoxGeometry(sideT, 1.16, cabBack - cabFront), greenMat);
-    lowSide.position.set(sx * sideX, 1.98, (cabFront + cabBack) * 0.5);
-    const rearPillar = new THREE.Mesh(new THREE.BoxGeometry(sideT + 0.01, 1.44, 0.34), greenMat);
-    rearPillar.position.set(sx * sideX, 3.16, cabBack - 0.17);
-    const frontPillar = new THREE.Mesh(new THREE.BoxGeometry(sideT + 0.01, 1.44, 0.26), greenMat);
-    frontPillar.position.set(sx * sideX, 3.16, cabFront + 0.13);
-    const windowRim = new THREE.Mesh(new THREE.BoxGeometry(sideT + 0.03, 0.075, cabBack - cabFront), brassMat);
-    windowRim.position.set(sx * sideX, 2.54, (cabFront + cabBack) * 0.5);
-    const ch = new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.020, 1.42, 8), brassMat);
-    ch.position.set(sx * 1.40, 2.38, cabBack - 0.05);
-    addStatic(lowSide);
-    addStatic(rearPillar);
-    addStatic(frontPillar);
-    addStatic(windowRim);
-    addStatic(ch);
+
+  // Sculpted extruded steel cab side sheet with rounded-corner Victorian window cutout
+  const cabSideShape = new THREE.Shape();
+  cabSideShape.moveTo(cabFront, 1.40);
+  cabSideShape.lineTo(cabBack, 1.40);
+  cabSideShape.lineTo(cabBack, 3.56);
+  cabSideShape.lineTo(cabFront, 3.56);
+  cabSideShape.closePath();
+
+  const wZ0 = 0.50;
+  const wZ1 = 2.26;
+  const wY0 = 2.56;
+  const wY1 = 3.40;
+  const wR = 0.18;
+  const winHole = new THREE.Path();
+  winHole.moveTo(wZ0 + wR, wY0);
+  winHole.lineTo(wZ1 - wR, wY0);
+  winHole.quadraticCurveTo(wZ1, wY0, wZ1, wY0 + wR);
+  winHole.lineTo(wZ1, wY1 - wR);
+  winHole.quadraticCurveTo(wZ1, wY1, wZ1 - wR, wY1);
+  winHole.lineTo(wZ0 + wR, wY1);
+  winHole.quadraticCurveTo(wZ0, wY1, wZ0, wY1 - wR);
+  winHole.lineTo(wZ0, wY0 + wR);
+  winHole.quadraticCurveTo(wZ0, wY0, wZ0 + wR, wY0);
+  cabSideShape.holes.push(winHole);
+
+  const cabSideGeo = new THREE.ExtrudeGeometry(cabSideShape, {
+    depth: sideT,
+    bevelEnabled: false,
+    curveSegments: 10,
+  });
+  cabSideGeo.translate(0, 0, -sideT * 0.5);
+  // rotateY(-PI/2) maps shape X (z) -> +Z, shape Y (y) -> +Y, depth (extrude Z) -> X
+  cabSideGeo.rotateY(-Math.PI / 2);
+  {
+    const pos = cabSideGeo.attributes.position as THREE.BufferAttribute;
+    const uv = cabSideGeo.attributes.uv as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+      uv.setXY(i, pos.getZ(i) * 0.45, pos.getY(i) * 0.45);
+    }
+    uv.needsUpdate = true;
   }
+
+  for (const sx of [-1, 1]) {
+    const sideSheet = new THREE.Mesh(cabSideGeo, greenMat);
+    sideSheet.position.set(sx * sideX, 0, 0);
+    addStatic(sideSheet);
+
+    // Half-round polished brass window sill moulding along bottom of curved opening
+    const sillMould = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 1.82, 10), brassMat);
+    sillMould.rotation.x = Math.PI / 2;
+    sillMould.position.set(sx * sideX, 2.555, 1.38);
+    addStatic(sillMould);
+
+    // Exterior brass waist beading & numberplate trim frame
+    const waistBead = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.032, cabBack - cabFront), brassMat);
+    waistBead.position.set(sx * 1.416, 2.46, 1.45);
+    const numFrameTop = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.025, 0.72), brassMat);
+    numFrameTop.position.set(sx * 1.418, 2.16, 1.45);
+    const numFrameBot = numFrameTop.clone();
+    numFrameBot.position.y = 1.88;
+    const numPlate = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.255, 0.68), crimsonMat);
+    numPlate.position.set(sx * 1.415, 2.02, 1.45);
+    addStatic(waistBead);
+    addStatic(numFrameTop);
+    addStatic(numFrameBot);
+    addStatic(numPlate);
+
+    // Exterior brass cab grab rail anchored solidly by 3 cast brass stanchion brackets
+    const ch = new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.020, 1.42, 8), brassMat);
+    ch.position.set(sx * 1.40, 2.38, cabBack - 0.04);
+    addStatic(ch);
+    for (const sy of [1.72, 2.38, 3.04]) {
+      const bracket = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.018, 0.06, 8), brassMat);
+      bracket.rotation.z = Math.PI / 2;
+      bracket.position.set(sx * 1.39, sy, cabBack - 0.04);
+      const flange = new THREE.Mesh(new THREE.CylinderGeometry(0.030, 0.032, 0.018, 8), brassMat);
+      flange.rotation.z = Math.PI / 2;
+      flange.position.set(sx * 1.412, sy, cabBack - 0.04);
+      addStatic(bracket);
+      addStatic(flange);
+    }
+  }
+  cabSideGeo.dispose();
   // Extruded elliptical arched cab roof matching coach craft (crown y = 3.95 <= 3.96 m)
   const cabRoofLen = cabBack - cabFront + 0.56;
   const cabRoofShape = new THREE.Shape();
