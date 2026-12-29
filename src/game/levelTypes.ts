@@ -107,6 +107,10 @@ export interface LevelScoreBreakdown {
   callumTip: string;
   repDelta?: number;
   poundsAwarded?: number;
+  blowOffSec?: number;
+  masteryTier?: 'none' | 'driver' | 'manual';
+  masteryBonusPounds?: number;
+  repeatMultiplier?: number;
 }
 
 export interface ResolvedSpeedZone {

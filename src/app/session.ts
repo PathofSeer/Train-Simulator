@@ -16,10 +16,9 @@ import {
 } from '../career/runs';
 import type { MomentId } from '../career/moments';
 import type { SteamPhysics } from '../train/physics';
-import { readStorageJSON, writeStorageJSON } from '../core/storage';
+import type { SaveData } from '../world/operations';
 import { clamp } from '../world/noise';
 
-const PROMPTS_KEY = 'highland_steam_1936_prompts_v1';
 const MEDAL_RANK: Record<MedalId, number> = { none: 0, bronze: 1, silver: 2, gold: 3 };
 
 /**
@@ -42,13 +41,31 @@ export class GameSession {
   constructor(route: RouteData) {
     this.route = route;
     this.careerSave = loadCareerSave();
-    const raw = readStorageJSON<unknown>(PROMPTS_KEY);
-    this.seenPrompts = new Set<string>(Array.isArray(raw) ? (raw as string[]) : []);
+    this.seenPrompts = new Set<string>(this.careerSave.seenPrompts);
+  }
+
+  public getOperationsSaveData(): SaveData {
+    return {
+      pounds: this.careerSave.pounds,
+      completedStops: this.careerSave.completedStops,
+      bestSmoothScore: this.careerSave.bestSmoothScore,
+      violations: this.careerSave.violations,
+    };
+  }
+
+  public syncOperationsSaveData(d: SaveData): void {
+    this.careerSave.pounds = Math.max(0, Math.round(d.pounds));
+    this.careerSave.completedStops = Math.max(0, Math.round(d.completedStops));
+    this.careerSave.bestSmoothScore = clamp(Math.round(d.bestSmoothScore), 0, 100);
+    this.careerSave.violations = Math.max(0, Math.round(d.violations));
+    saveCareer(this.careerSave);
   }
 
   public readonly persistPromptSeen = (id: string): void => {
+    if (this.seenPrompts.has(id)) return;
     this.seenPrompts.add(id);
-    writeStorageJSON(PROMPTS_KEY, [...this.seenPrompts]);
+    this.careerSave.seenPrompts = [...this.seenPrompts];
+    saveCareer(this.careerSave);
   };
 
   public applyPhysicsModifiers(physics: SteamPhysics): LocoSpec {
@@ -66,9 +83,18 @@ export class GameSession {
     return spec;
   }
 
+  public getSaveKeyForLevel(level?: LevelDef | null): string {
+    const def = level ?? this.activeLevelDef;
+    return def?.careerRunId ?? def?.id ?? '';
+  }
+
   public beginLevel(level: LevelDef): LevelRunner {
     this.activeLevelDef = level;
-    this.activeLevelRunner = new LevelRunner(level, this.route, this.seenPrompts);
+    const saveKey = this.getSaveKeyForLevel(level);
+    this.activeLevelRunner = new LevelRunner(level, this.route, this.seenPrompts, {
+      priorCompletions: this.careerSave.completionCounts[saveKey] ?? 0,
+      prevMedal: this.careerSave.medals[saveKey] ?? 'none',
+    });
     this.lastLevelSnap = null;
     this.activeRunMassTons = level.massTons;
     this.invalidateGradientCache();
@@ -111,16 +137,20 @@ export class GameSession {
     addPounds: (amount: number) => void,
     onWaterRefill: () => void
   ): void {
-    const saveKeys = [res.levelId];
-    if (this.activeLevelDef?.careerRunId && this.activeLevelDef.careerRunId !== res.levelId) {
-      saveKeys.push(this.activeLevelDef.careerRunId);
+    const saveKey = this.activeLevelDef?.careerRunId ?? res.levelId;
+    const prevMedal = this.careerSave.medals[saveKey] ?? 'none';
+    const prevBest = this.careerSave.bestScores[saveKey] ?? -1;
+    if (!res.failed && res.total > prevBest) this.careerSave.bestScores[saveKey] = res.total;
+    if (!res.failed && MEDAL_RANK[res.medal] > MEDAL_RANK[prevMedal]) {
+      this.careerSave.medals[saveKey] = res.medal;
     }
-    const prevMedal = this.careerSave.medals[res.levelId] ?? 'none';
-    for (const key of saveKeys) {
-      const prevBest = this.careerSave.bestScores[key] ?? -1;
-      if (!res.failed && res.total > prevBest) this.careerSave.bestScores[key] = res.total;
-      const pm = this.careerSave.medals[key] ?? 'none';
-      if (!res.failed && MEDAL_RANK[res.medal] > MEDAL_RANK[pm]) this.careerSave.medals[key] = res.medal;
+    if (!res.failed) {
+      this.careerSave.completionCounts[saveKey] = (this.careerSave.completionCounts[saveKey] ?? 0) + 1;
+      if (res.masteryTier === 'manual') {
+        this.careerSave.masteryBadges[saveKey] = 'manual';
+      } else if (res.masteryTier === 'driver' && this.careerSave.masteryBadges[saveKey] !== 'manual') {
+        this.careerSave.masteryBadges[saveKey] = 'driver';
+      }
     }
     if (typeof res.repDelta === 'number' && res.repDelta !== 0) {
       this.careerSave.reputation = clamp(this.careerSave.reputation + res.repDelta, 0, 1000);
@@ -134,8 +164,13 @@ export class GameSession {
     if (!res.failed) {
       const repStr = (res.repDelta ?? 0) >= 0 ? `+${res.repDelta ?? 0}` : `${res.repDelta}`;
       const payStr = (res.poundsAwarded ?? 0) > 0 ? `, +£${res.poundsAwarded}` : '';
+      const masteryStr = res.masteryTier === 'manual'
+        ? ' [MANUAL]'
+        : res.masteryTier === 'driver'
+          ? ' [MASTER]'
+          : '';
       this.careerSave.logEntries.push(
-        `${this.activeLevelDef?.title ?? res.levelId}: ${res.total}/100 (${res.medal.toUpperCase()}, ${repStr} Rep${payStr})`,
+        `${this.activeLevelDef?.title ?? res.levelId}: ${res.total}/100 (${res.medal.toUpperCase()}${masteryStr}, ${repStr} Rep${payStr})`,
       );
     } else if (MEDAL_RANK[prevMedal] >= 0) {
       this.careerSave.logEntries.push(
@@ -192,6 +227,7 @@ export class GameSession {
 
   public resetCareer(): void {
     this.careerSave = defaultCareerSave();
+    this.seenPrompts.clear();
     saveCareer(this.careerSave);
   }
 }

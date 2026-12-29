@@ -223,7 +223,11 @@ class HighlandSteamApp implements GameLifecycle {
     this.scene.add(this.structures.group);
 
     setLoading('Erecting semaphores, speed boards & stopping zones…', 82);
-    this.operations = new RailwayOperations(this.route);
+    this.session = new GameSession(this.route);
+    this.operations = new RailwayOperations(this.route, {
+      load: () => this.session.getOperationsSaveData(),
+      save: (d) => this.session.syncOperationsSaveData(d),
+    });
     this.scene.add(this.operations.group);
 
     setLoading('Planting Scots pine forests & telegraph lines…', 88);
@@ -243,7 +247,6 @@ class HighlandSteamApp implements GameLifecycle {
     this.callum = new CallumFireman();
     this.moments = new HighlandMoments(this.route);
     this.scene.add(this.moments.group);
-    this.session = new GameSession(this.route);
     this.cameraRig = new CameraRig(this.route, startS);
 
     this.initControlsAndCab(textures);
@@ -290,7 +293,14 @@ class HighlandSteamApp implements GameLifecycle {
         this.photoMode.toggle();
       },
       onToggleLogbook: () => {
-        if (!this.logbook.isOpen) this.closeAllModals('logbook');
+        if (!this.logbook.isOpen) {
+          this.closeAllModals('logbook');
+          this.logbook.setFreeRoamConditions({
+            timePreset: this.atmosphere.state.timePreset,
+            season: this.atmosphere.state.season,
+            weather: this.weather.state.preset,
+          });
+        }
         this.logbook.toggle(this.session.careerSave, this.operations.pounds);
       },
       onToggleDepot: () => {
@@ -518,7 +528,14 @@ class HighlandSteamApp implements GameLifecycle {
       onNextLeg: () => {
         if (this.pendingNextLevel) this.startLevel(this.pendingNextLevel);
       },
-      onLogbook: () => this.logbook.setOpen(true, this.session.careerSave, this.operations.pounds),
+      onLogbook: () => {
+        this.logbook.setFreeRoamConditions({
+          timePreset: this.atmosphere.state.timePreset,
+          season: this.atmosphere.state.season,
+          weather: this.weather.state.preset,
+        });
+        this.logbook.setOpen(true, this.session.careerSave, this.operations.pounds);
+      },
       onFreeRoam: () => this.exitLevelToFreeRoam(),
       onTogglePause: syncPause,
     });
@@ -565,11 +582,33 @@ class HighlandSteamApp implements GameLifecycle {
         this.audio.unlock();
         this.audio.setMixer(patch);
       },
-      onBeforeOpen: () => this.accessibility.syncControls(this.audio.mixer, this.qualityId),
+      onFreeRoamConditions: (patch) => {
+        if (this.session.activeLevelDef) return;
+        if (patch.timePreset) this.atmosphere.setTimePreset(patch.timePreset);
+        if (patch.season) this.atmosphere.setSeason(patch.season);
+        if (patch.weather) this.weather.setPreset(patch.weather);
+        this.moments.configureForNormalPlay(
+          this.atmosphere.state.season,
+          this.weather.state.preset,
+          this.atmosphere.state.timePreset,
+        );
+        this.operations.showToast(
+          `Free Roam: ${this.atmosphere.state.timeLabel} • ${this.atmosphere.state.season} • ${this.weather.state.label}`,
+          'info',
+          2.6,
+        );
+      },
+      onBeforeOpen: () => this.accessibility.syncControls(this.audio.mixer, this.qualityId, {
+        timePreset: this.atmosphere.state.timePreset,
+        season: this.atmosphere.state.season,
+        weather: this.weather.state.preset,
+        inScriptedLevel: Boolean(this.session.activeLevelDef),
+      }),
       onTogglePause: syncPause,
       onResetCareer: () => {
         this.session.resetCareer();
-        this.operations.resetSave();
+        this.operations.syncFromSave(this.session.getOperationsSaveData());
+        this.operations.showToast('Career save reset (£100 starting balance).', 'info');
         this.applyLocoAndUpgrades();
       },
     });
@@ -594,7 +633,14 @@ class HighlandSteamApp implements GameLifecycle {
           this.photoMode.toggle();
         },
         onLogbookToggle: () => {
-          if (!this.logbook.isOpen) this.closeAllModals('logbook');
+          if (!this.logbook.isOpen) {
+            this.closeAllModals('logbook');
+            this.logbook.setFreeRoamConditions({
+              timePreset: this.atmosphere.state.timePreset,
+              season: this.atmosphere.state.season,
+              weather: this.weather.state.preset,
+            });
+          }
           this.logbook.toggle(this.session.careerSave, this.operations.pounds);
         },
         onDepotToggle: () => {
@@ -800,7 +846,8 @@ class HighlandSteamApp implements GameLifecycle {
         this.pendingNextLevel = !res.failed && !this.session.activeLevelDef?.careerRunId
           ? getNextFullLevel(res.levelId)
           : null;
-        const best = this.session.careerSave.bestScores[res.levelId] ?? res.total;
+        const saveKey = this.session.getSaveKeyForLevel();
+        const best = this.session.careerSave.bestScores[saveKey] ?? res.total;
         this.closeAllModals('results');
         this.resultsModal.show(
           this.session.activeLevelDef?.title ?? res.levelId,
@@ -809,6 +856,9 @@ class HighlandSteamApp implements GameLifecycle {
           this.pendingNextLevel?.title ?? null,
         );
       },
+    }, {
+      controlMode: this.controls.mode,
+      firemanMode: this.callum.mode,
     });
   }
 
@@ -929,6 +979,7 @@ class HighlandSteamApp implements GameLifecycle {
           rewardBonus: run.rewardBonus,
           smoothWeight: run.smoothWeight,
           punctualityWeight: run.punctualityWeight,
+          bookedTimeSec: run.bookedTimeSec ?? base.bookedTimeSec,
         });
         return;
       }

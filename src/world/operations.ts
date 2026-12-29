@@ -67,7 +67,6 @@ export interface OperationsTelemetry {
   toast: { text: string; kind: 'info' | 'warn' | 'bad' | 'good' } | null;
 }
 
-const SAVE_KEY = 'highland_steam_1936_save_v1';
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
 
 function makeSpeedBoardTexture(mph: number): THREE.CanvasTexture {
@@ -195,9 +194,11 @@ export class RailwayOperations {
   private speedBoardsGroup = new THREE.Group();
   private brakingBoardsGroup = new THREE.Group();
   private comfort = new ComfortTracker();
+  private saveBridge?: { load(): SaveData; save(d: SaveData): void };
 
-  constructor(route: RouteData) {
+  constructor(route: RouteData, saveBridge?: { load(): SaveData; save(d: SaveData): void }) {
     this.route = route;
+    this.saveBridge = saveBridge;
     this.group = new THREE.Group();
     this.group.name = 'railway_operations';
     this.speedBoardsGroup.name = 'speed_limit_boards';
@@ -300,28 +301,26 @@ export class RailwayOperations {
     this.comfort.reset();
   }
 
+  public syncFromSave(d: SaveData): void {
+    this.pounds = Math.max(0, Math.round(d.pounds));
+    this.completedStops = Math.max(0, Math.round(d.completedStops));
+    this.bestSmoothScore = Math.max(0, Math.round(d.bestSmoothScore));
+    this.violations = Math.max(0, Math.round(d.violations));
+  }
+
   private loadSave(): void {
-    try {
-      const raw = localStorage.getItem(SAVE_KEY);
-      if (!raw) return;
-      const d = JSON.parse(raw) as Partial<SaveData>;
-      if (typeof d.pounds === 'number') this.pounds = Math.max(0, Math.round(d.pounds));
-      if (typeof d.completedStops === 'number') this.completedStops = Math.max(0, d.completedStops);
-      if (typeof d.bestSmoothScore === 'number') this.bestSmoothScore = Math.max(0, d.bestSmoothScore);
-      if (typeof d.violations === 'number') this.violations = Math.max(0, d.violations);
-    } catch { /* ignore */ }
+    if (!this.saveBridge) return;
+    this.syncFromSave(this.saveBridge.load());
   }
 
   private save(): void {
-    try {
-      const data: SaveData = {
-        pounds: Math.round(this.pounds),
-        completedStops: this.completedStops,
-        bestSmoothScore: Math.round(this.bestSmoothScore),
-        violations: this.violations,
-      };
-      localStorage.setItem(SAVE_KEY, JSON.stringify(data));
-    } catch { /* ignore */ }
+    if (!this.saveBridge) return;
+    this.saveBridge.save({
+      pounds: Math.round(this.pounds),
+      completedStops: this.completedStops,
+      bestSmoothScore: Math.round(this.bestSmoothScore),
+      violations: this.violations,
+    });
   }
 
   public showToast(text: string, kind: 'info' | 'warn' | 'bad' | 'good' = 'info', duration = 4.2): void {

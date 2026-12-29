@@ -1,6 +1,8 @@
 import type { FiremanMode } from '../career/fireman';
 import type { QualityTierId } from '../config/quality';
 import type { AudioMixerSettings } from '../audio/index';
+import type { SeasonId, TimeOfDayPreset } from '../world/atmosphere';
+import type { WeatherPreset } from '../world/weather';
 import { readStorageJSON, writeStorageJSON } from '../core/storage';
 
 export interface AccessibilitySettings {
@@ -10,6 +12,13 @@ export interface AccessibilitySettings {
   visualCaptions: boolean;
   colorblindSignals: boolean;
   firemanMode: FiremanMode;
+}
+
+export interface FreeRoamEnvState {
+  timePreset: TimeOfDayPreset;
+  season: SeasonId;
+  weather: WeatherPreset;
+  inScriptedLevel: boolean;
 }
 
 const ACC_KEY = 'highland_steam_1936_access_v1';
@@ -30,9 +39,14 @@ export class AccessibilityModal {
   private muteChk: HTMLInputElement;
   private masterSlider: HTMLInputElement;
   private masterVal: HTMLElement;
+  private frTimeSel: HTMLSelectElement;
+  private frSeasonSel: HTMLSelectElement;
+  private frWeatherSel: HTMLSelectElement;
+  private frNote: HTMLElement;
   private onChange: (s: AccessibilitySettings) => void;
   private onQualityChange: (tier: QualityTierId) => void;
   private onAudioMixer: (patch: Partial<AudioMixerSettings>) => void;
+  private onFreeRoamConditions?: (patch: Partial<{ timePreset: TimeOfDayPreset; season: SeasonId; weather: WeatherPreset }>) => void;
   private onResetCareer: () => void;
   private onBeforeOpen?: () => void;
   private onTogglePause?: (paused: boolean) => void;
@@ -45,6 +59,7 @@ export class AccessibilityModal {
       onChange: (s: AccessibilitySettings) => void;
       onQualityChange: (tier: QualityTierId) => void;
       onAudioMixer: (patch: Partial<AudioMixerSettings>) => void;
+      onFreeRoamConditions?: (patch: Partial<{ timePreset: TimeOfDayPreset; season: SeasonId; weather: WeatherPreset }>) => void;
       onResetCareer: () => void;
       onBeforeOpen?: () => void;
       onTogglePause?: (paused: boolean) => void;
@@ -53,6 +68,7 @@ export class AccessibilityModal {
     this.onChange = opts.onChange;
     this.onQualityChange = opts.onQualityChange;
     this.onAudioMixer = opts.onAudioMixer;
+    this.onFreeRoamConditions = opts.onFreeRoamConditions;
     this.onResetCareer = opts.onResetCareer;
     this.onBeforeOpen = opts.onBeforeOpen;
     this.onTogglePause = opts.onTogglePause;
@@ -62,7 +78,7 @@ export class AccessibilityModal {
     this.root.id = 'access-modal';
     this.root.className = 'brass-modal hidden';
     this.root.innerHTML = `
-      <div class="modal-card panel" style="max-width:460px;">
+      <div class="modal-card panel" style="max-width:480px;">
         <div class="modal-head">
           <div>
             <div class="modal-eyebrow">Comfort, Audio & Display</div>
@@ -88,6 +104,32 @@ export class AccessibilityModal {
               <span id="acc-master-val" style="min-width:34px;text-align:right;">78%</span>
             </span>
           </label>
+          <div class="acc-env-block">
+            <div class="acc-env-head">
+              <span>Free Roam Conditions</span>
+              <span id="acc-fr-note" class="acc-env-note">Active</span>
+            </div>
+            <div class="free-cond-bar">
+              <label>Time <select id="acc-fr-time" aria-label="Free Roam Time">
+                <option value="dawn">Dawn</option>
+                <option value="golden">Golden</option>
+                <option value="dusk">Dusk</option>
+                <option value="night">Night</option>
+              </select></label>
+              <label>Season <select id="acc-fr-season" aria-label="Free Roam Season">
+                <option value="spring">Spring</option>
+                <option value="summer">Summer</option>
+                <option value="autumn">Autumn</option>
+                <option value="winter">Winter</option>
+              </select></label>
+              <label>Weather <select id="acc-fr-weather" aria-label="Free Roam Weather">
+                <option value="clear">Clear</option>
+                <option value="mist">Mist</option>
+                <option value="rain">Rain</option>
+                <option value="snow">Snow</option>
+              </select></label>
+            </div>
+          </div>
           <label class="acc-row" style="border-top:1px solid rgba(197,151,62,0.28);padding-top:8px;"><span>High-Contrast HUD</span><input id="acc-hc" type="checkbox" /></label>
           <label class="acc-row"><span>Reduced Motion / Cab Sway</span><input id="acc-rm" type="checkbox" /></label>
           <label class="acc-row"><span>Larger UI / Touch Controls</span><input id="acc-lg" type="checkbox" /></label>
@@ -113,6 +155,10 @@ export class AccessibilityModal {
     this.muteChk = this.root.querySelector('#acc-mute') as HTMLInputElement;
     this.masterSlider = this.root.querySelector('#acc-master') as HTMLInputElement;
     this.masterVal = this.root.querySelector('#acc-master-val')!;
+    this.frTimeSel = this.root.querySelector('#acc-fr-time') as HTMLSelectElement;
+    this.frSeasonSel = this.root.querySelector('#acc-fr-season') as HTMLSelectElement;
+    this.frWeatherSel = this.root.querySelector('#acc-fr-weather') as HTMLSelectElement;
+    this.frNote = this.root.querySelector('#acc-fr-note')!;
     this.syncControls(opts.initialMixer, opts.initialQuality);
 
     this.qualitySel.addEventListener('change', () => {
@@ -125,6 +171,15 @@ export class AccessibilityModal {
       const vol = Number(this.masterSlider.value);
       this.masterVal.textContent = `${Math.round(vol * 100)}%`;
       this.onAudioMixer({ master: vol });
+    });
+    this.frTimeSel.addEventListener('change', () => {
+      this.onFreeRoamConditions?.({ timePreset: this.frTimeSel.value as TimeOfDayPreset });
+    });
+    this.frSeasonSel.addEventListener('change', () => {
+      this.onFreeRoamConditions?.({ season: this.frSeasonSel.value as SeasonId });
+    });
+    this.frWeatherSel.addEventListener('change', () => {
+      this.onFreeRoamConditions?.({ weather: this.frWeatherSel.value as WeatherPreset });
     });
 
     this.root.querySelector('#acc-close')!.addEventListener('click', () => this.setOpen(false));
@@ -164,11 +219,22 @@ export class AccessibilityModal {
     this.applyClasses();
   }
 
-  public syncControls(mixer: AudioMixerSettings, quality: QualityTierId): void {
+  public syncControls(mixer: AudioMixerSettings, quality: QualityTierId, env?: FreeRoamEnvState): void {
     this.qualitySel.value = quality;
     this.muteChk.checked = mixer.muted;
     this.masterSlider.value = String(mixer.master.toFixed(2));
     this.masterVal.textContent = `${Math.round(mixer.master * 100)}%`;
+    if (env) {
+      this.frTimeSel.value = env.timePreset;
+      this.frSeasonSel.value = env.season;
+      this.frWeatherSel.value = env.weather;
+      const disabled = env.inScriptedLevel;
+      this.frTimeSel.disabled = disabled;
+      this.frSeasonSel.disabled = disabled;
+      this.frWeatherSel.disabled = disabled;
+      this.frNote.textContent = disabled ? 'Available in Free Roam' : 'Live in Free Roam';
+      this.frNote.classList.toggle('locked', disabled);
+    }
   }
 
   public setFiremanMode(mode: FiremanMode): void {
@@ -191,6 +257,7 @@ export class AccessibilityModal {
   public applyClasses(): void {
     document.body.classList.toggle('acc-high-contrast', this.settings.highContrast);
     document.body.classList.toggle('acc-larger-ui', this.settings.largerUI);
+    document.body.classList.toggle('acc-reduced-motion', this.settings.reducedMotion);
   }
 
   public setOpen(open: boolean): void {

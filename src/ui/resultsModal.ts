@@ -130,18 +130,33 @@ export class ResultsModal {
     const repTxt = rep === 0 ? '0 Rep' : rep > 0 ? `+${rep} Rep` : `${rep} Rep`;
     const repColor = rep > 0 ? '#7ee08f' : rep < 0 ? '#ff8c7a' : '#d8c394';
     const bonusTxt = (r.poundsAwarded ?? 0) > 0 ? ` • +£${r.poundsAwarded}` : '';
+    const masteryBadge = !r.failed && r.masteryTier === 'manual'
+      ? '<span class="medal-tag mastery">FULL MANUAL +25% £</span>'
+      : !r.failed && r.masteryTier === 'driver'
+        ? '<span class="medal-tag mastery">DRIVER MASTERY +25% £</span>'
+        : '';
+    const repeatNote = !r.failed && typeof r.repeatMultiplier === 'number' && r.repeatMultiplier < 1
+      ? ` <small style="color:#d8c394;">(${Math.round(r.repeatMultiplier * 100)}% repeat)</small>`
+      : '';
+    const discDetails: string[] = [];
+    if (r.spadCount) discDetails.push(`${r.spadCount} SPAD`);
+    if (r.deerHit) discDetails.push('Deer hit');
+    if (r.overspeedSec > 0.5) discDetails.push(`${Math.round(r.overspeedSec)}s over`);
+    if (r.overfireCount > 0) discDetails.push(`${r.overfireCount} overfire`);
+    if ((r.blowOffSec ?? 0) > 6) discDetails.push(`${Math.round(r.blowOffSec ?? 0)}s blow-off`);
+    const discSummary = discDetails.length > 0 ? discDetails.join(' • ') : 'Clean';
 
     this.bodyEl.innerHTML = `
       ${failBanner}
       <div class="res-summary">
-        <span class="medal-tag ${r.medal}">${medalTxt}</span>
-        <span class="res-best">Best: ${bestScore}/100 • <span style="color:${repColor};font-weight:bold;">${repTxt}</span>${bonusTxt}</span>
+        <div><span class="medal-tag ${r.medal}">${medalTxt}</span>${masteryBadge}</div>
+        <span class="res-best">Best: ${bestScore}/100 • <span style="color:${repColor};font-weight:bold;">${repTxt}</span>${bonusTxt}${repeatNote}</span>
       </div>
       <div class="res-parts">
         ${partRow('Stop Accuracy', r.stopAccuracy, r.maxStop, fmtSignedM(r.stopOffsetM), r.weakestCategory === 'stopAccuracy')}
         ${partRow('Punctuality', r.punctuality, r.maxPunctuality, fmtSignedSec(r.timeDeltaSec), r.weakestCategory === 'punctuality')}
         ${partRow('Comfort', r.comfort, r.maxComfort, `${r.comfortPct}% smooth`, r.weakestCategory === 'comfort')}
-        ${partRow('Line Discipline', r.discipline, r.maxDiscipline, `${r.spadCount ? `${r.spadCount} SPAD` : ''}${r.deerHit ? ' Deer hit' : ''}${r.overspeedSec > 0.5 ? ` ${Math.round(r.overspeedSec)}s over` : (!r.spadCount && !r.deerHit ? 'Clean' : '')}`.trim(), r.weakestCategory === 'discipline')}
+        ${partRow('Line Discipline', r.discipline, r.maxDiscipline, discSummary, r.weakestCategory === 'discipline')}
       </div>
       ${fireNote}
       <div class="res-tip"><span class="callum-name">Callum:</span> ${r.callumTip}</div>

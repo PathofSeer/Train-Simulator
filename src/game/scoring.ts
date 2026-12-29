@@ -73,7 +73,19 @@ export interface ScoreRunInput {
   shovelsUsed: number;
   overfireCount: number;
   timeAllowanceSec?: number;
+  blowOffSec?: number;
+  masteryTier?: 'none' | 'driver' | 'manual';
+  priorCompletions?: number;
+  prevMedal?: MedalId;
 }
+
+export interface LevelRewardOptions {
+  masteryTier?: 'none' | 'driver' | 'manual';
+  priorCompletions?: number;
+  prevMedal?: MedalId;
+}
+
+export const REPEAT_PAYOUT_SCALES = [1, 0.5, 0.25] as const;
 
 export function resolveMedal(total: number, medals: LevelDef['medals'], failed: boolean): MedalId {
   if (failed) return 'none';
@@ -91,17 +103,41 @@ export const DEFAULT_REP_BY_MEDAL: RepByMedal = {
   fail: -15,
 };
 
+function medalPayoutFrac(medal: MedalId): number {
+  return medal === 'gold' ? 1 : medal === 'silver' ? 0.65 : medal === 'bronze' ? 0.35 : 0;
+}
+
 export function computeLevelRewards(
   level: LevelDef,
   medal: MedalId,
   failed: boolean,
-): { repDelta: number; poundsAwarded: number } {
+  opts?: LevelRewardOptions,
+): { repDelta: number; poundsAwarded: number; masteryBonusPounds: number; repeatMultiplier: number } {
   const repTable = level.repByMedal ?? DEFAULT_REP_BY_MEDAL;
-  const repDelta = failed ? repTable.fail : repTable[medal];
+  if (failed) {
+    return { repDelta: repTable.fail, poundsAwarded: 0, masteryBonusPounds: 0, repeatMultiplier: 1 };
+  }
+  const prior = Math.max(0, Math.floor(opts?.priorCompletions ?? 0));
+  const repeatMultiplier = prior === 0 ? REPEAT_PAYOUT_SCALES[0] : prior === 1 ? REPEAT_PAYOUT_SCALES[1] : REPEAT_PAYOUT_SCALES[2];
+  const prevMedal: MedalId = opts?.prevMedal ?? 'none';
+
   const bonus = level.rewardBonus ?? 0;
-  const frac = failed ? 0 : medal === 'gold' ? 1 : medal === 'silver' ? 0.65 : medal === 'bronze' ? 0.35 : 0;
-  const poundsAwarded = Math.round(bonus * frac);
-  return { repDelta, poundsAwarded };
+  const frac = medalPayoutFrac(medal);
+  const prevFrac = medalPayoutFrac(prevMedal);
+  const baseRepeatPounds = Math.round(bonus * frac * repeatMultiplier);
+  const upgradeDeltaPounds = frac > prevFrac ? Math.round(bonus * (frac - prevFrac)) : 0;
+  const preMasteryPounds = Math.max(baseRepeatPounds, upgradeDeltaPounds);
+
+  const hasMastery = (opts?.masteryTier === 'driver' || opts?.masteryTier === 'manual') && medal !== 'none';
+  const masteryBonusPounds = hasMastery ? Math.round(preMasteryPounds * 0.25) : 0;
+  const poundsAwarded = preMasteryPounds + masteryBonusPounds;
+
+  const baseRep = repTable[medal];
+  const repDelta = medal === 'none'
+    ? baseRep
+    : Math.max(Math.round(baseRep * repeatMultiplier), Math.max(0, baseRep - repTable[prevMedal]));
+
+  return { repDelta, poundsAwarded, masteryBonusPounds, repeatMultiplier };
 }
 
 function buildCallumTip(
@@ -149,6 +185,9 @@ function buildCallumTip(
   if (input.overfireCount > 0) {
     return "Easy on the shovel—give the bright fire a breather between rounds so you don't smother her.";
   }
+  if ((input.blowOffSec ?? 0) > 6) {
+    return "Your safety valves lifted with the damper open—trim the damper below 50% once you near 190 PSI to save steam.";
+  }
   return "Grand bit of engine driving! One more smooth run and you'll have the shed talking.";
 }
 
@@ -167,10 +206,15 @@ export function scoreLevelRun(input: ScoreRunInput): LevelScoreBreakdown {
   const comfortPct = Math.round(clamp(input.comfortPct, 0, 100));
   const comfortFrac = comfortPct / 100;
 
+  const blowOffSec = Math.max(0, input.blowOffSec ?? 0);
+  const overfirePenalty = Math.min(6, Math.max(0, input.overfireCount) * 1.5);
+  const blowOffPenalty = Math.min(4, Math.max(0, blowOffSec - 6) * 0.15);
   const discPenalty =
     input.overspeedSec * 0.5 +
     input.spadCount * 10 +
-    (input.deerHit ? 8 : 0);
+    (input.deerHit ? 8 : 0) +
+    overfirePenalty +
+    blowOffPenalty;
   const discFrac = clamp(15 - discPenalty, 0, 15) / 15;
 
   const sw = input.level.smoothWeight ?? 1;
@@ -193,7 +237,16 @@ export function scoreLevelRun(input: ScoreRunInput): LevelScoreBreakdown {
 
   const total = input.failed ? 0 : clamp(stopAccuracy + punctuality + comfort + discipline, 0, 100);
   const medal = resolveMedal(total, input.level.medals, input.failed);
-  const { repDelta, poundsAwarded } = computeLevelRewards(input.level, medal, input.failed);
+  const { repDelta, poundsAwarded, masteryBonusPounds, repeatMultiplier } = computeLevelRewards(
+    input.level,
+    medal,
+    input.failed,
+    {
+      masteryTier: input.masteryTier,
+      priorCompletions: input.priorCompletions,
+      prevMedal: input.prevMedal,
+    },
+  );
 
   const ratios: Array<[ScoreCategory, number]> = [
     ['stopAccuracy', stopFrac],
@@ -233,6 +286,10 @@ export function scoreLevelRun(input: ScoreRunInput): LevelScoreBreakdown {
     callumTip,
     repDelta,
     poundsAwarded,
+    blowOffSec,
+    masteryTier: input.masteryTier ?? 'none',
+    masteryBonusPounds,
+    repeatMultiplier,
   };
 }
 

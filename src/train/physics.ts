@@ -476,8 +476,13 @@ export class SteamPhysics {
     // Climb-only tractive & adhesion bonus (keeps gravity honest uphill and downhill)
     const climbFactor = clamp(sample.grade / 0.015, 0, 1);
     const climbBonusMul = lerp(1.0, Math.max(0.75, this.mods.locoGradeResistMul), climbFactor);
-    const lowSpeedLag = 1 - (1 - clamp(absV / 4.5, 0, 1)) * this.mods.superheaterLvl * 0.06;
-    const superheatMul = (1 + this.mods.superheaterLvl * 0.08) * lowSpeedLag;
+    const superheatMul = this.mods.superheaterLvl > 0
+      ? lerp(
+          1 - this.mods.superheaterLvl * 0.06,
+          1 + this.mods.superheaterLvl * 0.08,
+          smoothstep(0, 4.5, absV),
+        )
+      : 1.0;
     const teScale = this.mods.locoTractiveMul * superheatMul * climbBonusMul;
 
     // Adhesion limit (kN)

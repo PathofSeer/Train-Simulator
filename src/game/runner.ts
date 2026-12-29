@@ -8,6 +8,7 @@ import type {
   ResolvedSignal,
   ResolvedSpeedZone,
 } from './levelTypes';
+import type { MedalId, MasteryTier } from '../career/runs';
 import {
   ComfortTracker,
   resolveLevelSignals,
@@ -39,6 +40,16 @@ export interface LevelRunnerCallbacks {
   onSignalAspect?(signalId: string, aspect: ResolvedSignal['aspect']): void;
 }
 
+export interface LevelModeContext {
+  controlMode: 'easy' | 'driver';
+  firemanMode: 'off' | 'advisory' | 'assisting';
+}
+
+export interface LevelRewardContext {
+  priorCompletions?: number;
+  prevMedal?: MedalId;
+}
+
 /**
  * Pure headless state machine for running a data-driven LevelDef
  * (works identically in browser and Node/tsx autopilot tests).
@@ -57,6 +68,7 @@ export class LevelRunner {
   public finished = false;
   public result: LevelScoreBreakdown | null = null;
   public overspeedSec = 0;
+  public blowOffSec = 0;
   public spadCount = 0;
   public deerHit = false;
   public deerCleared = false;
@@ -74,12 +86,22 @@ export class LevelRunner {
   private endPlatformLen: number;
   private endStationName: string;
   private speedBonusMPH = 0;
+  private readonly priorCompletions: number;
+  private readonly prevMedal: MedalId;
+  private sawModeCtx = false;
+  private usedEasyMode = false;
+  private usedAssistingFireman = false;
   private readonly promptMap: Map<string, LevelDef['prompts'][number]>;
   private readonly deerEvt: LevelDef['events'][number] | undefined;
   private readonly hasGhostEvt: boolean;
   private readonly slowZone: ResolvedSpeedZone | undefined;
 
-  constructor(level: LevelDef, route: RouteData, seenPrompts: Iterable<string> = []) {
+  constructor(
+    level: LevelDef,
+    route: RouteData,
+    seenPrompts: Iterable<string> = [],
+    rewardCtx?: LevelRewardContext,
+  ) {
     this.level = level;
     this.route = route;
     const startSt = route.stations.find((x) => x.id === level.startStationId) ?? route.stations[0];
@@ -92,6 +114,8 @@ export class LevelRunner {
     this.speedZones = resolveLevelSpeedZones(level, route);
     this.signals = resolveLevelSignals(level, route);
     this.seenPrompts = new Set(seenPrompts);
+    this.priorCompletions = Math.max(0, Math.floor(rewardCtx?.priorCompletions ?? 0));
+    this.prevMedal = rewardCtx?.prevMedal ?? 'none';
     this.promptMap = new Map(level.prompts.map((p) => [p.id, p]));
     this.deerEvt = level.events.find((e) => e.id === 'deer');
     this.hasGhostEvt = level.events.some((e) => e.id === 'ghost');
@@ -112,6 +136,7 @@ export class LevelRunner {
     this.finished = false;
     this.result = null;
     this.overspeedSec = 0;
+    this.blowOffSec = 0;
     this.spadCount = 0;
     this.deerHit = false;
     this.deerCleared = false;
@@ -120,6 +145,9 @@ export class LevelRunner {
     this.lastComfortRef = 100;
     this.comfortPulseTimer = 0;
     this.prevS = null;
+    this.sawModeCtx = false;
+    this.usedEasyMode = false;
+    this.usedAssistingFireman = false;
     this.spadSignalIds.clear();
     const fresh = resolveLevelSignals(this.level, this.route);
     for (let i = 0; i < this.signals.length && i < fresh.length; i++) {
@@ -128,6 +156,11 @@ export class LevelRunner {
     this.calloutsDone.clear();
     this.activePrompt = null;
     this.comfort.reset();
+  }
+
+  private resolveMasteryTier(): MasteryTier {
+    if (!this.sawModeCtx || this.usedEasyMode) return 'none';
+    return this.usedAssistingFireman ? 'driver' : 'manual';
   }
 
   public recordSpad(signalId?: string): void {
@@ -165,6 +198,7 @@ export class LevelRunner {
     dt: number,
     phys: SteamPhysicsState,
     cb: LevelRunnerCallbacks,
+    modeCtx?: LevelModeContext,
   ): LevelHudSnapshot {
     const total = this.route.totalLength;
     const prevS = this.prevS ?? phys.s;
@@ -178,8 +212,16 @@ export class LevelRunner {
       if (!this.started && (phys.distanceDrivenM > 0.5 || phys.absSpeedMPH > 0.4)) {
         this.started = true;
       }
+      if (modeCtx) {
+        this.sawModeCtx = true;
+        if (modeCtx.controlMode === 'easy') this.usedEasyMode = true;
+        if (modeCtx.firemanMode === 'assisting') this.usedAssistingFireman = true;
+      }
       if (this.started) {
         this.elapsedSec += dt;
+        if (phys.safetyValveActive && phys.effDamper > 0.5) {
+          this.blowOffSec += dt;
+        }
       }
 
       // Approach-controlled scripted signals & deduplicated wrap-safe SPAD check
@@ -269,6 +311,7 @@ export class LevelRunner {
 
       // Fusible plug fail condition (crown sheet ran dry with hot fire)
       const timeAllowanceSec = this.getTimeAllowanceSec();
+      const masteryTier = this.resolveMasteryTier();
       if (phys.fusiblePlugBlown) {
         this.finished = true;
         this.result = scoreLevelRun({
@@ -283,6 +326,10 @@ export class LevelRunner {
           deerHit: this.deerHit,
           shovelsUsed: phys.shovelCount,
           overfireCount: phys.overfireCount,
+          blowOffSec: this.blowOffSec,
+          masteryTier,
+          priorCompletions: this.priorCompletions,
+          prevMedal: this.prevMedal,
           timeAllowanceSec,
         });
         cb.onCallumSay(this.result.callumTip);
@@ -301,6 +348,10 @@ export class LevelRunner {
           deerHit: this.deerHit,
           shovelsUsed: phys.shovelCount,
           overfireCount: phys.overfireCount,
+          blowOffSec: this.blowOffSec,
+          masteryTier,
+          priorCompletions: this.priorCompletions,
+          prevMedal: this.prevMedal,
           timeAllowanceSec,
         });
         cb.onCallumSay(this.result.callumTip);
@@ -325,6 +376,10 @@ export class LevelRunner {
             deerHit: this.deerHit,
             shovelsUsed: phys.shovelCount,
             overfireCount: phys.overfireCount,
+            blowOffSec: this.blowOffSec,
+            masteryTier,
+            priorCompletions: this.priorCompletions,
+            prevMedal: this.prevMedal,
             timeAllowanceSec,
           });
           cb.onCallumSay(this.result.callumTip);
