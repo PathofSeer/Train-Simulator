@@ -114,6 +114,7 @@ class HighlandSteamApp implements GameLifecycle {
   private pendingNextLevel: LevelDef | null = null;
 
   private cabWhistlePull = 0;
+  private tunnelLightBlend = 0;
   private isPaused = false;
   private reducedMotion = false;
   private physicsAccum = 0;
@@ -755,6 +756,7 @@ class HighlandSteamApp implements GameLifecycle {
     this.operations.setTargetStationByIndex(bestIdx, wrapped, !opts?.isLegStart);
 
     const sp = this.route.sampleAtS(wrapped);
+    this.tunnelLightBlend = sp.inTunnel && this.cameraRig.mode !== 'drone' ? 1 : 0;
     const focus = this.cameraRig.mode === 'drone' ? this.cameraRig.dronePos : sp.pos;
     this.terrain.update(focus, 0, this.quality);
     this.track.update(focus);
@@ -797,6 +799,7 @@ class HighlandSteamApp implements GameLifecycle {
     this.moments.configureForLevel(level.events.map((e) => ({ id: e.id, s: e.s })));
     this.setCameraMode('cab');
     const sp = this.route.sampleAtS(runner.startS);
+    this.tunnelLightBlend = sp.inTunnel ? 1 : 0;
     this.terrain.update(sp.pos, 0, this.quality);
     this.track.update(sp.pos);
     this.vegetation.update(sp.pos);
@@ -982,20 +985,26 @@ class HighlandSteamApp implements GameLifecycle {
       sp.inTunnel,
     );
 
+    const inDarkTunnel = sp.inTunnel && this.cameraRig.mode !== 'drone';
+    this.tunnelLightBlend = THREE.MathUtils.lerp(
+      this.tunnelLightBlend,
+      inDarkTunnel ? 1 : 0,
+      Math.min(1, dt * 4.5),
+    );
     const shadowTarget = this.route.sampleAtS(wrapMod(this.physics.state.s - 32, this.route.totalLength)).pos;
     this.sun.color.copy(atm.sunColor);
-    this.sun.intensity = atm.sunIntensity;
+    this.sun.intensity = atm.sunIntensity * (1 - this.tunnelLightBlend * 0.96);
     this.sun.position.copy(shadowTarget).addScaledVector(atm.sunDir, 180);
     this.sun.target.position.copy(shadowTarget);
     const envTex = this.atmosphere.bakeEnvironment(this.renderer);
     if (envTex && this.scene.environment !== envTex) {
       this.scene.environment = envTex;
     }
-    this.scene.environmentIntensity = sp.inTunnel ? 0.10 : 0.72;
+    this.scene.environmentIntensity = THREE.MathUtils.lerp(0.72, 0.06, this.tunnelLightBlend);
     this.hemi.color.copy(atm.hemiSky);
     this.hemi.groundColor.copy(atm.hemiGround);
-    this.hemi.intensity = atm.hemiIntensity;
-    this.fill.intensity = atm.fillIntensity;
+    this.hemi.intensity = atm.hemiIntensity * (1 - this.tunnelLightBlend * 0.90);
+    this.fill.intensity = atm.fillIntensity * (1 - this.tunnelLightBlend * 0.92);
     this.renderer.toneMappingExposure = atm.exposure;
 
     this.loco.setHeadlamp(atm.headlampFactor);
@@ -1069,6 +1078,8 @@ class HighlandSteamApp implements GameLifecycle {
       atm.seasonGrassTint,
       atm.seasonPeatTint,
       wx.snowCover,
+      atm.sunIntensity,
+      atm.hemiIntensity,
     );
 
     this.terrain.update(this.camera.position, dt, this.quality);

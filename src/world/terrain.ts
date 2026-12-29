@@ -34,7 +34,9 @@ export interface TerrainSystem {
     waterSun: THREE.Color,
     grassTint: THREE.Color,
     peatTint: THREE.Color,
-    snowCover: number
+    snowCover: number,
+    sunIntensity?: number,
+    hemiIntensity?: number
   ): void;
   dispose(): void;
 }
@@ -55,8 +57,10 @@ function createTerrainBiomeMaterial(
       uSnow: { value: textures.snow.map },
       uSunDir: { value: sunDir.clone().normalize() },
       uSunColor: { value: new THREE.Color(0xffdfa6) },
+      uSunIntensity: { value: 1.48 },
       uHemiSky: { value: new THREE.Color(0x9abfd9) },
       uHemiGround: { value: new THREE.Color(0x4c4030) },
+      uHemiIntensity: { value: 1.32 },
       uFogColor: { value: new THREE.Color(0xc9d2d9) },
       uFogDensity: { value: 0.00048 },
       uLochCenter: { value: LOCH_CENTER.clone() },
@@ -90,8 +94,10 @@ function createTerrainBiomeMaterial(
       uniform sampler2D uSnow;
       uniform vec3 uSunDir;
       uniform vec3 uSunColor;
+      uniform float uSunIntensity;
       uniform vec3 uHemiSky;
       uniform vec3 uHemiGround;
+      uniform float uHemiIntensity;
       uniform vec3 uFogColor;
       uniform float uFogDensity;
       uniform vec2 uLochCenter;
@@ -176,9 +182,9 @@ function createTerrainBiomeMaterial(
         float weatherSnow = uSnowCover * smoothstep(0.52, 0.84, slope) * (0.72 + 0.28 * sin(vWorldPos.x * 0.015 + vWorldPos.z * 0.013));
         float snowMask = clamp(max(alpineSnow, weatherSnow), 0.0, 1.0);
 
-        // Blend biomes with vivid Scottish golden-hour contrast
-        vec3 peatLit = mix(peatCol * 2.25, vec3(0.40, 0.28, 0.20), 0.34) * macroVar;
-        vec3 albedo = mix(grassCol * 1.24 * macroVar, peatLit, moorMask);
+        // Blend biomes in linear-sRGB space (routed through ACES + sRGB output encoding below)
+        vec3 peatLit = mix(peatCol * 1.12, vec3(0.12, 0.068, 0.044), 0.24) * macroVar;
+        vec3 albedo = mix(grassCol * macroVar, peatLit, moorMask);
 
         // Phase 9: full-loop Highland moss, golden bracken & heather variation (0 extra draw calls)
         float varMask = (1.0 - rockMask * 0.75) * (1.0 - snowMask) * (1.0 - moorMask * 0.55);
@@ -188,9 +194,9 @@ function createTerrainBiomeMaterial(
           float heather = smoothstep(0.18, 0.72, p1 * 0.7 + p2 * 0.3) * smoothstep(18.0, 44.0, y);
           float bracken = smoothstep(0.08, 0.68, -p1 * 0.65 + p2 * 0.45);
           float moss    = smoothstep(-0.65, -0.15, p2) * (1.0 - smoothstep(22.0, 62.0, y));
-          albedo = mix(albedo, vec3(0.32, 0.42, 0.18) * macroVar, moss * varMask * 0.32);
-          albedo = mix(albedo, vec3(0.56, 0.44, 0.21) * macroVar, bracken * varMask * 0.34);
-          albedo = mix(albedo, vec3(0.45, 0.31, 0.38) * macroVar, heather * varMask * 0.38);
+          albedo = mix(albedo, vec3(0.084, 0.147, 0.027) * macroVar, moss * varMask * 0.32);
+          albedo = mix(albedo, vec3(0.275, 0.162, 0.036) * macroVar, bracken * varMask * 0.34);
+          albedo = mix(albedo, vec3(0.171, 0.078, 0.119) * macroVar, heather * varMask * 0.38);
         }
 
         // Subtle pebble shingle near Loch & Sea shore
@@ -203,19 +209,20 @@ function createTerrainBiomeMaterial(
 
         // Subtle gorge/slope cavity shading on steep rock faces
         float cavity = mix(0.76, 1.0, smoothstep(0.28, 0.88, slope));
-        albedo = mix(albedo, rockCol * 1.18 * cavity, rockMask);
-        albedo = mix(albedo, snowCol * 1.12, snowMask);
+        albedo = mix(albedo, rockCol * cavity, rockMask);
+        albedo = mix(albedo, snowCol, snowMask);
 
         float ndl = max(dot(litN, normalize(uSunDir)), 0.0);
         vec3 hemi = mix(uHemiGround, uHemiSky, litN.y * 0.5 + 0.5);
-        vec3 liftedAlbedo = albedo + vec3(0.035, 0.042, 0.024) * (1.0 - snowMask);
-        vec3 lit = liftedAlbedo * (hemi * 1.32 + uSunColor * ndl * 1.06);
+        vec3 lit = albedo * (hemi * uHemiIntensity * 0.54 + uSunColor * ndl * uSunIntensity * 0.72);
 
-        // Exponential aerial perspective fog matching scene.fog
+        // Exponential aerial perspective fog matching scene.fog identically in linear space
         float fogFactor = clamp(1.0 - exp(-uFogDensity * uFogDensity * vFogDepth * vFogDepth), 0.0, 1.0);
         lit = mix(lit, uFogColor, fogFactor);
 
         gl_FragColor = vec4(lit, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `,
   });
@@ -275,11 +282,13 @@ function createReflectiveWaterMesh(
         vec3 col = mix(uDeepColor, uSkyColor, clamp(0.20 + fresnel * 0.78, 0.0, 1.0));
         vec3 h = normalize(normalize(uSunDir) + v);
         float spec = pow(max(dot(n, h), 0.0), 96.0);
-        col += uSunColor * spec * 1.15;
+        col += uSunColor * spec * 0.95;
 
         float fogFactor = clamp(1.0 - exp(-uFogDensity * uFogDensity * vFogDepth * vFogDepth), 0.0, 1.0);
         col = mix(col, uFogColor, fogFactor);
         gl_FragColor = vec4(col, 0.93);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `,
   });
@@ -487,11 +496,13 @@ export function createTerrainSystem(
       seaWater.mat.uniforms.uFogColor.value.copy(color);
       seaWater.mat.uniforms.uFogDensity.value = density;
     },
-    setAtmosphere(sunDirV, sunColor, hemiSky, hemiGround, waterDeep, waterSky, waterSun, grassTint, peatTint, snowCover) {
+    setAtmosphere(sunDirV, sunColor, hemiSky, hemiGround, waterDeep, waterSky, waterSun, grassTint, peatTint, snowCover, sunIntensity = 1.48, hemiIntensity = 1.32) {
       terrainMat.uniforms.uSunDir.value.copy(sunDirV);
       terrainMat.uniforms.uSunColor.value.copy(sunColor);
+      terrainMat.uniforms.uSunIntensity.value = sunIntensity;
       terrainMat.uniforms.uHemiSky.value.copy(hemiSky);
       terrainMat.uniforms.uHemiGround.value.copy(hemiGround);
+      terrainMat.uniforms.uHemiIntensity.value = hemiIntensity;
       terrainMat.uniforms.uSeasonGrassTint.value.copy(grassTint);
       terrainMat.uniforms.uSeasonPeatTint.value.copy(peatTint);
       terrainMat.uniforms.uSnowCover.value = snowCover;

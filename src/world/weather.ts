@@ -136,7 +136,9 @@ export class WeatherSystem {
           float across = 1.0 - abs(vUv.x - 0.5) * 2.0;
           float a = along * clamp(across, 0.0, 1.0) * uOpacity;
           if (a < 0.01) discard;
-          gl_FragColor = vec4(0.84, 0.90, 0.97, a);
+          gl_FragColor = vec4(0.68, 0.78, 0.92, a);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
         }
       `,
     });
@@ -190,7 +192,9 @@ export class WeatherSystem {
           float d = length(vUv - 0.5) * 2.0;
           float a = smoothstep(1.0, 0.18, d) * uOpacity;
           if (a < 0.01) discard;
-          gl_FragColor = vec4(0.95, 0.97, 1.0, a);
+          gl_FragColor = vec4(0.86, 0.90, 0.96, a);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
         }
       `,
     });

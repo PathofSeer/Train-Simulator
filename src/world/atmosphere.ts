@@ -234,7 +234,7 @@ export function createAtmosphereSystem(
           float ribbon = exp(-bandY * bandY * 42.0);
           float shimmer = 0.65 + 0.35 * sin(d.x * 24.0 + uTime * 1.15);
           float curtain = smoothstep(0.08, 0.24, d.y) * smoothstep(0.92, 0.48, d.y);
-          vec3 aurCol = mix(vec3(0.14, 0.96, 0.62), vec3(0.56, 0.24, 0.92), smoothstep(0.26, 0.56, d.y));
+          vec3 aurCol = mix(vec3(0.04, 0.78, 0.36), vec3(0.24, 0.06, 0.72), smoothstep(0.26, 0.56, d.y));
           col += aurCol * ribbon * shimmer * curtain * uAuroraOpacity * 1.05;
         }
 
@@ -247,12 +247,14 @@ export function createAtmosphereSystem(
           float horizonFade = smoothstep(0.04, 0.22, d.y);
           float nightFade = 1.0 - smoothstep(0.25, 0.85, uStarOpacity) * 0.82;
           float silver = pow(sunAmt, 4.0) * 0.55;
-          vec3 cBase = mix(uHorizonColor * 1.04, vec3(0.96, 0.95, 0.92), 0.42);
+          vec3 cBase = mix(uHorizonColor * 1.04, vec3(0.84, 0.82, 0.76), 0.42);
           vec3 cLit = cBase + uSunColor * silver;
           col = mix(col, cLit, density * horizonFade * nightFade * (0.36 + uCloudCover * 0.42));
         }
 
         gl_FragColor = vec4(col, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `,
   });
@@ -296,6 +298,8 @@ export function createAtmosphereSystem(
         float vertFade = smoothstep(0.0, 0.35, vUv.y) * smoothstep(1.0, 0.18, vUv.y);
         float alpha = softEdge * vertFade * uOpacity;
         gl_FragColor = vec4(uColor, alpha);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `,
   });
