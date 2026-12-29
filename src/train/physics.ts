@@ -132,7 +132,11 @@ export class SteamPhysics {
   };
   constructor(startS: number, modsOverride?: Partial<PhysicsModifiers>) {
     if (modsOverride) this.mods = { ...this.mods, ...modsOverride };
-    this.state = {
+    this.state = this.createInitialState(startS);
+  }
+
+  private createInitialState(startS: number): SteamPhysicsState {
+    return {
       s: startS,
       speedMs: 0,
       speedMPH: 0,
@@ -152,9 +156,9 @@ export class SteamPhysics {
       wheelSlip: 0,
       slipActive: false,
 
-      boilerPSI: 168,
+      boilerPSI: WORKING_PSI,
       safetyValveActive: false,
-      fireboxTempF: 840,
+      fireboxTempF: 880,
       coalBed: 76,
       waterLevel: 78,
       waterGlassPct: 78,
@@ -163,9 +167,9 @@ export class SteamPhysics {
       lowWaterWarn: false,
       criticalWater: false,
       steamFlow: 0.04,
-      cylinderCutoff: 0.45,
+      cylinderCutoff: 0.55,
 
-      brakePipePSI: 90,
+      brakePipePSI: MAX_BRAKE_PIPE_PSI,
       brakeCylinderPSI: 0,
       mainReservoirPSI: 110,
       lowAirWarn: false,
@@ -212,49 +216,7 @@ export class SteamPhysics {
 
   /** Clean deterministic state reset for launching or retrying a level. */
   public resetForLevelStart(startS: number): void {
-    const st = this.state;
-    st.s = startS;
-    st.speedMs = 0;
-    st.speedMPH = 0;
-    st.absSpeedMPH = 0;
-    st.accelMs2 = 0;
-    st.decelPeakMs2 = 0;
-    st.distanceDrivenM = 0;
-    st.tractiveForceKN = 0;
-    st.gradeForceKN = 0;
-    st.dragForceKN = 0;
-    st.brakeForceKN = 0;
-    st.wheelSlip = 0;
-    st.slipActive = false;
-    st.sandLevel = 100;
-    st.boilerPSI = 185;
-    st.safetyValveActive = false;
-    st.fireboxTempF = 880;
-    st.coalBed = 76;
-    st.waterLevel = 78;
-    st.waterGlassPct = 78;
-    st.dryCrownSec = 0;
-    st.fusiblePlugBlown = false;
-    st.lowWaterWarn = false;
-    st.criticalWater = false;
-    st.steamFlow = 0.04;
-    st.cylinderCutoff = 0.55;
-    st.brakePipePSI = MAX_BRAKE_PIPE_PSI;
-    st.brakeCylinderPSI = 0;
-    st.mainReservoirPSI = 110;
-    st.lowAirWarn = false;
-    st.effRegulator = 0;
-    st.effReverser = 0.55;
-    st.effBrakeCmd = 0;
-    st.effDamper = 0.55;
-    st.effInjector = false;
-    st.cabSwayPhase = 0;
-    st.wheelAngleRad = 0;
-    st.wheelTravelM = 0;
-    st.shovelCount = 0;
-    st.overfireCount = 0;
-    st.timeSinceShovelSec = 12;
-    st.overfirePenaltySec = 0;
+    this.state = this.createInitialState(startS);
   }
 
   public refillSupplies(): void {
@@ -557,9 +519,9 @@ export class SteamPhysics {
     const gradeResistanceN = massKg * GRAVITY * gradeSin;
 
     // Davis rolling + aerodynamic drag + curve flange resistance + snowdrift breakthrough drag!
-    const davisN =
-      4200 + 290 * absV + 29.5 * absV * absV + Math.abs(sample.curvature) * 1.15 * massKg + this.mods.snowdriftDragN;
-    const dragN = absV > 0.01 ? Math.sign(st.speedMs) * davisN : 0;
+    const staticRollingN = 4200 + Math.abs(sample.curvature) * 1.15 * massKg + this.mods.snowdriftDragN;
+    const dynamicDragN = 290 * absV + 29.5 * absV * absV;
+    const davisN = staticRollingN + dynamicDragN;
 
     // Braking force from Westinghouse brake cylinder pressure
     const brakeRatio = st.brakeCylinderPSI / MAX_BRAKE_CYL_PSI;
@@ -569,31 +531,33 @@ export class SteamPhysics {
 
     st.tractiveForceKN = appliedTractiveN / 1000;
     st.gradeForceKN = -gradeResistanceN / 1000;
-    st.dragForceKN = -dragN / 1000;
     st.brakeForceKN = brakeMagN / 1000;
 
-    // Integrate velocity with clean static-friction holding at zero speed
-    const netNoBrakeN = appliedTractiveN - gradeResistanceN - dragN;
-    if (absV < 0.08 && brakeMagN >= Math.abs(netNoBrakeN)) {
+    // Integrate velocity with clean static-friction + rolling-resistance holding at zero speed
+    const driveNetN = appliedTractiveN - gradeResistanceN;
+    const staticHoldCapacityN = brakeMagN + staticRollingN;
+    if (absV <= 0.005 && staticHoldCapacityN >= Math.abs(driveNetN)) {
+      st.dragForceKN = 0;
       st.speedMs = 0;
       st.accelMs2 = 0;
     } else {
-      let brakeSignedN = 0;
-      if (absV >= 0.02) {
-        brakeSignedN = -Math.sign(st.speedMs) * brakeMagN;
-      } else {
-        brakeSignedN = -Math.sign(netNoBrakeN) * Math.min(brakeMagN, Math.abs(netNoBrakeN));
-      }
-      const totalN = netNoBrakeN + brakeSignedN;
+      const resistSign = absV > 0.005 ? Math.sign(st.speedMs) : Math.sign(driveNetN);
+      const dragSignedN = absV > 0.005 ? -resistSign * davisN : -resistSign * staticRollingN;
+      const brakeSignedN = -resistSign * brakeMagN;
+      const totalN = driveNetN + dragSignedN + brakeSignedN;
+      st.dragForceKN = dragSignedN / 1000;
       const effectiveMassKg = massKg * ROTATIONAL_FACTOR;
-      const a = totalN / effectiveMassKg;
+      const rawA = totalN / effectiveMassKg;
       const prevV = st.speedMs;
       const maxRevMs = input.mode === 'easy' && input.easySetBack ? -10 / MS_TO_MPH : -10.5;
-      st.speedMs = clamp(st.speedMs + a * dt, maxRevMs, MECHANICAL_SAFETY_MS);
-      if (prevV !== 0 && Math.sign(st.speedMs) !== Math.sign(prevV) && Math.abs(brakeMagN) > Math.abs(netNoBrakeN) * 0.5) {
+      const nextV = prevV + rawA * dt;
+      if (prevV !== 0 && Math.sign(nextV) !== Math.sign(prevV) && staticHoldCapacityN >= Math.abs(driveNetN)) {
         st.speedMs = 0;
+        st.accelMs2 = 0;
+      } else {
+        st.speedMs = clamp(nextV, maxRevMs, MECHANICAL_SAFETY_MS);
+        st.accelMs2 = st.speedMs === nextV ? rawA : (st.speedMs - prevV) / dt;
       }
-      st.accelMs2 = (st.speedMs - prevV) / dt;
     }
 
     // Track peak braking deceleration for Callum's heavy-brake callout
