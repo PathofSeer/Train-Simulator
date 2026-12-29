@@ -5,6 +5,7 @@
 export class HighlandBagpipes {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private lpFilter: BiquadFilterNode | null = null;
   private drones: OscillatorNode[] = [];
   private chanter: OscillatorNode | null = null;
   private active = false;
@@ -32,6 +33,7 @@ export class HighlandBagpipes {
     g.connect(lp);
     lp.connect(destination);
     this.masterGain = g;
+    this.lpFilter = lp;
 
     // Twin Highland drones (A2 & A3)
     this.drones = [110, 220].map((freq) => {
@@ -93,16 +95,19 @@ export class HighlandBagpipes {
 
     const ctx = this.ctx;
     const g = this.masterGain;
+    const lp = this.lpFilter;
     const drones = this.drones;
     const ch = this.chanter;
     this.drones = [];
     this.chanter = null;
     this.masterGain = null;
+    this.lpFilter = null;
 
     const finalize = () => {
       drones.forEach((d) => { try { d.stop(); } catch { /* ignore */ } });
       try { ch?.stop(); } catch { /* ignore */ }
       try { g?.disconnect(); } catch { /* ignore */ }
+      try { lp?.disconnect?.(); } catch { /* ignore */ }
     };
 
     if (immediate) {

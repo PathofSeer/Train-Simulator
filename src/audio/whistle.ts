@@ -20,7 +20,8 @@ export class ChimeWhistle {
   private echoSend: GainNode;
   private echoFbL: GainNode;
   private echoFbR: GainNode;
-  private echoLP: BiquadFilterNode;
+  private echoLpL: BiquadFilterNode;
+  private echoLpR: BiquadFilterNode;
   private breathSrc: AudioBufferSourceNode;
 
   constructor(ctx: AudioContext, destination: AudioNode) {
@@ -71,12 +72,17 @@ export class ChimeWhistle {
     this.mainGain.connect(this.dryGain);
     this.dryGain.connect(destination);
 
-    // Stereo Multi-Tap Valley Echo Delay Network
+    // Stereo Multi-Tap Valley Echo Delay Network (low-pass damping inside feedback loop!)
     this.echoSend = ctx.createGain();
     this.echoSend.gain.value = 0.45;
-    this.echoLP = ctx.createBiquadFilter();
-    this.echoLP.type = 'lowpass';
-    this.echoLP.frequency.value = 1150;
+    this.echoLpL = ctx.createBiquadFilter();
+    this.echoLpL.type = 'lowpass';
+    this.echoLpL.frequency.value = 1350;
+    this.echoLpL.Q.value = 0.7;
+    this.echoLpR = ctx.createBiquadFilter();
+    this.echoLpR.type = 'lowpass';
+    this.echoLpR.frequency.value = 1350;
+    this.echoLpR.Q.value = 0.7;
 
     const delayL = ctx.createDelay(2.0);
     delayL.delayTime.value = 0.44;
@@ -94,12 +100,13 @@ export class ChimeWhistle {
     panR.pan.value = 0.65;
 
     this.mainGain.connect(this.echoSend);
-    this.echoSend.connect(this.echoLP);
-    this.echoLP.connect(delayL);
-    this.echoLP.connect(delayR);
-    delayL.connect(this.echoFbL);
-    this.echoFbL.connect(delayR); // ping-pong glen reflections!
-    delayR.connect(this.echoFbR);
+    this.echoSend.connect(delayL);
+    this.echoSend.connect(delayR);
+    delayL.connect(this.echoLpL);
+    this.echoLpL.connect(this.echoFbL);
+    this.echoFbL.connect(delayR); // ping-pong glen reflections darken per bounce
+    delayR.connect(this.echoLpR);
+    this.echoLpR.connect(this.echoFbR);
     this.echoFbR.connect(delayL);
 
     delayL.connect(panL);
@@ -126,9 +133,12 @@ export class ChimeWhistle {
       osc.frequency.setTargetAtTime(this.baseFreqs[i] * pitchScale, now, 0.05);
     });
 
-    // Valley echo swells outdoors, softens in cab, booms inside tunnel
-    const echoAmt = zone === 'EXTERIOR' ? 0.62 : zone === 'VIADUCT' ? 0.56 : zone === 'TUNNEL' ? 0.45 : 0.22;
+    // Valley echo swells outdoors, softens in cab, trims in tunnel (convTun supplies rock-bore reverb)
+    const echoAmt = zone === 'EXTERIOR' ? 0.58 : zone === 'VIADUCT' ? 0.52 : zone === 'TUNNEL' ? 0.16 : 0.22;
     this.echoSend.gain.setTargetAtTime(echoAmt, now, 0.25);
+    const lpFreq = zone === 'TUNNEL' ? 950 : 1380;
+    this.echoLpL.frequency.setTargetAtTime(lpFreq, now, 0.25);
+    this.echoLpR.frequency.setTargetAtTime(lpFreq, now, 0.25);
 
     // Smooth telemetry decay so echo tail reads visibly on the meter!
     const targetM = p > 0.04 ? p : Math.max(0, this.meter - dt * 0.42);

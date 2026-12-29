@@ -27,12 +27,20 @@ function buildImpulseResponse(
   return buf;
 }
 
+interface ConvolverSlot {
+  conv: ConvolverNode;
+  wet: GainNode;
+  connected: boolean;
+  disconnectAt: number;
+}
+
 /**
  * Real-time acoustic environment crossfader for:
  *  - CAB: warm enclosed mahogany resonance, attenuated exterior wind
  *  - EXTERIOR (Chase/Trackside/Drone): crisp open air, wide valley ambience + Trackside Doppler
  *  - VIADUCT: hollow masonry bridge rumble & sharper rail deck resonance
  *  - TUNNEL: deep cavernous Ben Kestrel rock-bore reverb & booming low-mid reflections
+ * Dynamically bypasses idle ConvolverNodes once their wet fade reaches silence.
  */
 export class AcousticEnvironment {
   public readonly input: GainNode;
@@ -42,17 +50,16 @@ export class AcousticEnvironment {
   public readonly viaductRumbleGain: GainNode;
   public currentZone: AcousticZone = 'CAB';
 
-  private convCab: ConvolverNode;
-  private convExt: ConvolverNode;
-  private convTun: ConvolverNode;
-  private wetCab: GainNode;
-  private wetExt: GainNode;
-  private wetTun: GainNode;
+  private destination: AudioNode;
+  private slotCab: ConvolverSlot;
+  private slotExt: ConvolverSlot;
+  private slotTun: ConvolverSlot;
   private rumbleOsc: OscillatorNode;
   private ctx: AudioContext;
 
-  constructor(ctx: AudioContext, destination: AudioNode) {
+  constructor(ctx: AudioContext, destination: AudioNode, rumbleDestination: AudioNode = destination) {
     this.ctx = ctx;
+    this.destination = destination;
     this.input = ctx.createGain();
 
     this.eqLow = ctx.createBiquadFilter();
@@ -68,23 +75,29 @@ export class AcousticEnvironment {
     this.dryGain = ctx.createGain();
     this.dryGain.gain.value = 0.85;
 
-    // 3 real-time stereo convolution spaces
-    this.convCab = ctx.createConvolver();
-    this.convCab.buffer = buildImpulseResponse(ctx, 0.36, 3.8, 1800, [[0.012, 0.5], [0.029, 0.25]]);
-    this.wetCab = ctx.createGain();
-    this.wetCab.gain.value = 0.24;
+    // 3 stereo convolution spaces (only active zone(s) stay connected in the audio graph)
+    const convCab = ctx.createConvolver();
+    convCab.buffer = buildImpulseResponse(ctx, 0.36, 3.8, 1800, [[0.012, 0.5], [0.029, 0.25]]);
+    const wetCab = ctx.createGain();
+    wetCab.gain.value = 0.28;
+    convCab.connect(wetCab);
+    this.slotCab = { conv: convCab, wet: wetCab, connected: false, disconnectAt: Infinity };
 
-    this.convExt = ctx.createConvolver();
-    this.convExt.buffer = buildImpulseResponse(ctx, 1.45, 2.2, 1300, [[0.18, 0.35], [0.42, 0.24], [0.78, 0.14]]);
-    this.wetExt = ctx.createGain();
-    this.wetExt.gain.value = 0.08;
+    const convExt = ctx.createConvolver();
+    convExt.buffer = buildImpulseResponse(ctx, 1.45, 2.2, 1300, [[0.18, 0.35], [0.42, 0.24], [0.78, 0.14]]);
+    const wetExt = ctx.createGain();
+    wetExt.gain.value = 0.0;
+    convExt.connect(wetExt);
+    this.slotExt = { conv: convExt, wet: wetExt, connected: false, disconnectAt: Infinity };
 
-    this.convTun = ctx.createConvolver();
-    this.convTun.buffer = buildImpulseResponse(ctx, 2.65, 1.55, 820, [[0.055, 0.6], [0.14, 0.48], [0.28, 0.32], [0.51, 0.2]]);
-    this.wetTun = ctx.createGain();
-    this.wetTun.gain.value = 0.0;
+    const convTun = ctx.createConvolver();
+    convTun.buffer = buildImpulseResponse(ctx, 2.65, 1.55, 820, [[0.055, 0.6], [0.14, 0.48], [0.28, 0.32], [0.51, 0.2]]);
+    const wetTun = ctx.createGain();
+    wetTun.gain.value = 0.0;
+    convTun.connect(wetTun);
+    this.slotTun = { conv: convTun, wet: wetTun, connected: false, disconnectAt: Infinity };
 
-    // Viaduct hollow masonry deck rumble generator
+    // Viaduct hollow masonry deck rumble generator (routed through envBus when supplied)
     const rumbleFilter = ctx.createBiquadFilter();
     rumbleFilter.type = 'lowpass';
     rumbleFilter.frequency.value = 140;
@@ -95,26 +108,56 @@ export class AcousticEnvironment {
     this.rumbleOsc.frequency.value = 54;
     this.rumbleOsc.connect(rumbleFilter);
     rumbleFilter.connect(this.viaductRumbleGain);
-    this.viaductRumbleGain.connect(destination);
+    this.viaductRumbleGain.connect(rumbleDestination);
     this.rumbleOsc.start();
 
-    // Signal routing
+    // Signal routing (start with ONLY the CAB convolver connected)
     this.input.connect(this.eqLow);
     this.eqLow.connect(this.eqHigh);
     this.eqHigh.connect(this.dryGain);
     this.dryGain.connect(destination);
 
-    this.eqHigh.connect(this.convCab);
-    this.convCab.connect(this.wetCab);
-    this.wetCab.connect(destination);
+    this.eqHigh.connect(this.slotCab.conv);
+    this.slotCab.wet.connect(destination);
+    this.slotCab.connected = true;
+  }
 
-    this.eqHigh.connect(this.convExt);
-    this.convExt.connect(this.wetExt);
-    this.wetExt.connect(destination);
+  private setSlotTarget(slot: ConvolverSlot, targetGain: number, now: number, tc: number): void {
+    if (targetGain > 0.001) {
+      slot.disconnectAt = Infinity;
+      if (!slot.connected) {
+        slot.wet.gain.setValueAtTime(0, now);
+        this.eqHigh.connect(slot.conv);
+        slot.wet.connect(this.destination);
+        slot.connected = true;
+      }
+      slot.wet.gain.setTargetAtTime(targetGain, now, tc);
+    } else if (slot.connected) {
+      slot.wet.gain.setTargetAtTime(0, now, tc);
+      if (slot.disconnectAt === Infinity) {
+        slot.disconnectAt = now + tc * 5;
+      }
+      if (now >= slot.disconnectAt) {
+        try { this.eqHigh.disconnect(slot.conv); } catch { /* ignore */ }
+        try { slot.wet.disconnect(); } catch { /* ignore */ }
+        slot.connected = false;
+        slot.disconnectAt = Infinity;
+      }
+    }
+  }
 
-    this.eqHigh.connect(this.convTun);
-    this.convTun.connect(this.wetTun);
-    this.wetTun.connect(destination);
+  public getActiveConvolvers(): { cab: boolean; ext: boolean; tun: boolean } {
+    return {
+      cab: this.slotCab.connected,
+      ext: this.slotExt.connected,
+      tun: this.slotTun.connected,
+    };
+  }
+
+  public get activeConvolverCount(): number {
+    return (this.slotCab.connected ? 1 : 0)
+      + (this.slotExt.connected ? 1 : 0)
+      + (this.slotTun.connected ? 1 : 0);
   }
 
   public update(inTunnel: boolean, onBridge: boolean, isCabCam: boolean, speedMPH: number): AcousticZone {
@@ -134,17 +177,17 @@ export class AcousticEnvironment {
       this.eqLow.gain.setTargetAtTime(6.8, now, tc);
       this.eqHigh.frequency.setTargetAtTime(1650, now, tc);
       this.dryGain.gain.setTargetAtTime(0.68, now, tc);
-      this.wetCab.gain.setTargetAtTime(0.06, now, tc);
-      this.wetExt.gain.setTargetAtTime(0.05, now, tc);
-      this.wetTun.gain.setTargetAtTime(0.72, now, tc);
+      this.setSlotTarget(this.slotCab, 0.0, now, tc);
+      this.setSlotTarget(this.slotExt, 0.0, now, tc);
+      this.setSlotTarget(this.slotTun, 0.74, now, tc);
       this.viaductRumbleGain.gain.setTargetAtTime(0, now, tc);
     } else if (zone === 'VIADUCT') {
       this.eqLow.gain.setTargetAtTime(4.2, now, tc);
       this.eqHigh.frequency.setTargetAtTime(isCabCam ? 4200 : 7800, now, tc);
       this.dryGain.gain.setTargetAtTime(0.88, now, tc);
-      this.wetCab.gain.setTargetAtTime(isCabCam ? 0.16 : 0.0, now, tc);
-      this.wetExt.gain.setTargetAtTime(0.32, now, tc);
-      this.wetTun.gain.setTargetAtTime(0.04, now, tc);
+      this.setSlotTarget(this.slotCab, isCabCam ? 0.14 : 0.0, now, tc);
+      this.setSlotTarget(this.slotExt, 0.32, now, tc);
+      this.setSlotTarget(this.slotTun, 0.0, now, tc);
       const rAmt = Math.min(0.14, (speedMPH / 35) * 0.13);
       this.viaductRumbleGain.gain.setTargetAtTime(rAmt, now, tc);
       this.rumbleOsc.frequency.setTargetAtTime(46 + speedMPH * 0.65, now, 0.15);
@@ -152,18 +195,18 @@ export class AcousticEnvironment {
       this.eqLow.gain.setTargetAtTime(2.6, now, tc);
       this.eqHigh.frequency.setTargetAtTime(2800, now, tc);
       this.dryGain.gain.setTargetAtTime(0.86, now, tc);
-      this.wetCab.gain.setTargetAtTime(0.28, now, tc);
-      this.wetExt.gain.setTargetAtTime(0.04, now, tc);
-      this.wetTun.gain.setTargetAtTime(0.0, now, tc);
+      this.setSlotTarget(this.slotCab, 0.30, now, tc);
+      this.setSlotTarget(this.slotExt, 0.0, now, tc);
+      this.setSlotTarget(this.slotTun, 0.0, now, tc);
       this.viaductRumbleGain.gain.setTargetAtTime(0, now, tc);
     } else {
       // EXTERIOR (Chase / Trackside / Drone)
       this.eqLow.gain.setTargetAtTime(0.5, now, tc);
       this.eqHigh.frequency.setTargetAtTime(9200, now, tc);
       this.dryGain.gain.setTargetAtTime(0.92, now, tc);
-      this.wetCab.gain.setTargetAtTime(0.0, now, tc);
-      this.wetExt.gain.setTargetAtTime(0.28, now, tc);
-      this.wetTun.gain.setTargetAtTime(0.0, now, tc);
+      this.setSlotTarget(this.slotCab, 0.0, now, tc);
+      this.setSlotTarget(this.slotExt, 0.30, now, tc);
+      this.setSlotTarget(this.slotTun, 0.0, now, tc);
       this.viaductRumbleGain.gain.setTargetAtTime(0, now, tc);
     }
     return zone;
@@ -171,5 +214,13 @@ export class AcousticEnvironment {
 
   public dispose(): void {
     try { this.rumbleOsc.stop(); } catch { /* ignore */ }
+    for (const slot of [this.slotCab, this.slotExt, this.slotTun]) {
+      if (slot.connected) {
+        try { this.eqHigh.disconnect(slot.conv); } catch { /* ignore */ }
+        try { slot.wet.disconnect(); } catch { /* ignore */ }
+        slot.connected = false;
+        slot.disconnectAt = Infinity;
+      }
+    }
   }
 }

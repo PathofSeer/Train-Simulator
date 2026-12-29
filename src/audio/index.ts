@@ -46,7 +46,7 @@ export interface AudioUpdateParams {
 const AUDIO_SAVE_KEY = 'highland_steam_1936_audio_v1';
 const TOTAL_SAMPLES = 6;
 
-const AUDIO_BASE = `${import.meta.env.BASE_URL}assets/audio/`;
+const AUDIO_BASE = `${import.meta.env?.BASE_URL ?? '/'}assets/audio/`;
 const AUDIO_FILES: Array<[keyof LayerBuffers, string]> = [
   ['chuff', `${AUDIO_BASE}steam_chuff.wav`],
   ['firebox', `${AUDIO_BASE}firebox_loop.wav`],
@@ -89,10 +89,14 @@ export class SteamAudioEngine {
   private loadingStarted = false;
   private lastZone: AcousticZone = 'CAB';
   private hidden = false;
+  private paused = false;
+  private pauseSuspendTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
     this.loadMixer();
-    document.addEventListener('visibilitychange', this.handleVisibility);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.handleVisibility);
+    }
   }
 
   private loadMixer(): void {
@@ -115,12 +119,26 @@ export class SteamAudioEngine {
     this.applyBusGains();
   }
 
-  private paused = false;
-
   public setPaused(paused: boolean): void {
     if (this.paused === paused) return;
     this.paused = paused;
     this.applyBusGains();
+    if (this.pauseSuspendTimer !== null) {
+      clearTimeout(this.pauseSuspendTimer);
+      this.pauseSuspendTimer = null;
+    }
+    if (paused) {
+      this.whistle?.reset();
+      this.bagpipes.stop(false);
+      this.pauseSuspendTimer = setTimeout(() => {
+        this.pauseSuspendTimer = null;
+        if (this.paused && this.ctx?.state === 'running') {
+          void this.ctx.suspend().catch(() => { /* ignore */ });
+        }
+      }, 140);
+    } else if (!this.hidden && this.unlocked && this.ctx?.state === 'suspended') {
+      void this.ctx.resume().catch(() => { /* ignore */ });
+    }
   }
 
   private applyBusGains(): void {
@@ -134,12 +152,12 @@ export class SteamAudioEngine {
   }
 
   private handleVisibility = (): void => {
-    this.hidden = document.hidden;
+    this.hidden = typeof document !== 'undefined' ? document.hidden : false;
     this.applyBusGains();
     if (this.ctx) {
       if (this.hidden && this.ctx.state === 'running') {
         void this.ctx.suspend().catch(() => { /* ignore */ });
-      } else if (!this.hidden && this.unlocked && this.ctx.state === 'suspended') {
+      } else if (!this.hidden && !this.paused && this.unlocked && this.ctx.state === 'suspended') {
         void this.ctx.resume().catch(() => { /* ignore */ });
       }
     }
@@ -147,16 +165,20 @@ export class SteamAudioEngine {
 
   public unlock(): void {
     if (this.unlocked) {
-      if (this.ctx && this.ctx.state === 'suspended' && !this.hidden) {
+      if (this.ctx && this.ctx.state === 'suspended' && !this.hidden && !this.paused) {
         void this.ctx.resume().catch(() => { /* ignore */ });
       }
       return;
     }
     try {
-      const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const g = globalThis as unknown as {
+        AudioContext?: typeof AudioContext;
+        webkitAudioContext?: typeof AudioContext;
+      };
+      const AC = g.AudioContext || g.webkitAudioContext;
       if (!AC) return;
       const ctx = new AC();
-      if (ctx.state === 'suspended') {
+      if (ctx.state === 'suspended' && !this.hidden && !this.paused) {
         void ctx.resume().catch(() => { /* ignore */ });
       }
       this.ctx = ctx;
@@ -174,15 +196,16 @@ export class SteamAudioEngine {
       comp.connect(this.masterGain);
       this.masterGain.connect(ctx.destination);
 
-      this.acoustics = new AcousticEnvironment(ctx, comp);
-
       this.steamBus = ctx.createGain();
       this.whistleBus = ctx.createGain();
       this.envBus = ctx.createGain();
 
+      // Viaduct rumble feeds envBus so muting Environment silences bridge rumble too
+      this.acoustics = new AcousticEnvironment(ctx, comp, this.envBus);
+
       this.steamBus.connect(this.acoustics.input);
       this.envBus.connect(this.acoustics.input);
-      this.whistleBus.connect(comp); // Whistle has its own stereo valley-echo network!
+      this.whistleBus.connect(this.acoustics.input);
 
       this.whistle = new ChimeWhistle(ctx, this.whistleBus);
       this.layers = new SteamLayers(ctx, this.steamBus, this.envBus, this.buffers);
@@ -284,7 +307,13 @@ export class SteamAudioEngine {
   }
 
   public dispose(): void {
-    document.removeEventListener('visibilitychange', this.handleVisibility);
+    if (this.pauseSuspendTimer !== null) {
+      clearTimeout(this.pauseSuspendTimer);
+      this.pauseSuspendTimer = null;
+    }
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.handleVisibility);
+    }
     this.bagpipes.dispose();
     this.acoustics?.dispose();
     this.whistle?.dispose();
