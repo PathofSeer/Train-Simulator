@@ -696,6 +696,7 @@ class HighlandSteamApp implements GameLifecycle {
     this.operations.setSpeedBonusMPH(spec.speedBonusMPH);
     this.session.activeLevelRunner?.setSpeedBonusMPH(spec.speedBonusMPH);
     this.loco.setLivery(spec.boilerHex);
+    this.loco.setHeadboard(spec.plateTitle, spec.plateSub);
     this.consist.setLivery(spec.boilerHex);
     this.cab.setWoodAndNameplate(spec.cabWoodHex, spec.plateTitle, spec.plateSub);
   }
@@ -964,7 +965,8 @@ class HighlandSteamApp implements GameLifecycle {
     this.basisMat.makeBasis(sp.right, sp.up, this.tmpNegTan);
     this.loco.group.quaternion.setFromRotationMatrix(this.basisMat);
     this.loco.update(this.physics.state.wheelAngleRad, this.physics.state.effReverser);
-    this.consist.update(this.physics.state.s, this.physics.state.wheelTravelM, this.physics.state.coalBed, this.route);
+    const tenderCoalPct = Math.max(22, 100 - this.physics.state.shovelCount * 1.8);
+    this.consist.update(this.physics.state.s, this.physics.state.wheelTravelM, tenderCoalPct, this.route);
 
     this.locoVelWorld.copy(sp.tan).multiplyScalar(this.physics.state.speedMs);
     const wx = this.weather.update(

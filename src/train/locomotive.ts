@@ -15,6 +15,7 @@ export interface ValveGearSide {
   radiusRod: THREE.Mesh;
   combinationLever: THREE.Mesh;
   unionLink: THREE.Mesh;
+  valveSpindle: THREE.Mesh;
 }
 
 export interface LocomotiveRig {
@@ -28,7 +29,12 @@ export interface LocomotiveRig {
   update(wheelAngleRad: number, reverserCutoff: number): void;
   setHeadlamp(factor: number): void;
   setLivery(boilerHex: number): void;
+  setHeadboard(title: string, sub: string): void;
 }
+
+export const WHEEL_SPIN_SIGN = -1;
+export const DRIVER_WHEEL_X = 0.745;
+export const BOGIE_WHEEL_X = 0.735;
 
 const R_DRIVE = 0.915;       // 6 ft (1.83 m) driving wheel radius
 const R_BOGIE = 0.48;        // Front 4-wheel bogie wheel radius
@@ -45,13 +51,18 @@ const VALVE_BASE_Z = -6.28;
 const VALVE_Y = 1.48;
 const UNION_Y = R_DRIVE - 0.16;
 
-/** Pure dimensional bounds exported for headless contract tests (Phase 11). */
+/** Pure dimensional bounds exported for headless contract tests (Phase 11 / 13). */
 export const LOCO_BOUNDS = {
   width: 2.80,           // British loading gauge <= 2.82 m
   height: 4.00,          // British loading gauge <= 4.02 m (copper chimney rim cap)
   cabSideCenterX: 1.38,
   cabSideThickness: 0.07, // inner edge 1.345 m clears cab.ts inner panels (outer 1.34 m)
   cabRoofMaxY: 3.96,
+  rearFrameEndZ: 2.74,
+  rearDrawbarEndZ: 3.63,
+  fallplateEndZ: 3.50,
+  driverWheelX: DRIVER_WHEEL_X,
+  bogieWheelX: BOGIE_WHEEL_X,
   wheelRadiusDrive: R_DRIVE,
   wheelRadiusBogie: R_BOGIE,
   axleZ: AXLE_Z,
@@ -63,7 +74,7 @@ export const LOCO_BOUNDS = {
   cylRightLocal: { x: 1.26, y: 0.62, z: -7.15 },
 } as const;
 
-function makeHeadboardTexture(): THREE.CanvasTexture {
+function makeHeadboardTexture(title = 'HIGHLAND EXPRESS', sub = 'NO. 42 • 1936'): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 256;
   c.height = 80;
@@ -76,11 +87,11 @@ function makeHeadboardTexture(): THREE.CanvasTexture {
   ctx.fillStyle = '#f8e3a1';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = 'bold 21px Georgia, serif';
-  ctx.fillText('HIGHLAND EXPRESS', 128, 30);
-  ctx.font = 'italic 16px Georgia, serif';
+  ctx.font = 'bold 20px Georgia, serif';
+  ctx.fillText(title, 128, 30, 232);
+  ctx.font = 'italic 15px Georgia, serif';
   ctx.fillStyle = '#e5c16a';
-  ctx.fillText('NO. 42 • 1936', 128, 56);
+  ctx.fillText(sub, 128, 56, 232);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
@@ -259,43 +270,119 @@ export function buildLocomotive(textures: WorldTextures): LocomotiveRig {
   const addStatic = (mesh: THREE.Mesh) => batch.addMesh(mesh);
 
   // ------------------------------------------------------------------
-  // 1. Main Frames, Stepped Running Boards, Buffer Beam & Fittings
+  // 1. Main Frames, Stepped Running Boards, Buffer Beams, Rear Coupling & Fittings
   // ------------------------------------------------------------------
-  const frameBox = new THREE.Mesh(new THREE.BoxGeometry(1.30, 0.92, 10.1), ironMat);
-  frameBox.position.set(0, 1.02, -4.15);
+  // Main frame extends continuously from front buffer beam (-9.20) beneath the cab (+2.74)
+  const frameBox = new THREE.Mesh(new THREE.BoxGeometry(1.30, 0.92, 11.94), ironMat);
+  frameBox.position.set(0, 1.02, -3.23);
   addStatic(frameBox);
 
+  // Rear dragbox / buffer beam, intermediate rubbing buffers, forged drawbar, safety chains, hoses, fallplate & boarding steps
+  const rearBeam = new THREE.Mesh(new THREE.BoxGeometry(2.62, 0.44, 0.22), ironMat);
+  rearBeam.position.set(0, 1.02, 2.76);
+  const rearBeamTrim = new THREE.Mesh(new THREE.BoxGeometry(2.64, 0.14, 0.04), crimsonMat);
+  rearBeamTrim.position.set(0, 1.15, 2.88);
+  addStatic(rearBeam);
+  addStatic(rearBeamTrim);
+
+  for (const bx of [-0.78, 0.78]) {
+    const rShank = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.12, 0.22, 10), ironMat);
+    rShank.rotation.x = Math.PI / 2;
+    rShank.position.set(bx, 1.04, 2.95);
+    const rHead = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.05, 14), steelMat);
+    rHead.rotation.x = Math.PI / 2;
+    rHead.position.set(bx, 1.04, 3.07);
+    addStatic(rShank);
+    addStatic(rHead);
+  }
+  const drawbar = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.11, 0.94), steelMat);
+  drawbar.position.set(0, 1.02, 3.16);
+  const drawPin = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.28, 10), steelMat);
+  drawPin.position.set(0, 1.06, 2.86);
+  const fallplate = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.04, 0.88), ironMat);
+  fallplate.position.set(0, 1.49, 3.06);
+  const fallplateEdge = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.025, 0.06), brassMat);
+  fallplateEdge.position.set(0, 1.505, 3.47);
+  addStatic(drawbar);
+  addStatic(drawPin);
+  addStatic(fallplate);
+  addStatic(fallplateEdge);
+
   for (const sx of [-1, 1]) {
-    // Stepped running plate kept within British loading gauge (outer edge 1.40 m -> 2.80 m total width)
-    const rb = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.075, 8.92), ironMat);
-    rb.position.set(sx * 1.09, 1.48, -4.46);
-    const valance = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.22, 8.92), crimsonMat);
-    valance.position.set(sx * 1.372, 1.38, -4.46);
-    const valanceLine = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.032, 8.92), brassMat);
-    valanceLine.position.set(sx * 1.39, 1.45, -4.46);
-    // Front curved step dropping cleanly down to buffer beam
-    const dropStep = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.26, 0.42), ironMat);
-    dropStep.position.set(sx * 1.09, 1.36, -8.84);
-    addStatic(rb);
-    addStatic(valance);
-    addStatic(valanceLine);
+    // Twin forged safety chains
+    const chainCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(sx * 0.38, 0.98, 2.78),
+      new THREE.Vector3(sx * 0.38, 0.82, 3.12),
+      new THREE.Vector3(sx * 0.38, 0.98, 3.44),
+    ]);
+    addStatic(new THREE.Mesh(new THREE.TubeGeometry(chainCurve, 10, 0.024, 6, false), steelMat));
+
+    // Twin flexible vacuum / steam heating hoses bridging cab to tender
+    const hoseCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(sx * 0.56, 1.10, 2.78),
+      new THREE.Vector3(sx * 0.56, 0.78, 3.10),
+      new THREE.Vector3(sx * 0.56, 1.10, 3.42),
+    ]);
+    addStatic(new THREE.Mesh(new THREE.TubeGeometry(hoseCurve, 10, 0.028, 7, false), ironMat));
+
+    // Cab boarding side steps with vertical hangers
+    for (const hz of [2.36, 2.60]) {
+      const hanger = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.72, 0.05), ironMat);
+      hanger.position.set(sx * 1.24, 1.14, hz);
+      addStatic(hanger);
+    }
+    const upStep = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.045, 0.36), ironMat);
+    upStep.position.set(sx * 1.24, 1.18, 2.48);
+    const lowStep = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.045, 0.36), ironMat);
+    lowStep.position.set(sx * 1.24, 0.82, 2.48);
+    addStatic(upStep);
+    addStatic(lowStep);
+  }
+
+  for (const sx of [-1, 1]) {
+    // Stepped running plate: rear flat (-6.38..+0.22 at y=1.48), raised over outside valve chests (-8.62..-6.38 at y=1.74)
+    const rbRear = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.075, 6.60), ironMat);
+    rbRear.position.set(sx * 1.09, 1.48, -3.08);
+    const valRear = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.22, 6.60), crimsonMat);
+    valRear.position.set(sx * 1.372, 1.38, -3.08);
+    const lineRear = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.032, 6.60), brassMat);
+    lineRear.position.set(sx * 1.39, 1.45, -3.08);
+
+    const rbFront = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.075, 2.24), ironMat);
+    rbFront.position.set(sx * 1.09, 1.74, -7.50);
+    const valFront = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.20, 2.24), crimsonMat);
+    valFront.position.set(sx * 1.372, 1.65, -7.50);
+    const lineFront = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.032, 2.24), brassMat);
+    lineFront.position.set(sx * 1.39, 1.71, -7.50);
+
+    const riser = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.075, 0.36), ironMat);
+    riser.position.set(sx * 1.09, 1.61, -6.38);
+    riser.rotation.x = 0.78;
+    const dropStep = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.50, 0.44), ironMat);
+    dropStep.position.set(sx * 1.09, 1.49, -8.84);
+    addStatic(rbRear);
+    addStatic(valRear);
+    addStatic(lineRear);
+    addStatic(rbFront);
+    addStatic(valFront);
+    addStatic(lineFront);
+    addStatic(riser);
     addStatic(dropStep);
 
-    // Curved driving-wheel splashers with brass beading arcs
+    // Curved driving-wheel splashers arched cleanly in YZ over each driving wheel
     for (const az of AXLE_Z) {
       const sp = new THREE.Mesh(
         new THREE.CylinderGeometry(R_DRIVE + 0.085, R_DRIVE + 0.085, 0.34, 18, 1, false, 0, Math.PI),
         greenMat
       );
       sp.rotation.z = Math.PI / 2;
-      sp.rotation.y = Math.PI / 2;
-      sp.position.set(sx * 0.92, R_DRIVE, az);
+      sp.position.set(sx * 0.88, R_DRIVE, az);
       const spBead = new THREE.Mesh(
         new THREE.TorusGeometry(R_DRIVE + 0.085, 0.022, 6, 18, Math.PI),
         brassMat
       );
       spBead.rotation.y = Math.PI / 2;
-      spBead.position.set(sx * 1.09, R_DRIVE, az);
+      spBead.position.set(sx * 1.05, R_DRIVE, az);
       addStatic(sp);
       addStatic(spBead);
     }
@@ -356,15 +443,13 @@ export function buildLocomotive(textures: WorldTextures): LocomotiveRig {
   const hbFrame = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.30, 0.04), ironMat);
   hbFrame.position.set(0, 1.44, -9.04);
   addStatic(hbFrame);
-  const hb = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.90, 0.25),
-    new THREE.MeshStandardMaterial({ map: makeHeadboardTexture(), roughness: 0.46 })
-  );
+  const hbMat = new THREE.MeshStandardMaterial({ map: makeHeadboardTexture(), roughness: 0.46 });
+  const hb = new THREE.Mesh(new THREE.PlaneGeometry(0.90, 0.25), hbMat);
   hb.position.set(0, 1.44, -9.065);
   hb.rotation.y = Math.PI;
   g.add(hb);
 
-  // Warm brass headlamp tucked just below smokebox door + SpotLight beam & volumetric cone
+  // Warm brass headlamp tucked just below smokebox door + SpotLight beam & soft volumetric cone shader
   const lampBody = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.24, 12), brassMat);
   lampBody.rotation.x = Math.PI / 2;
   lampBody.position.set(0, 1.66, -8.68);
@@ -379,16 +464,46 @@ export function buildLocomotive(textures: WorldTextures): LocomotiveRig {
   const headlampTarget = new THREE.Object3D();
   headlampTarget.position.set(0, 0.4, -36);
   headlampSpot.target = headlampTarget;
-  const beamGeo = new THREE.ConeGeometry(4.2, 26, 14, 1, true);
+  const beamGeo = new THREE.ConeGeometry(4.2, 26, 20, 1, true);
   beamGeo.translate(0, -13, 0);
   beamGeo.rotateX(Math.PI / 2);
-  const beamMat = new THREE.MeshBasicMaterial({
-    color: 0xffe4aa,
+  const beamMat = new THREE.ShaderMaterial({
     transparent: true,
-    opacity: 0,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     side: THREE.DoubleSide,
+    uniforms: {
+      uColor: { value: new THREE.Color(0xffe4aa) },
+      uOpacity: { value: 0.0 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying vec3 vNormalV;
+      varying vec3 vViewPos;
+      void main() {
+        vUv = uv;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vViewPos = -mv.xyz;
+        vNormalV = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      varying vec2 vUv;
+      varying vec3 vNormalV;
+      varying vec3 vViewPos;
+      void main() {
+        float axial = smoothstep(1.0, 0.88, vUv.y) * pow(max(vUv.y, 0.0), 1.6);
+        float rim = pow(abs(dot(normalize(vNormalV), normalize(vViewPos))), 2.2);
+        float a = axial * rim * uOpacity;
+        if (a < 0.002) discard;
+        gl_FragColor = vec4(uColor * a, a);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
   });
   const headlampBeam = new THREE.Mesh(beamGeo, beamMat);
   headlampBeam.position.set(0, 1.64, -8.88);
@@ -502,6 +617,9 @@ export function buildLocomotive(textures: WorldTextures): LocomotiveRig {
   addStatic(dart2);
   addStatic(hingeTop);
   addStatic(hingeBot);
+  const sbSaddle = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.74, 1.92), ironMat);
+  sbSaddle.position.set(0, 1.72, -7.12);
+  addStatic(sbSaddle);
 
   // Flared copper-capped chimney strictly capped at y = 4.00 m (British loading gauge <= 4.02 m)
   const chimProfile = [
@@ -623,25 +741,46 @@ export function buildLocomotive(textures: WorldTextures): LocomotiveRig {
     addStatic(windowRim);
     addStatic(ch);
   }
-  // Cab roof arch capped at y = 3.95 m (<= 3.96 m, clear of tunnel bore & gauge)
-  const roofGeo = new THREE.CylinderGeometry(2.15, 2.15, cabBack - cabFront + 0.55, 18, 1, true, Math.PI - 0.68, 1.36);
-  roofGeo.rotateX(Math.PI / 2);
+  // Extruded elliptical arched cab roof matching coach craft (crown y = 3.95 <= 3.96 m)
+  const cabRoofLen = cabBack - cabFront + 0.56;
+  const cabRoofShape = new THREE.Shape();
+  cabRoofShape.moveTo(-1.40, 3.52);
+  cabRoofShape.lineTo(-1.40, 3.58);
+  cabRoofShape.quadraticCurveTo(-1.30, 3.84, -0.78, 3.91);
+  cabRoofShape.quadraticCurveTo(0.0, 3.96, 0.78, 3.91);
+  cabRoofShape.quadraticCurveTo(1.30, 3.84, 1.40, 3.58);
+  cabRoofShape.lineTo(1.40, 3.52);
+  cabRoofShape.quadraticCurveTo(1.26, 3.76, 0.74, 3.84);
+  cabRoofShape.quadraticCurveTo(0.0, 3.89, -0.74, 3.84);
+  cabRoofShape.quadraticCurveTo(-1.26, 3.76, -1.40, 3.52);
+  cabRoofShape.closePath();
+  const roofGeo = new THREE.ExtrudeGeometry(cabRoofShape, {
+    depth: cabRoofLen,
+    bevelEnabled: false,
+    curveSegments: 10,
+  });
+  roofGeo.translate(0, 0, -cabRoofLen * 0.5);
   const roof = new THREE.Mesh(roofGeo, roofMat);
-  roof.position.set(0, 1.80, (cabFront + cabBack) * 0.5 + 0.06);
+  roof.position.set(0, 0, (cabFront + cabBack) * 0.5 + 0.06);
   addStatic(roof);
+  for (const sx of [-1.04, 1.04]) {
+    const rainStrip = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.045, cabRoofLen - 0.08), roofMat);
+    rainStrip.position.set(sx, 3.82, (cabFront + cabBack) * 0.5 + 0.06);
+    addStatic(rainStrip);
+  }
 
-  // Static axles & bogie frame merged with ironMat
+  // Static axles & bogie frame merged with ironMat (tightened to standard gauge)
   for (const az of AXLE_Z) {
-    const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 1.66, 12), ironMat);
+    const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 1.56, 12), ironMat);
     axle.rotation.z = Math.PI / 2;
     axle.position.set(0, R_DRIVE, az);
     addStatic(axle);
   }
-  const bogieFrame = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.30, 2.65), ironMat);
+  const bogieFrame = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.30, 2.65), ironMat);
   bogieFrame.position.set(0, R_BOGIE + 0.08, -7.40);
   addStatic(bogieFrame);
   for (const bz of [-6.45, -8.35]) {
-    const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 1.62, 10), ironMat);
+    const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 1.54, 10), ironMat);
     axle.rotation.z = Math.PI / 2;
     axle.position.set(0, R_BOGIE, bz);
     addStatic(axle);
@@ -689,13 +828,13 @@ export function buildLocomotive(textures: WorldTextures): LocomotiveRig {
   const driverWheelSlots: Array<{ x: number; y: number; z: number; side: -1 | 1 }> = [];
   for (const az of AXLE_Z) {
     for (const sx of [-1, 1] as const) {
-      driverWheelSlots.push({ x: sx * 0.80, y: R_DRIVE, z: az, side: sx });
+      driverWheelSlots.push({ x: sx * DRIVER_WHEEL_X, y: R_DRIVE, z: az, side: sx });
     }
   }
   const bogieWheelSlots: Array<{ x: number; y: number; z: number; side: -1 | 1 }> = [];
   for (const bz of [-6.45, -8.35]) {
     for (const sx of [-1, 1] as const) {
-      bogieWheelSlots.push({ x: sx * 0.78, y: R_BOGIE, z: bz, side: sx });
+      bogieWheelSlots.push({ x: sx * BOGIE_WHEEL_X, y: R_BOGIE, z: bz, side: sx });
     }
   }
 
@@ -718,6 +857,7 @@ export function buildLocomotive(textures: WorldTextures): LocomotiveRig {
     const radiusRod = new THREE.Mesh(thinRodGeo, rodSteelMat);
     const combinationLever = new THREE.Mesh(thinRodGeo, brassMat);
     const unionLink = new THREE.Mesh(thinRodGeo, rodSteelMat);
+    const valveSpindle = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 1.0), steelMat);
 
     const crosshead = new THREE.Group();
     const chBody = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.24, 0.42), steelMat);
@@ -738,7 +878,7 @@ export function buildLocomotive(textures: WorldTextures): LocomotiveRig {
     g.add(
       sideRod, mainRod, pistonRod, crosshead,
       returnCrank, eccentricRod, expansionLink, dieBlock,
-      radiusRod, combinationLever, unionLink
+      radiusRod, combinationLever, unionLink, valveSpindle
     );
 
     sideRod.userData.x = xBase;
@@ -749,11 +889,12 @@ export function buildLocomotive(textures: WorldTextures): LocomotiveRig {
     radiusRod.userData.x = xGear + side * 0.02;
     combinationLever.userData.x = xGear + side * 0.035;
     unionLink.userData.x = xGear + side * 0.035;
+    valveSpindle.userData.x = xGear + side * 0.025;
 
     gearSides.push({
       side, sideRod, mainRod, pistonRod, crosshead,
       returnCrank, eccentricRod, expansionLink, dieBlock,
-      radiusRod, combinationLever, unionLink,
+      radiusRod, combinationLever, unionLink, valveSpindle,
     });
   }
 
@@ -768,11 +909,11 @@ export function buildLocomotive(textures: WorldTextures): LocomotiveRig {
   const tmpMat = new THREE.Matrix4();
 
   function update(wheelAngleRad: number, reverserCutoff: number): void {
-    // Coupled driving wheels: left side rotated by PI around Y with PI phase offset
-    // so flanges stay inside and left crankpins stay locked to the quartered rods!
+    // Coupled driving wheels: WHEEL_SPIN_SIGN = -1 rolls forward (-Z);
+    // left side rotated by PI around Y with PI phase offset so crankpins stay locked!
     for (let i = 0; i < driverWheelSlots.length; i++) {
       const slot = driverWheelSlots[i];
-      const th = wheelAngleRad + (slot.side < 0 ? Math.PI * 0.5 : 0);
+      const th = WHEEL_SPIN_SIGN * wheelAngleRad + (slot.side < 0 ? Math.PI * 0.5 : 0);
       tmpPos.set(slot.x, slot.y, slot.z);
       if (slot.side < 0) {
         qSpinX.setFromAxisAngle(xAxis, th - Math.PI);
@@ -790,7 +931,7 @@ export function buildLocomotive(textures: WorldTextures): LocomotiveRig {
     drvPinInst.instanceMatrix.needsUpdate = true;
 
     // Front bogie wheels (proportional spin R_DRIVE / R_BOGIE)
-    const bogieAng = wheelAngleRad * (R_DRIVE / R_BOGIE);
+    const bogieAng = WHEEL_SPIN_SIGN * wheelAngleRad * (R_DRIVE / R_BOGIE);
     for (let i = 0; i < bogieWheelSlots.length; i++) {
       const slot = bogieWheelSlots[i];
       tmpPos.set(slot.x, slot.y, slot.z);
@@ -809,7 +950,7 @@ export function buildLocomotive(textures: WorldTextures): LocomotiveRig {
 
     const normCutoff = Math.max(-1, Math.min(1, reverserCutoff / 0.75));
     for (const gs of gearSides) {
-      const th = wheelAngleRad + (gs.side < 0 ? Math.PI * 0.5 : 0);
+      const th = WHEEL_SPIN_SIGN * wheelAngleRad + (gs.side < 0 ? Math.PI * 0.5 : 0);
       const pinOffY = Math.sin(th) * CRANK_R;
       const pinOffZ = -Math.cos(th) * CRANK_R;
 
@@ -828,7 +969,8 @@ export function buildLocomotive(textures: WorldTextures): LocomotiveRig {
       const retY = pinY - Math.cos(th) * RET_R;
       alignRodZY(gs.returnCrank, pinZ, pinY, retZ, retY, gs.returnCrank.userData.x);
 
-      const linkAng = Math.cos(th) * 0.27;
+      const linkArg = Math.max(-1, Math.min(1, ((retZ - AXLE_Z[MAIN_IDX]) * 0.28) / LINK_TAIL));
+      const linkAng = Math.max(-0.32, Math.min(0.32, Math.asin(linkArg)));
       gs.expansionLink.rotation.x = linkAng;
       const tailZ = LINK_Z + Math.sin(linkAng) * LINK_TAIL;
       const tailY = LINK_Y - Math.cos(linkAng) * LINK_TAIL;
@@ -841,8 +983,10 @@ export function buildLocomotive(textures: WorldTextures): LocomotiveRig {
 
       const valveZ = VALVE_BASE_Z + Math.cos(th) * 0.065 * normCutoff;
       alignRodZY(gs.radiusRod, dieZ, dieY, valveZ, VALVE_Y, gs.radiusRod.userData.x);
+      alignRodZY(gs.valveSpindle, CYL_REAR_Z, VALVE_Y, valveZ, VALVE_Y, gs.valveSpindle.userData.x);
 
-      const combBotZ = valveZ + (crossZ - (-5.60)) * 0.16;
+      const rawCombBotZ = valveZ + (crossZ - (-5.60)) * 0.16;
+      const combBotZ = Math.max(valveZ - 0.18, Math.min(valveZ + 0.18, rawCombBotZ));
       alignRodZY(gs.combinationLever, valveZ, VALVE_Y + 0.06, combBotZ, UNION_Y, gs.combinationLever.userData.x);
       alignRodZY(gs.unionLink, crossZ, UNION_Y, combBotZ, UNION_Y, gs.unionLink.userData.x);
     }
@@ -853,7 +997,7 @@ export function buildLocomotive(textures: WorldTextures): LocomotiveRig {
   function setHeadlamp(factor: number): void {
     const f = Math.max(0, Math.min(1, factor));
     headlampSpot.intensity = f * 18.0;
-    beamMat.opacity = f * 0.14;
+    beamMat.uniforms.uOpacity.value = f * 0.28;
     headlampBeam.visible = f > 0.08;
     lampGlow.color.setHex(f > 0.25 ? 0xfff0b8 : 0xe6d29a);
   }
@@ -861,6 +1005,13 @@ export function buildLocomotive(textures: WorldTextures): LocomotiveRig {
   function setLivery(boilerHex: number): void {
     greenMat.color.setHex(boilerHex);
     wheelHubMat.color.setHex(boilerHex).multiplyScalar(0.38);
+  }
+
+  function setHeadboard(title: string, sub: string): void {
+    const oldMap = hbMat.map;
+    hbMat.map = makeHeadboardTexture(title, sub);
+    hbMat.needsUpdate = true;
+    oldMap?.dispose();
   }
 
   return {
@@ -873,5 +1024,6 @@ export function buildLocomotive(textures: WorldTextures): LocomotiveRig {
     update,
     setHeadlamp,
     setLivery,
+    setHeadboard,
   };
 }

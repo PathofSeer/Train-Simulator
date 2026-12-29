@@ -33,6 +33,9 @@ export const COACH_CONFIGS: readonly CoachConfig[] = [
   { name: 'NO. 4205 • BRAKE THIRD', len: 11.4, isBrakeVan: true, winCount: 3 },
 ] as const;
 
+export const CONSIST_AXLE_XSPAN = 1.52;
+export const CONSIST_WHEEL_SPIN_SIGN = -1;
+
 export const CONSIST_BOUNDS = {
   coachWidth: 2.76,      // <= 2.82 m British loading gauge
   coachRoofMaxY: 3.96,   // <= 4.02 m British loading gauge
@@ -307,7 +310,24 @@ export function buildArticulatedConsist(textures: WorldTextures): ArticulatedCon
     }
   }
 
-  // Front coal bulkhead + rear plate + brass ladder + lamp irons + flanged buffers
+  // Front coal bulkhead + front dragbox/rubbing blocks/deck + rear plate + ladder + buffers + coupling bar & vacuum hose
+  const tFrontBeam = new THREE.Mesh(new THREE.BoxGeometry(2.60, 0.42, 0.20), ironMat);
+  tFrontBeam.position.set(0, 0.98, -tLen * 0.5 - 0.06);
+  const tFrontDeck = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.08, 0.44), ironMat);
+  tFrontDeck.position.set(0, 1.46, -tLen * 0.5 + 0.14);
+  tenderBatch.addMesh(tFrontBeam);
+  tenderBatch.addMesh(tFrontDeck);
+  for (const bx of [-0.78, 0.78]) {
+    const fBlock = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.28, 0.18), steelMat);
+    fBlock.position.set(bx, 1.04, -tLen * 0.5 - 0.20);
+    tenderBatch.addMesh(fBlock);
+  }
+  for (const sx of [-1, 1]) {
+    const fGrab = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1.36, 8), brassMat);
+    fGrab.position.set(sx * 1.18, 2.12, -tLen * 0.5 - 0.02);
+    tenderBatch.addMesh(fGrab);
+  }
+
   const tFrontPlate = new THREE.Mesh(new THREE.BoxGeometry(2.48, 0.72, 0.10), ironMat);
   tFrontPlate.position.set(0, 2.98, -tLen * 0.45);
   const tRearFlare = new THREE.Mesh(new THREE.BoxGeometry(2.58, 0.34, 0.10), greenMat);
@@ -329,10 +349,24 @@ export function buildArticulatedConsist(textures: WorldTextures): ArticulatedCon
     tenderBatch.addMesh(head);
     tenderBatch.addMesh(lampIron);
   }
-  // Rear coupling hook & ladder
+  // Rear coupling hook, screw coupling bar with turnbuckle, draped vacuum brake hose & ladder
   const tHook = new THREE.Mesh(new THREE.TorusGeometry(0.095, 0.024, 6, 10), steelMat);
   tHook.position.set(0, 1.0, tLen * 0.5 + 0.24);
+  const tScrewBar = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.08, 0.62), steelMat);
+  tScrewBar.position.set(0, 1.0, tLen * 0.5 + 0.36);
+  const tTurnbuckle = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.16, 8), ironMat);
+  tTurnbuckle.rotation.x = Math.PI / 2;
+  tTurnbuckle.position.set(0, 1.0, tLen * 0.5 + 0.36);
+  const tVacCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0.36, 1.12, tLen * 0.5 + 0.12),
+    new THREE.Vector3(0.36, 0.80, tLen * 0.5 + 0.40),
+    new THREE.Vector3(0.36, 1.12, tLen * 0.5 + 0.68),
+  ]);
+  const tVacHose = new THREE.Mesh(new THREE.TubeGeometry(tVacCurve, 10, 0.028, 7, false), ironMat);
   tenderBatch.addMesh(tHook);
+  tenderBatch.addMesh(tScrewBar);
+  tenderBatch.addMesh(tTurnbuckle);
+  tenderBatch.addMesh(tVacHose);
   for (const lx of [-0.95, -0.58]) {
     const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1.72, 6), ironMat);
     rail.position.set(lx, 2.02, tLen * 0.5 + 0.04);
@@ -446,25 +480,86 @@ export function buildArticulatedConsist(textures: WorldTextures): ArticulatedCon
       batch.addMesh(vent);
     }
 
-    // Corrugated gangway bellows at both carriage ends
+    // Corrugated gangway bellows & couplings at both carriage ends
+    // Omit bellows on Coach 0 front (faces open tender) and Brake Third rear (exposes guard's tail lamp!)
     for (const endDir of [-1, 1]) {
-      const baseZ = endDir * (len * 0.5 + 0.04);
-      for (let ri = 0; ri < 3; ri++) {
-        const rib = new THREE.Mesh(new THREE.BoxGeometry(1.16 - ri * 0.04, 2.16 - ri * 0.04, 0.09), bellowsMat);
-        rib.position.set(0, 2.34, baseZ + endDir * (0.06 + ri * 0.11));
-        batch.addMesh(rib);
-      }
-      // End vestibule step buffers
-      for (const bx of [-0.88, 0.88]) {
-        const buf = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.24, 8), ironMat);
-        buf.rotation.x = Math.PI / 2;
-        buf.position.set(bx, 1.02, endDir * (len * 0.5 + 0.14));
-        batch.addMesh(buf);
+      const isCoach0Front = ci === 0 && endDir === -1;
+      const isBrakeRear = cfg.isBrakeVan && endDir === 1;
+      const hasGangway = !isCoach0Front && !isBrakeRear;
+      const baseZ = endDir * (len * 0.5);
+
+      if (hasGangway) {
+        // 4-rib corrugated bellows meeting adjacent carriage flush across 0.78 m gap
+        for (let ri = 0; ri < 4; ri++) {
+          const rib = new THREE.Mesh(new THREE.BoxGeometry(1.16 - ri * 0.03, 2.16 - ri * 0.03, 0.09), bellowsMat);
+          rib.position.set(0, 2.34, baseZ + endDir * (0.045 + ri * 0.088));
+          batch.addMesh(rib);
+        }
+        const facePlate = new THREE.Mesh(new THREE.BoxGeometry(1.06, 2.08, 0.04), ironMat);
+        facePlate.position.set(0, 2.34, baseZ + endDir * 0.37);
+        batch.addMesh(facePlate);
+
+        // Full flanged buffers kissing head-to-head across the gangway gap
+        for (const bx of [-0.88, 0.88]) {
+          const shank = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.12, 0.30, 8), ironMat);
+          shank.rotation.x = Math.PI / 2;
+          shank.position.set(bx, 1.02, baseZ + endDir * 0.19);
+          const head = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.045, 12), steelMat);
+          head.rotation.x = Math.PI / 2;
+          head.position.set(bx, 1.02, baseZ + endDir * 0.36);
+          batch.addMesh(shank);
+          batch.addMesh(head);
+        }
+
+        // Coupling drawbar & draped vacuum hose on rear end spanning to following coach
+        if (endDir === 1) {
+          const linkBar = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.07, 0.76), steelMat);
+          linkBar.position.set(0, 1.0, baseZ + 0.39);
+          const vacCurve = new THREE.CatmullRomCurve3([
+            new THREE.Vector3(0.34, 1.08, baseZ + 0.06),
+            new THREE.Vector3(0.34, 0.76, baseZ + 0.39),
+            new THREE.Vector3(0.34, 1.08, baseZ + 0.72),
+          ]);
+          const vacHose = new THREE.Mesh(new THREE.TubeGeometry(vacCurve, 10, 0.025, 6, false), ironMat);
+          batch.addMesh(linkBar);
+          batch.addMesh(vacHose);
+        }
+      } else {
+        // Neat exposed vestibule end bulkhead trim, grab rails, drawhook & full flanged buffers
+        const doorTrim = new THREE.Mesh(new THREE.BoxGeometry(0.92, 1.98, 0.04), crimsonMat);
+        doorTrim.position.set(0, 2.28, baseZ + endDir * 0.02);
+        const hook = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.022, 6, 10), steelMat);
+        hook.position.set(0, 1.0, baseZ + endDir * 0.16);
+        batch.addMesh(doorTrim);
+        batch.addMesh(hook);
+
+        for (const sx of [-1, 1]) {
+          const grab = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.85, 6), brassMat);
+          grab.position.set(sx * 1.18, 1.85, baseZ + endDir * 0.04);
+          batch.addMesh(grab);
+        }
+
+        // Coach 0 front buffers meet tender rear buffer heads cleanly at offset 9.97 m (10.20 - 0.23 === 9.55 + 0.42)
+        const bufHeadOff = isCoach0Front ? 0.23 : 0.30;
+        for (const bx of [-0.88, 0.88]) {
+          const shank = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.12, bufHeadOff - 0.02, 10), ironMat);
+          shank.rotation.x = Math.PI / 2;
+          shank.position.set(bx, 1.02, baseZ + endDir * (bufHeadOff * 0.5));
+          const head = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.045, 14), steelMat);
+          head.rotation.x = Math.PI / 2;
+          head.position.set(bx, 1.02, baseZ + endDir * bufHeadOff);
+          batch.addMesh(shank);
+          batch.addMesh(head);
+        }
       }
     }
 
-    // Recessed multi-pane compartment windows + vertical dividers + nameplate
-    const plateMat = new THREE.MeshBasicMaterial({ map: makeCoachNumberTex(cfg.name) });
+    // Recessed multi-pane compartment windows + vertical dividers + lit nameplate
+    const plateMat = new THREE.MeshStandardMaterial({
+      map: makeCoachNumberTex(cfg.name),
+      roughness: 0.46,
+      metalness: 0.12,
+    });
     for (const sx of [-1, 1]) {
       const winCount = cfg.winCount;
       const winW = cfg.isBrakeVan ? 1.12 : cfg.name.includes('DINING') ? 1.54 : 1.16;
@@ -533,13 +628,13 @@ export function buildArticulatedConsist(textures: WorldTextures): ArticulatedCon
       }
     }
 
-    // Rear guard's tail lamp on the final Brake Third carriage
+    // Rear guard's tail lamp on the final Brake Third carriage (unobstructed!)
     if (cfg.isBrakeVan) {
       const tlHousing = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.16, 10), ironMat);
       tlHousing.rotation.x = Math.PI / 2;
-      tlHousing.position.set(0, 1.66, len * 0.5 + 0.10);
+      tlHousing.position.set(0, 1.66, len * 0.5 + 0.12);
       const tl = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 10), new THREE.MeshBasicMaterial({ color: 0xff3b30 }));
-      tl.position.set(0, 1.66, len * 0.5 + 0.18);
+      tl.position.set(0, 1.66, len * 0.5 + 0.20);
       cg.add(tlHousing, tl);
     }
 
@@ -551,8 +646,8 @@ export function buildArticulatedConsist(textures: WorldTextures): ArticulatedCon
   }
 
   // 4 world-space InstancedMeshes for all 23 spoked consist axles (frustumCulled = false!)
-  const tenderAxleGeos = buildSpokedAxleSetGeometries(0.54, 1.62, 12, 'tender_axle');
-  const coachAxleGeos = buildSpokedAxleSetGeometries(0.46, 1.62, 10, 'coach_axle');
+  const tenderAxleGeos = buildSpokedAxleSetGeometries(0.54, CONSIST_AXLE_XSPAN, 12, 'tender_axle');
+  const coachAxleGeos = buildSpokedAxleSetGeometries(0.46, CONSIST_AXLE_XSPAN, 10, 'coach_axle');
 
   const tAxleInst = new THREE.InstancedMesh(tenderAxleGeos.axleGeo, wheelHubMat, tenderAxleSlots.length);
   const tWheelInst = new THREE.InstancedMesh(tenderAxleGeos.wheelsGeo, steelMat, tenderAxleSlots.length);
@@ -589,7 +684,7 @@ export function buildArticulatedConsist(textures: WorldTextures): ArticulatedCon
       const slot = slots[i];
       const vg = vehicles[slot.vehicleIdx].group;
       tmpPos.set(0, slot.localY, slot.localZ).applyQuaternion(vg.quaternion).add(vg.position);
-      qSpin.setFromAxisAngle(xAxis, wheelTravelM / slot.wheelRadius);
+      qSpin.setFromAxisAngle(xAxis, CONSIST_WHEEL_SPIN_SIGN * wheelTravelM / slot.wheelRadius);
       qFinal.multiplyQuaternions(vg.quaternion, qSpin);
       tmpMat.compose(tmpPos, qFinal, tmpScale);
       axleInst.setMatrixAt(i, tmpMat);
