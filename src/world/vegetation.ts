@@ -3,7 +3,7 @@ import { LOCH_WATER_Y, SEA_WATER_Y, type RouteData } from './routeData';
 import { sampleTerrainHeight } from './terrainMath';
 import { SeededRNG } from './noise';
 import type { QualityPreset } from '../config/quality';
-import { mergeNormalizedGeometries } from './geometryMerge';
+import { mergeNormalizedGeometries, disposeObject3D } from './geometryMerge';
 
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
 
@@ -18,6 +18,7 @@ export interface VegetationSystem {
   group: THREE.Group;
   update(cameraPos: THREE.Vector3): void;
   setSeasonAndWeather(foliageTint: THREE.Color, snowCover: number, windStrength: number, dt: number): void;
+  dispose(): void;
 }
 
 export const TREE_MAX_SLOPE = 0.58;
@@ -450,6 +451,9 @@ export function buildVegetationAndLineFurniture(route: RouteData, quality: Quali
       windUniforms.uWindAmp.value = 0.08 + windStrength * 0.24;
       leafMat.color.copy(foliageTint).lerp(snowTint, snowCover * 0.42);
       leafMat.emissive.setHex(0xcbd8e6).multiplyScalar(snowCover * 0.14);
+    },
+    dispose() {
+      disposeObject3D(group);
     },
   };
 }

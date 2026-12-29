@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import type { RouteData, RouteSample } from './routeData';
-import type { WorldTextures } from './textures';
+import { collectWorldTextures, type WorldTextures } from './textures';
 import { SeededRNG } from './noise';
-import { StaticMeshBatcher } from './geometryMerge';
+import { StaticMeshBatcher, disposeObject3D } from './geometryMerge';
 
 export const STANDARD_GAUGE = 1.435;
 export const HALF_GAUGE = STANDARD_GAUGE * 0.5;
@@ -355,6 +355,7 @@ export interface TrackSystem {
   update(cameraPos: THREE.Vector3): void;
   setSnowCover(amount: number): void;
   setRailWetness(wet: number): void;
+  dispose(): void;
 }
 
 export function buildTrackSystem(route: RouteData, textures: WorldTextures): TrackSystem {
@@ -697,6 +698,9 @@ export function buildTrackSystem(route: RouteData, textures: WorldTextures): Tra
     setRailWetness(wet: number) {
       railWetness = Math.max(0, Math.min(1, wet));
       applySurfaceState();
+    },
+    dispose() {
+      disposeObject3D(group, { disposeTextures: true, sharedTextures: collectWorldTextures(textures) });
     },
   };
 }

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import type { WorldTextures } from '../world/textures';
-import { StaticMeshBatcher, mergeNormalizedGeometries, type MergeEntry } from '../world/geometryMerge';
+import { collectWorldTextures, type WorldTextures } from '../world/textures';
+import { StaticMeshBatcher, mergeNormalizedGeometries, disposeObject3D, type MergeEntry } from '../world/geometryMerge';
 
 export interface ValveGearSide {
   side: -1 | 1;
@@ -31,6 +31,7 @@ export interface LocomotiveRig {
   setHeadlamp(factor: number): void;
   setLivery(boilerHex: number): void;
   setHeadboard(title: string, sub: string): void;
+  dispose(): void;
 }
 
 export const WHEEL_SPIN_SIGN = -1;
@@ -1117,5 +1118,8 @@ export function buildLocomotive(textures: WorldTextures): LocomotiveRig {
     setHeadlamp,
     setLivery,
     setHeadboard,
+    dispose() {
+      disposeObject3D(g, { disposeTextures: true, sharedTextures: collectWorldTextures(textures) });
+    },
   };
 }

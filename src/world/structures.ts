@@ -6,8 +6,8 @@ import {
   type RouteSample,
 } from './routeData';
 import { sampleTerrainHeight } from './terrainMath';
-import type { WorldTextures } from './textures';
-import { StaticMeshBatcher } from './geometryMerge';
+import { collectWorldTextures, type WorldTextures } from './textures';
+import { StaticMeshBatcher, disposeObject3D } from './geometryMerge';
 
 export const VIADUCT_APPROACH_LEN_M = 44;
 export const PORTAL_COLLAR_BOUNDS = { halfWidth: 6.9, maxY: 8.4, frontZ: -1.1 };
@@ -92,6 +92,7 @@ export interface StructuresSystem {
   group: THREE.Group;
   update(cameraPos: THREE.Vector3): void;
   setAtmosphere(lampFactor: number, snowCover: number): void;
+  dispose(): void;
 }
 
 export function buildStructures(route: RouteData, textures: WorldTextures): StructuresSystem {
@@ -1013,6 +1014,9 @@ export function buildStructures(route: RouteData, textures: WorldTextures): Stru
         c.mat.color.copy(c.base).lerp(snowCol, sc * 0.85);
         c.mat.emissive.setHex(0xd4e2f0).multiplyScalar(sc * 0.25);
       }
+    },
+    dispose() {
+      disposeObject3D(group, { disposeTextures: true, sharedTextures: collectWorldTextures(textures) });
     },
   };
 }

@@ -4,7 +4,7 @@ import type { SteamPhysicsState } from '../train/physics';
 import { clamp, expLerpFactor, lerp } from '../world/noise';
 import { sampleTerrainHeight } from '../world/terrainMath';
 import { computeSignedStationOffset } from '../world/operationsLogic';
-import { StaticMeshBatcher } from '../world/geometryMerge';
+import { StaticMeshBatcher, disposeObject3D } from '../world/geometryMerge';
 
 export type MomentId = 'deer' | 'snowdrift' | 'aurora' | 'ghost' | 'piper';
 
@@ -495,5 +495,9 @@ export class HighlandMoments {
     }
 
     return this.state;
+  }
+
+  public dispose(): void {
+    disposeObject3D(this.group, { disposeTextures: true });
   }
 }

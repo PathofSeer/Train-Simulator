@@ -11,6 +11,7 @@ import {
   resolveSpeedLimitAtS,
 } from './operationsLogic';
 import { ComfortTracker } from '../game/scoring';
+import { disposeObject3D } from './geometryMerge';
 
 export type SignalAspect = 'green' | 'yellow' | 'red';
 
@@ -850,5 +851,11 @@ export class RailwayOperations {
       lastScoreSummary: this.lastScoreSummary,
       toast: this.toastMsg ? { text: this.toastMsg.text, kind: this.toastMsg.kind } : null,
     };
+  }
+
+  public dispose(): void {
+    disposeObject3D(this.group, { disposeTextures: true });
+    this.signals.length = 0;
+    this.stopZoneMeshes.length = 0;
   }
 }

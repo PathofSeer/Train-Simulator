@@ -156,4 +156,9 @@ export class ResultsModal {
     this.root.classList.toggle('hidden', !open);
     this.onTogglePause(open);
   }
+
+  public dispose(): void {
+    this.isOpen = false;
+    this.root.remove();
+  }
 }

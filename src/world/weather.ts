@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { QualityTierId } from '../config/quality';
 import type { SeasonId } from './atmosphere';
 import { clamp, expLerpFactor, lerp } from './noise';
+import { disposeObject3D } from './geometryMerge';
 
 export type WeatherPreset = 'clear' | 'mist' | 'rain' | 'snow';
 
@@ -301,5 +302,9 @@ export class WeatherSystem {
     }
 
     return st;
+  }
+
+  public dispose(): void {
+    disposeObject3D(this.group);
   }
 }

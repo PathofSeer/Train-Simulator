@@ -8,7 +8,7 @@ import {
 } from './config/quality';
 import { buildRoute, createRouteSample, type BiomeId, type RouteData } from './world/routeData';
 import { snapShadowTargetToTexelGrid } from './world/shadowSnap';
-import { loadWorldTextures } from './world/textures';
+import { disposeWorldTextures, loadWorldTextures, type WorldTextures } from './world/textures';
 import { createTerrainSystem, type TerrainSystem } from './world/terrain';
 import { buildTrackSystem, type TrackSystem } from './world/track';
 import { buildStructures, type StructuresSystem } from './world/structures';
@@ -114,6 +114,8 @@ class HighlandSteamApp implements GameLifecycle {
   private momentCallbacks!: MomentsCallbacks;
   private pendingNextLevel: LevelDef | null = null;
 
+  private textures: WorldTextures | null = null;
+  private contextLost = false;
   private cabWhistlePull = 0;
   private tunnelLightBlend = 0;
   private isPaused = false;
@@ -162,6 +164,8 @@ class HighlandSteamApp implements GameLifecycle {
       antialias: this.quality.antialias,
       powerPreference: 'high-performance',
     });
+    this.canvas.addEventListener('webglcontextlost', this.onContextLost);
+    this.canvas.addEventListener('webglcontextrestored', this.onContextRestored);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.quality.maxPixelRatio));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -179,6 +183,7 @@ class HighlandSteamApp implements GameLifecycle {
 
     setLoading('Loading verified local PBR textures…', 16);
     const textures = await loadWorldTextures(this.renderer);
+    this.textures = textures;
 
     setLoading('Computing 20.4 km spline, banking & spiral tunnel…', 30);
     this.route = buildRoute();
@@ -447,7 +452,8 @@ class HighlandSteamApp implements GameLifecycle {
   }
 
   private syncPausedState(): void {
-    this.isPaused = this.photoMode.isOpen
+    this.isPaused = this.contextLost
+      || this.photoMode.isOpen
       || this.logbook.isOpen
       || this.depot.isOpen
       || this.resultsModal.isOpen
@@ -1179,7 +1185,39 @@ class HighlandSteamApp implements GameLifecycle {
     });
   }
 
+  private readonly onContextLost = (e: Event): void => {
+    e.preventDefault();
+    this.contextLost = true;
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    this.syncPausedState();
+    this.operations?.showToast('Graphics context lost — attempting automatic recovery…', 'warn', 6.0);
+  };
+
+  private readonly onContextRestored = (): void => {
+    if (this.destroyed) return;
+    this.contextLost = false;
+    this.atmosphere?.invalidateEnvironment();
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.quality.maxPixelRatio));
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.applyQuality(this.qualityId);
+    const envTex = this.atmosphere?.bakeEnvironment(this.renderer, true);
+    if (envTex) this.scene.environment = envTex;
+    this.syncPausedState();
+    this.operations?.showToast('Graphics context restored.', 'good', 3.0);
+    this.clock.getDelta();
+    if (this.rafId === null) {
+      this.rafId = requestAnimationFrame(this.loop);
+    }
+  };
+
   public render(): void {
+    if (this.contextLost) return;
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -1194,14 +1232,43 @@ class HighlandSteamApp implements GameLifecycle {
   public destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
-    if (this.rafId !== null) cancelAnimationFrame(this.rafId);
-    if (this.loaderTimer !== null) window.clearTimeout(this.loaderTimer);
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    if (this.loaderTimer !== null) {
+      window.clearTimeout(this.loaderTimer);
+      this.loaderTimer = null;
+    }
+    this.canvas.removeEventListener('webglcontextlost', this.onContextLost);
+    this.canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
     this.devTools?.dispose();
     this.inputBinder?.dispose();
     this.hud?.dispose();
+    this.photoMode?.dispose();
+    this.logbook?.dispose();
+    this.depot?.dispose();
+    this.routeMap?.dispose();
+    this.accessibility?.dispose();
+    this.resultsModal?.dispose();
     this.controls?.dispose();
     this.audio?.dispose();
+    this.cab?.dispose();
+    this.loco?.dispose();
+    this.consist?.dispose();
+    this.steam?.dispose();
+    this.terrain?.dispose();
+    this.track?.dispose();
+    this.structures?.dispose();
+    this.operations?.dispose();
+    this.vegetation?.dispose();
+    this.weather?.dispose();
+    this.moments?.dispose();
     this.atmosphere?.dispose();
+    if (this.textures) {
+      disposeWorldTextures(this.textures);
+      this.textures = null;
+    }
     this.renderer?.dispose();
   }
 }

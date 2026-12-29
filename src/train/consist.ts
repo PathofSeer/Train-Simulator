@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import type { WorldTextures } from '../world/textures';
+import { collectWorldTextures, type WorldTextures } from '../world/textures';
 import { createRouteSample, type RouteData } from '../world/routeData';
 import { wrapMod } from '../world/noise';
-import { StaticMeshBatcher, mergeNormalizedGeometries, type MergeEntry } from '../world/geometryMerge';
+import { StaticMeshBatcher, mergeNormalizedGeometries, disposeObject3D, type MergeEntry } from '../world/geometryMerge';
 
 interface AxleSlot {
   vehicleIdx: number;
@@ -55,6 +55,7 @@ export interface ArticulatedConsist {
   setNightAndSnow(lampFactor: number, snowCover: number): void;
   setLivery(boilerHex: number): void;
   getPassengerWindowObject(): THREE.Object3D;
+  dispose(): void;
 }
 
 function makeCoachNumberTex(text: string): THREE.CanvasTexture {
@@ -750,5 +751,8 @@ export function buildArticulatedConsist(textures: WorldTextures): ArticulatedCon
     setNightAndSnow,
     setLivery,
     getPassengerWindowObject: () => vehicles[1].group,
+    dispose() {
+      disposeObject3D(root, { disposeTextures: true, sharedTextures: collectWorldTextures(textures) });
+    },
   };
 }

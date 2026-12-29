@@ -155,4 +155,9 @@ export class RouteMapModal {
   public toggle(): void {
     this.setOpen(!this.isOpen);
   }
+
+  public dispose(): void {
+    this.isOpen = false;
+    this.root.remove();
+  }
 }

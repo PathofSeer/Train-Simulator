@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { QualityTierId } from '../config/quality';
 import type { SteamPhysicsState } from './physics';
 import type { LocomotiveRig } from './locomotive';
+import { disposeObject3D } from '../world/geometryMerge';
 
 interface SteamParticle {
   active: boolean;
@@ -348,5 +349,9 @@ export class SteamParticleSystem {
       this.posScaleAttr.needsUpdate = true;
       this.colorAlphaAttr.needsUpdate = true;
     }
+  }
+
+  public dispose(): void {
+    disposeObject3D(this.group, { disposeTextures: false });
   }
 }

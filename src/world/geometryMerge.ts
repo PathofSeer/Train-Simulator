@@ -112,3 +112,75 @@ export class StaticMeshBatcher {
     return out;
   }
 }
+
+export interface DisposeObjectOptions {
+  disposeTextures?: boolean;
+  sharedTextures?: ReadonlySet<THREE.Texture>;
+}
+
+const TEX_SLOTS = [
+  'map',
+  'normalMap',
+  'roughnessMap',
+  'metalnessMap',
+  'emissiveMap',
+  'alphaMap',
+  'aoMap',
+  'bumpMap',
+  'envMap',
+] as const;
+
+/**
+ * Recursively disposes deduplicated geometries, materials, InstancedMesh buffers,
+ * and (when requested) owned material textures that are not in `sharedTextures`.
+ */
+export function disposeObject3D(root: THREE.Object3D, opts?: DisposeObjectOptions): void {
+  const geometries = new Set<THREE.BufferGeometry>();
+  const materials = new Set<THREE.Material>();
+  const textures = new Set<THREE.Texture>();
+  const instancedMeshes: THREE.InstancedMesh[] = [];
+  const shared = opts?.sharedTextures;
+
+  root.traverse((obj) => {
+    const inst = obj as THREE.InstancedMesh;
+    if (inst.isInstancedMesh) {
+      instancedMeshes.push(inst);
+    }
+    const mesh = obj as THREE.Mesh;
+    if (mesh.geometry) {
+      geometries.add(mesh.geometry);
+    }
+    if (mesh.material) {
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const m of mats) {
+        materials.add(m);
+        if (opts?.disposeTextures) {
+          const rec = m as unknown as Record<string, unknown>;
+          for (const slot of TEX_SLOTS) {
+            const val = rec[slot];
+            if (val && typeof val === 'object' && 'isTexture' in val) {
+              const tex = val as THREE.Texture;
+              if (!shared?.has(tex)) textures.add(tex);
+            }
+          }
+          const shaderMat = m as THREE.ShaderMaterial;
+          if (shaderMat.uniforms) {
+            for (const u of Object.values(shaderMat.uniforms)) {
+              const val = u?.value;
+              if (val && typeof val === 'object' && 'isTexture' in val) {
+                const tex = val as THREE.Texture;
+                if (!shared?.has(tex)) textures.add(tex);
+              }
+            }
+          }
+        }
+      }
+    }
+  });
+
+  for (const inst of instancedMeshes) inst.dispose();
+  for (const g of geometries) g.dispose();
+  for (const m of materials) m.dispose();
+  for (const t of textures) t.dispose();
+  root.clear();
+}

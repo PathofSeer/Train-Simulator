@@ -233,4 +233,12 @@ export class PhotoModeOverlay {
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     }, 'image/png');
   }
+
+  public dispose(): void {
+    const glCanvas = document.getElementById('app-canvas');
+    if (glCanvas) glCanvas.style.filter = '';
+    document.body.classList.remove('photo-mode-active');
+    this.isOpen = false;
+    this.root.remove();
+  }
 }

@@ -161,4 +161,9 @@ export class DepotModal {
   public toggle(save: CareerSave, pounds: number): void {
     this.setOpen(!this.isOpen, save, pounds);
   }
+
+  public dispose(): void {
+    this.isOpen = false;
+    this.root.remove();
+  }
 }

@@ -523,6 +523,11 @@ export function createTerrainSystem(
         ch.mesh.geometry.dispose();
       }
       chunks.clear();
+      group.remove(lochWater.mesh, seaWater.mesh);
+      lochWater.mesh.geometry.dispose();
+      lochWater.mat.dispose();
+      seaWater.mesh.geometry.dispose();
+      seaWater.mat.dispose();
       terrainMat.dispose();
     },
   };

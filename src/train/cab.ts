@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import type { WorldTextures } from '../world/textures';
+import { collectWorldTextures, type WorldTextures } from '../world/textures';
 import type { SteamPhysicsState } from './physics';
 import { clamp, expLerpFactor, lerp } from '../world/noise';
-import { StaticMeshBatcher } from '../world/geometryMerge';
+import { StaticMeshBatcher, disposeObject3D } from '../world/geometryMerge';
 
 export type CabControlId =
   | 'regulator'
@@ -52,6 +52,7 @@ export interface InteractiveCab {
   hitTest(raycaster: THREE.Raycaster): { id: CabControlId; tip: string } | null;
   applyDrag(id: CabControlId, dx: number, dy: number, phys: SteamPhysicsState): void;
   setWoodAndNameplate(woodHex: number, title: string, sub: string): void;
+  dispose(): void;
 }
 
 /** Pure dimensional layout bounds exported for headless non-overlap contract tests (Phase 13). */
@@ -1384,5 +1385,8 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
     hitTest,
     applyDrag,
     setWoodAndNameplate,
+    dispose() {
+      disposeObject3D(g, { disposeTextures: true, sharedTextures: collectWorldTextures(textures) });
+    },
   };
 }

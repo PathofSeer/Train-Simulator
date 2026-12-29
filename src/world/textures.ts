@@ -176,3 +176,35 @@ export async function loadWorldTextures(renderer: THREE.WebGLRenderer): Promise<
     smokeSprite: makeSmokeSprite(),
   };
 }
+
+export function collectWorldTextures(textures: WorldTextures): Set<THREE.Texture> {
+  const out = new Set<THREE.Texture>();
+  const addSet = (obj: { map: THREE.Texture; normalMap?: THREE.Texture; roughnessMap?: THREE.Texture }) => {
+    out.add(obj.map);
+    if (obj.normalMap) out.add(obj.normalMap);
+    if (obj.roughnessMap) out.add(obj.roughnessMap);
+  };
+  addSet(textures.grass);
+  addSet(textures.peat);
+  addSet(textures.rock);
+  addSet(textures.snow);
+  addSet(textures.ballast);
+  addSet(textures.masonry);
+  addSet(textures.sleeper);
+  addSet(textures.locoGreen);
+  addSet(textures.castIron);
+  addSet(textures.agedBrass);
+  addSet(textures.cabMahogany);
+  addSet(textures.coachCrimson);
+  addSet(textures.coachCream);
+  addSet(textures.coalPile);
+  out.add(textures.softSprite);
+  out.add(textures.smokeSprite);
+  return out;
+}
+
+export function disposeWorldTextures(textures: WorldTextures): void {
+  for (const tex of collectWorldTextures(textures)) {
+    tex.dispose();
+  }
+}

@@ -137,6 +137,7 @@ export interface AtmosphereSystem {
   setAutoCycle(on: boolean): void;
   setAuroraOpacity(opacity: number): void;
   bakeEnvironment(renderer: THREE.WebGLRenderer, force?: boolean): THREE.Texture | null;
+  invalidateEnvironment(): void;
   update(dt: number, cameraPos: THREE.Vector3, rainAmount: number, mistAmount: number, baseFogDensity: number, inTunnel: boolean): AtmosphereState;
   dispose(): void;
 }
@@ -545,6 +546,16 @@ export function createAtmosphereSystem(
     return state;
   }
 
+  function invalidateEnvironment(): void {
+    envRT?.dispose();
+    envRT = null;
+    pmrem?.dispose();
+    pmrem = null;
+    envFailed = false;
+    lastBakePreset = '';
+    lastBakeOvercast = -1;
+  }
+
   return {
     skyDome,
     sunShafts,
@@ -556,14 +567,17 @@ export function createAtmosphereSystem(
       skyMat.uniforms.uAuroraOpacity.value = Math.max(0, Math.min(1, opacity));
     },
     bakeEnvironment,
+    invalidateEnvironment,
     update,
     dispose() {
-      envRT?.dispose();
-      envRT = null;
-      pmrem?.dispose();
-      pmrem = null;
+      invalidateEnvironment();
       iblGeo.dispose();
       iblMat.dispose();
+      skyGeo.dispose();
+      skyMat.dispose();
+      shaftGeo.dispose();
+      shaftMat.dispose();
+      sunShafts.clear();
     },
   };
 }
