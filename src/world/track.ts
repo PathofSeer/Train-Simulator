@@ -440,12 +440,24 @@ export function buildTrackSystem(route: RouteData, textures: WorldTextures): Tra
 
   // Continuous twin steel I-profile rails across entire 20.5 km loop merged per 600 m sector (1 DC/sector)
   // Vertex colors differentiate gleaming railhead (#d8e0e8) vs. weathered rusty web/foot (#5c4338)
+  // Plus inner steel check rails strictly across stone viaducts (merged into same railBatches -> 0 extra DC!)
   const railBatches = new Map<string, StaticMeshBatcher>();
   const railColors = buildRailCrossSectionColors();
   for (const side of [-1, 1]) {
     const rx = side * HALF_GAUGE;
     const railCross = buildRailCrossSection(rx, 0.072);
     for (const [key, geo] of buildChunkedRibbon(route.samples, railCross, true, SECTOR, undefined, railColors)) {
+      let b = railBatches.get(key);
+      if (!b) {
+        b = new StaticMeshBatcher();
+        railBatches.set(key, b);
+      }
+      b.add(geo, railMat);
+      geo.dispose();
+    }
+    const checkX = side * (HALF_GAUGE - 0.145);
+    const checkCross = buildRailCrossSection(checkX, 0.052);
+    for (const [key, geo] of buildChunkedRibbon(route.samples, checkCross, true, SECTOR, (s) => !s.onBridge, railColors)) {
       let b = railBatches.get(key);
       if (!b) {
         b = new StaticMeshBatcher();
@@ -507,6 +519,106 @@ export function buildTrackSystem(route: RouteData, textures: WorldTextures): Tra
     inst.computeBoundingSphere();
     group.add(inst);
     ensureSector(key).objects.push(inst);
+  }
+
+  // Trackside white-and-black cast-iron mileposts (every 1,609.3 m) & gradient posts
+  const makePostTex = (text: string, w = 128, h = 96, fontPx = 42): THREE.CanvasTexture => {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = '#efeae0';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = '#1b1d20';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(4, 4, w - 8, h - 8);
+    ctx.fillStyle = '#15171a';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `bold ${fontPx}px Georgia, serif`;
+    ctx.fillText(text, w * 0.5, h * 0.52);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  };
+  const postWhiteMat = new THREE.MeshStandardMaterial({ color: 0xe6e0d4, roughness: 0.72 });
+  const postBlackMat = new THREE.MeshStandardMaterial({ color: 0x1b1d20, roughness: 0.62, metalness: 0.35 });
+  const worldUp = new THREE.Vector3(0, 1, 0);
+
+  const isPostSiteClear = (s: number): boolean => {
+    const sp = route.sampleAtS(s);
+    if (sp.inTunnel || sp.onBridge || sp.bridgeDepth > 0.25 || sp.isStation) return false;
+    if (Math.abs(s - route.tunnel.lowerPortalS) < 20 || Math.abs(s - route.tunnel.upperPortalS) < 20) return false;
+    return true;
+  };
+
+  for (let m = 1; m * 1609.34 < route.totalLength - 80; m++) {
+    const s = m * 1609.34;
+    if (!isPostSiteClear(s)) continue;
+    const sp = route.sampleAtS(s);
+    const mp = new THREE.Group();
+    mp.position.copy(sp.pos).addScaledVector(sp.flatRight, -2.45);
+    negTan.copy(sp.tan).negate();
+    basisMat.makeBasis(sp.flatRight, worldUp, negTan);
+    mp.quaternion.setFromRotationMatrix(basisMat);
+
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.15, 0.14), postWhiteMat);
+    post.position.y = 0.50;
+    const hood = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.18, 0.22), postBlackMat);
+    hood.position.y = 1.12;
+    const plate = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.26, 0.22),
+      new THREE.MeshStandardMaterial({ map: makePostTex(`${m}`, 96, 80, 48), roughness: 0.65 }),
+    );
+    plate.position.set(0, 0.86, 0.08);
+    mp.add(post, hood, plate);
+    group.add(mp);
+    const key = `${Math.floor(sp.pos.x / SECTOR)},${Math.floor(sp.pos.z / SECTOR)}`;
+    ensureSector(key).objects.push(mp);
+  }
+
+  for (const baseS of [6000, 10200, 13200, 16000, 18500]) {
+    let s = baseS;
+    if (!isPostSiteClear(s)) {
+      for (const off of [20, -20, 40, -40, 60, -60]) {
+        if (baseS + off > 0 && baseS + off < route.totalLength && isPostSiteClear(baseS + off)) {
+          s = baseS + off;
+          break;
+        }
+      }
+      if (!isPostSiteClear(s)) continue;
+    }
+    const sp = route.sampleAtS(s);
+    const gPrev = route.sampleAtS(Math.max(0, s - 80)).grade;
+    const gNext = route.sampleAtS(Math.min(route.totalLength - 1, s + 80)).grade;
+    const fmtGrade = (gr: number) => (Math.abs(gr) < 0.002 ? 'LVL' : `1:${Math.min(999, Math.round(1 / Math.abs(gr)))}`);
+
+    const gp = new THREE.Group();
+    gp.position.copy(sp.pos).addScaledVector(sp.flatRight, -2.75);
+    negTan.copy(sp.tan).negate();
+    basisMat.makeBasis(sp.flatRight, worldUp, negTan);
+    gp.quaternion.setFromRotationMatrix(basisMat);
+
+    const mast = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.25, 0.14), postBlackMat);
+    mast.position.y = 1.05;
+    gp.add(mast);
+
+    for (const [side, gr] of [[-1, gPrev], [1, gNext]] as Array<[-1 | 1, number]>) {
+      const slopeAng = Math.abs(gr) < 0.002 ? 0 : (gr > 0 ? 0.24 : -0.24);
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.24, 0.07), postWhiteMat);
+      arm.position.set(side * 0.44, 1.92, 0);
+      arm.rotation.z = side * slopeAng;
+      const face = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.82, 0.22),
+        new THREE.MeshStandardMaterial({ map: makePostTex(fmtGrade(gr), 160, 48, 28), roughness: 0.65 }),
+      );
+      face.position.set(side * 0.44, 1.92, 0.042);
+      face.rotation.z = side * slopeAng;
+      gp.add(arm, face);
+    }
+    group.add(gp);
+    const key = `${Math.floor(sp.pos.x / SECTOR)},${Math.floor(sp.pos.z / SECTOR)}`;
+    ensureSector(key).objects.push(gp);
   }
 
   const trackSectors = Array.from(sectorMap.values());

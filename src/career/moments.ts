@@ -2,10 +2,32 @@ import * as THREE from 'three';
 import type { RouteData } from '../world/routeData';
 import type { SteamPhysicsState } from '../train/physics';
 import { clamp, lerp } from '../world/noise';
+import { sampleTerrainHeight } from '../world/terrainMath';
 import { computeSignedStationOffset } from '../world/operationsLogic';
 import { StaticMeshBatcher } from '../world/geometryMerge';
 
 export type MomentId = 'deer' | 'snowdrift' | 'aurora' | 'ghost' | 'piper';
+
+export function computePiperPlacement(route: RouteData): {
+  x: number;
+  z: number;
+  piperY: number;
+  groundY: number;
+  cragBottomY: number;
+} {
+  const pSp = route.sampleAtS(route.landmarks.piperS);
+  const x = pSp.pos.x + pSp.flatRight.x * 14.5;
+  const z = pSp.pos.z + pSp.flatRight.z * 14.5;
+  const piperY = pSp.pos.y - 8.5;
+  const groundY = Math.min(
+    sampleTerrainHeight(route, x, z),
+    sampleTerrainHeight(route, x + 5, z),
+    sampleTerrainHeight(route, x - 5, z),
+    sampleTerrainHeight(route, x, z + 5),
+    sampleTerrainHeight(route, x, z - 5),
+  );
+  return { x, z, piperY, groundY, cragBottomY: Math.min(groundY, piperY) - 4.0 };
+}
 
 export interface MomentsCallbacks {
   onSpeak(line: string): void;
@@ -190,14 +212,29 @@ export class HighlandMoments {
     this.ghostGroup.visible = false;
     this.group.add(this.ghostGroup);
 
-    // 4. Lone Highland Piper on rocky bank below Glenmore Stone Viaduct
+    // 4. Lone Highland Piper grounded upright on a multi-tiered granite crag below Glenmore Viaduct
+    const placement = computePiperPlacement(this.route);
+    const pSp = route.sampleAtS(this.piperS);
+    this.piperGroup.position.set(placement.x, placement.piperY, placement.z);
+    this.piperGroup.lookAt(pSp.pos.x, placement.piperY, pSp.pos.z);
+
+    const cragMat = new THREE.MeshStandardMaterial({ color: 0x625d54, roughness: 0.94, flatShading: true });
+    const mossMat = new THREE.MeshStandardMaterial({ color: 0x485636, roughness: 0.96, flatShading: true });
+    const cragH = Math.max(4.0, (placement.piperY + 0.05) - placement.cragBottomY);
+    const cragMain = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 7.5, cragH, 7), cragMat);
+    cragMain.position.set(0, (placement.cragBottomY - placement.piperY) + cragH * 0.5, 0);
+    const cragCap = new THREE.Mesh(new THREE.CylinderGeometry(2.35, 2.9, 0.75, 7), mossMat);
+    cragCap.position.set(0, -0.32, 0);
+    const buttressA = new THREE.Mesh(new THREE.DodecahedronGeometry(3.8, 0), cragMat);
+    buttressA.scale.set(1.15, Math.max(1.4, cragH * 0.14), 0.95);
+    buttressA.position.set(-2.9, -cragH * 0.42, -1.6);
+    const buttressB = new THREE.Mesh(new THREE.DodecahedronGeometry(3.5, 0), cragMat);
+    buttressB.scale.set(1.05, Math.max(1.3, cragH * 0.12), 1.1);
+    buttressB.position.set(2.8, -cragH * 0.48, 1.5);
+    this.piperGroup.add(cragMain, cragCap, buttressA, buttressB);
+
     const piper = buildHighlandPiper();
     piper.scale.setScalar(1.35);
-    const pSp = route.sampleAtS(this.piperS);
-    this.piperGroup.position.copy(pSp.pos)
-      .addScaledVector(pSp.flatRight, 14.5)
-      .addScaledVector(new THREE.Vector3(0, 1, 0), -8.5);
-    this.piperGroup.lookAt(pSp.pos);
     this.piperGroup.add(piper);
     this.group.add(this.piperGroup);
 
