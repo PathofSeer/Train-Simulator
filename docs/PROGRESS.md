@@ -1,8 +1,8 @@
 # Highland Steam 1936 — Progress Log
 
 ## Current Status
-- **Active phase:** Phase 12 — gameplay truth, input hygiene & first-run loop (**complete**)
-- **Next phase:** Phase 13 — PBR lighting, shader color-space parity & hero train fixes
+- **Active phase:** Phase 13 — Hero Train Craft, PBR & Shader Truth, Sculpted Cab, Coupling & Terrain/Portal Clearance (**complete**)
+- **Next phase:** Phase 14 — World Cohesion & Route Dressing (floating hillside trees, tunnel portal collar/telegraph clearance, structure polish)
 
 ## Phase History
 
@@ -196,4 +196,40 @@
 - **Easy Mode `Space` braking feel** (smooth ramp down from full power without sudden jerk) and **Driver Mode `Digit1` cab lean-out toast**
 - **Real-device frame rate & draw-call stats** on desktop `1280×720` and mobile `390×844`, plus **touch controls & gamepad `Y`/pause behavior**
 - **Full end-to-end Leg 1 → Next Leg → Leg 5 chaining** and **Free Roam Shed Repair** after a downhill fusible-plug blowout
+
+### Phase 13: Hero Train Craft, PBR & Shader Truth, Sculpted Cab, Coupling & Terrain/Portal Clearance
+- **Terrain LOD clearances, tunnel portal arch cutouts & smooth Chase camera** (`e83b81a`): Added `corridorPadM` widening on `buildChunkGeometry()` in `src/world/terrainMath.ts` / `src/world/terrain.ts` (preserving `corridorPadM = 0` default for analytical queries and `tests/phase3.test.ts`), guaranteed a `3×3` (`1536 m × 1536 m`) LOD 0 carpet centered on focus, switched chunk rebuild trigger to `128 m` quarter-chunk cells with `CHUNK_BUILD_BUDGET = 4`, and cut `r = 3.42 m` tunnel portal archways via `isInsidePortalArch()` + GLSL fragment `discard` at both Ben Kestrel mouths. Eliminated the 180° Chase-cam tunnel flip and instant station snap in `src/app/cameraRig.ts` (smooth exponential rear framing clamped cleanly inside the `6.80 m` bore crown, `resetChaseSmoothing()` called on `jumpToS`).
+- **OpenGL `+Y` normals, grayscale roughness PNGs & pruned textures** (`78f77a5`): Flipped tangent-space normal `ny` from `-dy` to `+dy` in `scripts/generate-pbr-textures.mjs`, added single-channel 8-bit grayscale PNG writer (`colorType = 0`) for roughness maps, softened `cast_iron` (`strength = 5.4`, `rough 0.50..0.88`), removed 7 unused terrain PNGs (`grass_meadow`, `peat_moor`, `snow_alpine` normal/roughness + `granite_rock_roughness`), ran `npm run assets` (`11M / 42 files → 8.7M / 35 files`), and calibrated `roughness: 1.0` wherever `roughnessMap` is bound (`locomotive.ts`, `consist.ts`, `cab.ts`).
+- **Unified ACES + sRGB shaders & dark Ben Kestrel Tunnel** (`6ad9dc9`): Appended `#include <tonemapping_fragment>` + `#include <colorspace_fragment>` across terrain, water, sky dome, sun shafts, rain, and snow (leaving `iblMat` untonemapped linear HDR for PMREM), recalibrated terrain biome literals to linear-sRGB without raw-linear hacks (eliminating pale glowing distant trees in dusk fog), and smoothly attenuated `sun`/`hemi`/`fill`/`environmentIntensity` inside Ben Kestrel Tunnel via `tunnelLightBlend` in `src/main.ts`.
+- **Forward-rolling wheels, standard-gauge fit, solid couplings & exterior polish** (`d15f190`): Negated visual wheel/valve-gear spin (`WHEEL_SPIN_SIGN = -1`, `CONSIST_WHEEL_SPIN_SIGN = -1`), tucked wheel flanges inside `HALF_GAUGE` (`DRIVER_WHEEL_X = 0.745`, `BOGIE_WHEEL_X = 0.735`, `CONSIST_AXLE_XSPAN = 1.52`), extended loco main frame to `z = +2.74` with rear dragbox/rubbing buffers/forged drawbar/safety chains/hoses/fallplate/steps, added tender front dragbox/rubbing blocks/deck/grab rails and rear screw coupling bar/vacuum hose, removed misplaced gangway bellows on Coach 0 front & Brake Van rear (exposing unobstructed red tail lamp) with kissing head-to-head buffers (`9.97 m`) and inter-coach drawbars/hoses, switched coach numberplates to lit `MeshStandardMaterial`, fixed driving-wheel splasher Euler orientation (removed erroneous `rotation.y`), replaced single-sided cab roof with extruded elliptical arch (`<= 3.96 m`), added smokebox saddle, stepped running board over outside valve chests, replaced hard headlamp cone with custom soft axial+Fresnel volumetric shader, refined Walschaerts linkage + `valveSpindle`, wired dynamic Depot headboard (`setHeadboard`), and decoupled tender `coalPileMesh` from firebox `coalBed` (driven from cumulative `shovelCount`).
+- **Sculpted 1936 interactive 3D cab interior & labeled controls** (`5af7acf`): Overhauled `src/train/cab.ts` with beveled Belpaire backhead, lagging bands/rivets, recessed arched firehole & sill, timber plank floor + treadplate apron, arched front bulkhead matching exterior roof, 4 roof carlines, padded leather armrests & tip-up seats, real overhead brass cab lamp `PointLight` (removing self-emissive wood), `256×256` numbered vintage cream gauges with digital readout pill behind glass covers, cylindrical Klinger water sight glass strictly below copper manifold, curved brass regulator quadrant clear below gauges, floor-anchored reverser pedestal & Westinghouse brake stand, roof-anchored whistle clear of right spectacle, etched brass control tags, and live `setHoveredControl()` highlight wired in `src/app/inputBinder.ts` + `src/main.ts`.
+- **Tests**: Added `tests/phase13.test.ts` (6 new headless contract tests — **62/62 passing**) + minimal `node:fs`/`node:path` shims in `tests/node-shims.d.ts`.
+
+#### Before → After Metrics
+| Metric | Before Phase 13 (Phase 12) | After Phase 13 | Delta |
+| --- | ---: | ---: | ---: |
+| Terrain encroachments (LOD 0, all 4 tiers) | `up to +35.4 m` (adjacent LOD1/2 + plugged portals) | **`0` non-tunnel encroachments** | Eliminated |
+| Non-spiral LOD 1/2 encroachments | `52..1,955` samples | **`0` samples** (within `380 m + cellStep` protected by `3×3` LOD 0 carpet) | Eliminated |
+| Chase cam jump at Ben Kestrel lower / upper portal | `~34 m` (180° teleport) | **`1.245 m / 0.794 m`** (always behind tender, `<= 4.51 m` above rail) | Eliminated |
+| `public/assets/textures` size / file count | `11M` / `42` PNGs | **`8.7M` (`8856 KB`) / `35` PNGs** | **-2.3 MB / -7 files** |
+| Automated tests (`npm test`) | `56/56` | **`62/62`** | **+6 tests** |
+| Production JS bundle (`dist/assets/index-*.js`) | `915.59 kB` (`246.33 kB` gzip) | **`933.77 kB` (`251.97 kB` gzip)** | `+18.18 kB` (`+5.64 kB` gzip) |
+| `npm run sim` Full-Power Easy Lap | `843.0 s`, `54.2 / 87.5 MPH` | **`843.0 s`, `54.2 / 87.5 MPH`** | Identical |
+
+## Verification Summary (End of Phase 13)
+- `npm run typecheck:all`: passed (zero errors across `src/`, `tests/`, `scripts/`).
+- `npm run build`: passed (`dist/assets/index-DibBs6H2.js` `933.77 kB` / `251.97 kB` gzip, `index-B7xUsQGB.css` `24.57 kB`).
+- `npm test`: **62/62 passed** (`0` failed, `0` skipped; all 5 full-loop autopilots remain Gold `95 / 94 / 94 / 93 / 93`, `0` SPADs).
+- `npm run sim`: passed deterministically (identical to Phase 12 baseline).
+- Browser check (`http://localhost:4173`, zero console/WebGL/shader errors; expected `403` on `/assets/audio/*.wav` ignored):
+  - `1280×720` `/` DOM verified straight into Leg 1 (`#level-hud-strip`, `#btn-level-retry`, `20 MPH`, `Water 78%`).
+  - `770×433` (`?quality=low`) screenshots inspected: Inside Cab (`final_step_34.png` — sculpted Belpaire backhead, numbered gauges, Klinger sight glass, regulator quadrant, nameplate, brake stand, reverser, firebox glow), Golden Hour Chase `s=2580` (`final_step_42.png` — solid loco-tender-coach couplings, splashers, arched roof, ACES fog), Lower Portal `s=11448` (`final_step_48.png` — unobstructed `BEN KESTREL` archway), Inside Tunnel `s=11545` (`final_step_54.png` — smooth rear Chase framing, dark bore, lit cab dials, soft volumetric headlamp beam), Dusk Rain Harbour `s=19572` (`final_step_60.png` — unified ACES dusk fog with zero glowing white distant trees, soft headlamp glow, live `WATER 69% ▾` slosh), and Mobile `390×844` Leg 1 (`final_step_66.png` — zero HUD overlap).
+  - **Notes logged for Phase 14 / Phase 17:** Pre-existing `structures.ts` black `collarGeo` rectangle protrudes slightly behind the masonry coping around `BEN KESTREL` portal mouth, one telegraph pole stands inside the right wing wall, a couple of hillside trees float slightly above `s=2580`, and at narrow `770px` desktop the transient departure toast overlaps the top-right `Log` button.
+
+## Manual Checks Still Needed (User)
+- **Live tunnel drive-through** across both Ben Kestrel portals (confirm smooth rear Chase camera transition, unobstructed archways, dark bore lighting, and zero terrain pop/teleport)
+- **3D cab interior drag & hover feel** (`Digit1` inside footplate — regulator/reverser/brake/damper/whistle hover glow, dragging ergonomics, gauge legibility in daylight & dark tunnel)
+- **Forward wheel spin & Walschaerts valve-gear sync** visually while starting/rolling forward, plus **Depot locomotive headboard & livery switching** across all 4 engines
+- **Audio, real-device FPS, touch controls, and gamepad** across desktop `1280×720` and mobile `390×844`
+
 
