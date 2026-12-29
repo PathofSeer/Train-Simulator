@@ -38,7 +38,7 @@ import { WeatherSystem } from './world/weather';
 import { clamp, expLerpFactor, lerp, lerpWrapped, wrapMod } from './world/noise';
 import { formatMMSS } from './core/time';
 import type { GameLifecycle } from './core/lifecycle';
-import { CameraRig } from './app/cameraRig';
+import { CAM_ORDER, CameraRig } from './app/cameraRig';
 import { InputBinder } from './app/inputBinder';
 import { GameSession } from './app/session';
 import { DevTools } from './app/devTools';
@@ -250,6 +250,7 @@ class HighlandSteamApp implements GameLifecycle {
     this.initUiModals();
 
     this.hud.setActiveCamera(this.cameraRig.mode);
+    this.hud.setCabLeanOut(this.cameraRig.cabLeanOut);
     this.reducedMotion = this.accessibility.settings.reducedMotion;
     this.callum.mode = this.accessibility.settings.firemanMode;
     this.hud.setModeVisual(this.controls.mode, this.callum.mode);
@@ -302,11 +303,8 @@ class HighlandSteamApp implements GameLifecycle {
       },
       onCloseModals: () => this.closeAllModals(),
       onCabLeanToggle: (leaning) => {
-        this.operations.showToast(
-          leaning ? 'Cab View: Leaning Out (press 1 for interior)' : 'Cab View: Inside Footplate (press 1 to lean out)',
-          'info',
-          2.4,
-        );
+        this.hud.setCabLeanOut(leaning);
+        this.showCabLeanToast(leaning);
       },
       onCabQuickTap: (id) => this.handleCabQuickTap(id),
       onCabWhistleRelease: () => {
@@ -502,7 +500,13 @@ class HighlandSteamApp implements GameLifecycle {
           });
         }
       },
-      onCameraChange: (m) => this.setCameraMode(m),
+      onCameraChange: (m) => {
+        if (m === 'cab' && this.cameraRig.mode === 'cab') {
+          this.toggleCabLeanOut();
+        } else {
+          this.setCameraMode(m);
+        }
+      },
       renderFrame: () => {
         this.renderer.render(this.scene, this.camera);
         return this.canvas;
@@ -580,7 +584,11 @@ class HighlandSteamApp implements GameLifecycle {
       this.devMode,
       {
         onCameraChange: (m) => this.setCameraMode(m),
-        onCameraCycle: () => this.hud.setActiveCamera(this.cameraRig.cycle(this.physics.state.s)),
+        onCameraCycle: () => {
+          const next = CAM_ORDER[(CAM_ORDER.indexOf(this.cameraRig.mode) + 1) % CAM_ORDER.length];
+          this.setCameraMode(next);
+        },
+        onCabLeanToggle: () => this.toggleCabLeanOut(),
         onPhotoModeToggle: () => {
           if (!this.photoMode.isOpen) this.closeAllModals('photo');
           this.photoMode.toggle();
@@ -727,6 +735,23 @@ class HighlandSteamApp implements GameLifecycle {
     this.hud.setActiveCamera(mode);
     this.controls.setDroneInputLocked(mode === 'drone');
     if (mode !== 'cab') this.cab.setHoveredControl(null);
+  }
+
+  private showCabLeanToast(leaning: boolean): void {
+    const hint = this.isMobile
+      ? (leaning ? 'tap Inside Cab for interior' : 'tap Lean Out to look ahead')
+      : (leaning ? 'press 1 or tap Inside Cab for interior' : 'press 1 or tap Lean Out to look ahead');
+    this.operations.showToast(
+      leaning ? `Cab View: Leaning Out (${hint})` : `Cab View: Inside Footplate (${hint})`,
+      'info',
+      2.4,
+    );
+  }
+
+  private toggleCabLeanOut(): void {
+    const leaning = this.cameraRig.toggleCabLeanOut();
+    this.hud.setCabLeanOut(leaning);
+    this.showCabLeanToast(leaning);
   }
 
   private applyQuality(id: QualityTierId): void {

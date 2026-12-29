@@ -31,6 +31,7 @@ import { DevDrawer } from './devDrawer';
 export interface HudCallbacks {
   onCameraChange(mode: CameraMode): void;
   onCameraCycle(): void;
+  onCabLeanToggle(): void;
   onPhotoModeToggle(): void;
   onLogbookToggle(): void;
   onDepotToggle(): void;
@@ -113,6 +114,8 @@ export class DrivingHud implements Disposable {
   private hudLimit: HTMLElement;
 
   private btnMode: HTMLButtonElement;
+  private btnCamCycle: HTMLButtonElement;
+  private btnCabView: HTMLButtonElement;
   private btnMobileMenu: HTMLButtonElement;
   private topSecondaryWrap: HTMLElement;
 
@@ -270,6 +273,7 @@ export class DrivingHud implements Disposable {
       </div>
 
       <div id="hud-console" class="panel">
+        <button id="btn-cab-view" class="brass-btn compact" type="button" aria-pressed="false" data-tip="Switch inside 3D cab footplate (1)">Inside Cab</button>
         <div id="gauges-row">
           <div class="gauge-wrap" data-tip="Speedometer (MPH) — stay within trackside speed limits">
             <svg id="g-speed" viewBox="0 0 100 100"></svg>
@@ -365,6 +369,8 @@ export class DrivingHud implements Disposable {
     this.hudLimit = root.querySelector('#hud-limit')!;
 
     this.btnMode = root.querySelector('#btn-mode-toggle')!;
+    this.btnCamCycle = root.querySelector('#btn-cam-cycle')!;
+    this.btnCabView = root.querySelector('#btn-cab-view')!;
     this.btnMobileMenu = root.querySelector('#btn-mobile-menu')!;
     this.topSecondaryWrap = root.querySelector('#top-secondary-wrap')!;
 
@@ -504,9 +510,14 @@ export class DrivingHud implements Disposable {
     bindMenuBtn('#btn-map', () => this.callbacks.onMapToggle());
     bindMenuBtn('#btn-access', () => this.callbacks.onAccessToggle());
 
-    this.root.querySelector('#btn-cam-cycle')!.addEventListener('click', (e) => {
+    this.btnCamCycle.addEventListener('click', (e) => {
       e.stopPropagation();
       this.callbacks.onCameraCycle();
+    });
+    this.btnCabView.addEventListener('pointerdown', (e) => e.stopPropagation());
+    this.btnCabView.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.callbacks.onCabLeanToggle();
     });
     this.root.querySelector('#btn-photo')!.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -616,6 +627,25 @@ export class DrivingHud implements Disposable {
 
   public setActiveCamera(mode: CameraMode): void {
     this.devDrawer?.setActiveCamera(mode);
+    const camLabels: Record<CameraMode, string> = {
+      cab: 'Cab',
+      chase: 'Chase',
+      trackside: 'Side',
+      drone: 'Drone',
+      passenger: 'Coach',
+    };
+    setText(this.btnCamCycle, camLabels[mode]);
+    this.btnCabView.classList.toggle('hidden', mode !== 'cab');
+  }
+
+  public setCabLeanOut(leaningOut: boolean): void {
+    const inside = !leaningOut;
+    setText(this.btnCabView, inside ? 'Lean Out' : 'Inside Cab');
+    this.btnCabView.classList.toggle('active', inside);
+    this.btnCabView.setAttribute('aria-pressed', inside ? 'true' : 'false');
+    this.btnCabView.dataset.tip = inside
+      ? 'Lean out cab window (1)'
+      : 'Switch inside 3D cab footplate (1)';
   }
 
   public update(d: HudUpdateData): void {

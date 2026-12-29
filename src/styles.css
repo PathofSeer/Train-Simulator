@@ -432,6 +432,17 @@ html, body {
   z-index: 20;
 }
 
+#btn-cab-view {
+  position: absolute;
+  right: 2px;
+  bottom: calc(100% + 6px);
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: 11px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
+  z-index: 22;
+}
+
 /* Brass SVG Dials */
 #gauges-row {
   display: flex;
@@ -612,6 +623,11 @@ html, body {
     gap: 7px;
     padding: 7px 9px 8px;
     width: calc(100vw - 12px);
+  }
+  #btn-cab-view {
+    min-height: 34px;
+    padding: 5px 10px;
+    font-size: 10.5px;
   }
   #gauges-row { justify-content: space-between; width: 100%; }
   .gauge-wrap svg { width: 58px; height: 58px; }
