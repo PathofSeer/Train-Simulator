@@ -274,3 +274,12 @@
 - **Redeploy note**: Live Cloud Run (`https://highland-steam-express.cloud.run/`) still serves Phase 13 (`00002-7gr`) until user requests redeploy.
 
 
+
+## Phase 14.1 — Cab Fidelity & Window Sightline Refinement
+- Side window opening widened/lowered (z 0.50–2.26 / y 2.56–3.40 → z 0.36–2.28 / y 2.44–3.46); bulky half-round sill, bolster and sash replaced by a flush low-profile brass sill and slim elbow pad (top y 2.60 → 2.456).
+- Spectacles 0.36×0.31 → 0.41×0.36; whistle moved inboard; front grab rail removed (touched bezel).
+- Unified cab PBR palette (wood/iron/brass/copper/leather) and sculpted controls; daylight cab lamp 0.85.
+- Cab cameras recalibrated (lean-out 1.50/-1.48 → 1.64/-0.78; eye Y 2.88) so boiler and chimney are visible on desktop and mobile.
+- Tests 67 → 68 (sightline NDC test). Sim identical (843.0 s, 54.2/87.5 MPH). Bundle ~951 kB / ~257.6 kB gzip.
+- Screenshots: final_step_104 (lean-out), 114 (inside), 122 (mobile).
+- Manual checks: cab feel, lean-out vs inside comfort, rain on glass, whistle cord reach, audio/FPS/touch/gamepad. Live Cloud Run still serves Phase 13.

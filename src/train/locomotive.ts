@@ -733,11 +733,11 @@ export function buildLocomotive(textures: WorldTextures): LocomotiveRig {
   cabSideShape.lineTo(cabFront, 3.56);
   cabSideShape.closePath();
 
-  const wZ0 = 0.50;
-  const wZ1 = 2.26;
-  const wY0 = 2.56;
-  const wY1 = 3.40;
-  const wR = 0.18;
+  const wZ0 = 0.36;
+  const wZ1 = 2.28;
+  const wY0 = 2.44;
+  const wY1 = 3.46;
+  const wR = 0.10;
   const winHole = new THREE.Path();
   winHole.moveTo(wZ0 + wR, wY0);
   winHole.lineTo(wZ1 - wR, wY0);
@@ -772,21 +772,20 @@ export function buildLocomotive(textures: WorldTextures): LocomotiveRig {
     sideSheet.position.set(sx * sideX, 0, 0);
     addStatic(sideSheet);
 
-    // Half-round polished brass window sill moulding along bottom of curved opening
-    const sillMould = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 1.82, 10), brassMat);
-    sillMould.rotation.x = Math.PI / 2;
-    sillMould.position.set(sx * sideX, 2.555, 1.38);
+    // Flush low-profile chamfered brass windowsill trim seated cleanly inside the cutout lip (top y = 2.444)
+    const sillMould = new THREE.Mesh(new THREE.BoxGeometry(sideT + 0.008, 0.020, 1.76), brassMat);
+    sillMould.position.set(sx * sideX, 2.434, 1.32);
     addStatic(sillMould);
 
-    // Exterior brass waist beading & numberplate trim frame
-    const waistBead = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.032, cabBack - cabFront), brassMat);
-    waistBead.position.set(sx * 1.416, 2.46, 1.45);
-    const numFrameTop = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.025, 0.72), brassMat);
-    numFrameTop.position.set(sx * 1.418, 2.16, 1.45);
+    // Exterior brass waist beading & numberplate trim frame cleanly below lowered window sill
+    const waistBead = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.028, cabBack - cabFront), brassMat);
+    waistBead.position.set(sx * 1.416, 2.36, 1.45);
+    const numFrameTop = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.022, 0.72), brassMat);
+    numFrameTop.position.set(sx * 1.418, 2.12, 1.45);
     const numFrameBot = numFrameTop.clone();
-    numFrameBot.position.y = 1.88;
+    numFrameBot.position.y = 1.84;
     const numPlate = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.255, 0.68), crimsonMat);
-    numPlate.position.set(sx * 1.415, 2.02, 1.45);
+    numPlate.position.set(sx * 1.415, 1.98, 1.45);
     addStatic(waistBead);
     addStatic(numFrameTop);
     addStatic(numFrameBot);

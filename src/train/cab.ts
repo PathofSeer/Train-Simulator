@@ -57,9 +57,10 @@ export interface InteractiveCab {
 export const CAB_LAYOUT_BOUNDS = {
   innerHalfWidth: 1.33,
   roofInnerCrownY: 3.88,
+  sideWindowSillMaxY: 2.46,
   spectacles: [
-    { x: -0.84, y: 3.00, rx: 0.36, ry: 0.31, z: 0.30 },
-    { x: 0.84, y: 3.00, rx: 0.36, ry: 0.31, z: 0.30 },
+    { x: -0.85, y: 2.96, rx: 0.41, ry: 0.36, z: 0.30 },
+    { x: 0.85, y: 2.96, rx: 0.41, ry: 0.36, z: 0.30 },
   ],
   gauges: [
     { id: 'boiler', x: -0.22, y: 3.04, r: 0.115 },
@@ -70,7 +71,7 @@ export const CAB_LAYOUT_BOUNDS = {
   manifoldR: 0.042,
   sightGlass: { x: -0.54, yMin: 2.30, yMax: 2.74 },
   regulator: { pivotX: 0.04, pivotY: 2.48, armLen: 0.33 },
-  whistle: { anchorX: 0.72, anchorY: 3.74, anchorZ: 0.78 },
+  whistle: { anchorX: 0.48, anchorY: 3.74, anchorZ: 0.78 },
   reverserBaseY: 1.48,
   brakeStandBaseY: 1.48,
 } as const;
@@ -313,55 +314,58 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
     return clone;
   };
 
-  // Honest PBR materials (zero fake self-emissive wood; lit by real overhead brass cab lamp & firebox!)
+  // Cohesive 1936 footplate PBR palette (stove-enameled cast iron, satin burnished brass, oiled mahogany)
   const woodMat = new THREE.MeshStandardMaterial({
     map: textures.cabMahogany.map,
     normalMap: textures.cabMahogany.normalMap,
     roughnessMap: textures.cabMahogany.roughnessMap,
-    normalScale: new THREE.Vector2(0.55, 0.55),
+    color: 0xaa7f60,
+    normalScale: new THREE.Vector2(0.30, 0.30),
     roughness: 1.0,
-    metalness: 0.06,
+    metalness: 0.05,
   });
   const ironMat = new THREE.MeshStandardMaterial({
     map: textures.castIron.map,
     normalMap: textures.castIron.normalMap,
     roughnessMap: textures.castIron.roughnessMap,
-    normalScale: new THREE.Vector2(0.42, 0.42),
+    color: 0xd8dde4,
+    normalScale: new THREE.Vector2(0.28, 0.28),
     roughness: 1.0,
-    metalness: 0.62,
+    metalness: 0.34,
   });
   const brassMat = new THREE.MeshStandardMaterial({
     map: textures.agedBrass.map,
     normalMap: textures.agedBrass.normalMap,
     roughnessMap: textures.agedBrass.roughnessMap,
-    normalScale: new THREE.Vector2(0.32, 0.32),
+    color: 0xe4c274,
+    normalScale: new THREE.Vector2(0.18, 0.18),
     roughness: 1.0,
-    metalness: 0.88,
+    metalness: 0.76,
   });
   const copperMat = new THREE.MeshStandardMaterial({
-    color: 0xc87442,
-    roughness: 0.24,
-    metalness: 0.90,
+    color: 0xc27044,
+    roughness: 0.30,
+    metalness: 0.84,
   });
   const steelMat = new THREE.MeshStandardMaterial({
     color: 0xc2c8cf,
-    roughness: 0.22,
-    metalness: 0.92,
+    roughness: 0.24,
+    metalness: 0.88,
   });
   const leatherMat = new THREE.MeshStandardMaterial({
-    color: 0x3e1e15,
-    roughness: 0.72,
+    color: 0x3b2017,
+    roughness: 0.62,
     metalness: 0.04,
   });
   const crimsonMat = new THREE.MeshStandardMaterial({
-    color: 0x9c261b,
-    roughness: 0.42,
-    metalness: 0.22,
+    color: 0x94241a,
+    roughness: 0.44,
+    metalness: 0.18,
   });
   const glassCoverMat = new THREE.MeshStandardMaterial({
     color: 0xdff0ff,
     transparent: true,
-    opacity: 0.16,
+    opacity: 0.14,
     roughness: 0.06,
     metalness: 0.15,
     depthWrite: false,
@@ -388,7 +392,7 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
   floor.position.set(0, 1.44, 1.44);
   const apron = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.03, 1.12), ironMat);
   apron.position.set(0, 1.505, 1.08);
-  const kickTrim = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.035, 0.04), brassMat);
+  const kickTrim = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.032, 0.036), brassMat);
   kickTrim.position.set(0, 1.515, 1.64);
   addStatic(floor);
   addStatic(apron);
@@ -403,114 +407,69 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
     uv.needsUpdate = true;
   };
 
-  // Framed Victorian raised-stile mahogany wainscoting side walls (outer edge 1.330 <= 1.34 clearance)
+  // Framed Victorian mahogany wainscoting & sleek low-profile windowsill (outer edge 1.330 <= 1.34, top y = 2.456 <= 2.46)
   for (const sx of [-1, 1]) {
-    // Backing panel (x = 1.314 ± 0.016 -> outer face 1.330)
-    const pan = new THREE.Mesh(new THREE.BoxGeometry(0.032, 1.06, 2.36), woodMat);
-    pan.position.set(sx * 1.314, 1.99, 1.44);
+    // Lower wainscoting backing panel (y = 1.46..2.40 -> leaves full clear window opening above y = 2.44)
+    const pan = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.94, 2.36), woodMat);
+    pan.position.set(sx * 1.314, 1.93, 1.44);
     addStatic(pan);
 
-    // 4 raised vertical hardwood stiles forming 3 recessed Victorian panels per side
+    // 4 raised vertical hardwood stiles forming 3 crisp recessed panels per side
     for (const sz of [0.38, 1.04, 1.74, 2.46]) {
-      const stile = new THREE.Mesh(new THREE.BoxGeometry(0.026, 1.02, 0.11), woodMat);
-      stile.position.set(sx * 1.292, 1.99, sz);
+      const stile = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.90, 0.10), woodMat);
+      stile.position.set(sx * 1.294, 1.93, sz);
       addStatic(stile);
     }
 
-    // Chamfered upper dado rail, lower skirting plinth, riveted iron kickplate & brass dado beading
-    const railTop = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.068, 2.36), woodMat);
-    railTop.position.set(sx * 1.294, 2.49, 1.44);
-    const railBot = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.072, 2.36), woodMat);
-    railBot.position.set(sx * 1.296, 1.54, 1.44);
-    const kickPlate = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.24, 2.34), ironMat);
-    kickPlate.position.set(sx * 1.288, 1.62, 1.44);
-    const brassBead = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.022, 2.34), brassMat);
-    brassBead.position.set(sx * 1.278, 2.44, 1.44);
+    // Unified chamfered dado cap, lower iron kickplate & subtle brass dado beading
+    const railTop = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.044, 2.36), woodMat);
+    railTop.position.set(sx * 1.300, 2.412, 1.44);
+    const railBot = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.068, 2.36), woodMat);
+    railBot.position.set(sx * 1.298, 1.535, 1.44);
+    const kickPlate = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.21, 2.34), ironMat);
+    kickPlate.position.set(sx * 1.290, 1.61, 1.44);
+    const brassBead = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.018, 2.34), brassMat);
+    brassBead.position.set(sx * 1.280, 2.375, 1.44);
     addStatic(railTop);
     addStatic(railBot);
     addStatic(kickPlate);
     addStatic(brassBead);
 
-    // Kickplate brass rivets
-    const kRiv = new THREE.SphereGeometry(0.008, 6, 5);
-    for (let rz = 0.44; rz <= 2.44; rz += 0.33) {
-      const rv = new THREE.Mesh(kRiv, brassMat);
-      rv.position.set(sx * 1.274, 1.71, rz);
-      addStatic(rv);
-    }
-    kRiv.dispose();
-
-    // Contoured leather window armrest with rounded tubular leather bolster lip
-    const armPad = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.042, 1.66), leatherMat);
-    armPad.position.set(sx * 1.29, 2.55, 1.38);
-    const bolster = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 1.66, 10), leatherMat);
-    bolster.rotation.x = Math.PI / 2;
-    bolster.position.set(sx * 1.25, 2.55, 1.38);
+    // Sleek integrated dark-leather elbow sill flush atop the dado cap (top y = 2.456 — zero foreground obstruction!)
+    const armPad = new THREE.Mesh(new THREE.BoxGeometry(0.064, 0.024, 1.72), leatherMat);
+    armPad.position.set(sx * 1.300, 2.444, 1.32);
+    const armLip = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1.72, 8), leatherMat);
+    armLip.rotation.x = Math.PI / 2;
+    armLip.position.set(sx * 1.268, 2.444, 1.32);
     addStatic(armPad);
-    addStatic(bolster);
+    addStatic(armLip);
 
-    // Brass-framed sliding side window sash (forward 35% of window opening)
-    const sashTop = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.024, 0.58), brassMat);
-    sashTop.position.set(sx * 1.318, 3.36, 0.84);
-    const sashBot = sashTop.clone();
-    sashBot.position.y = 2.60;
-    const sashFront = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.78, 0.024), brassMat);
-    sashFront.position.set(sx * 1.318, 2.98, 0.56);
-    const sashRear = sashFront.clone();
-    sashRear.position.z = 1.12;
-    addStatic(sashTop);
-    addStatic(sashBot);
-    addStatic(sashFront);
-    addStatic(sashRear);
-    const sashGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.54, 0.74), glassCoverMat);
-    sashGlass.position.set(sx * 1.318, 2.98, 0.84);
-    sashGlass.rotation.y = sx > 0 ? -Math.PI / 2 : Math.PI / 2;
-    g.add(sashGlass);
-
-    // Front corner pillar vertical tubular brass grab rail + stanchion bosses
-    const fgRail = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 1.04, 8), brassMat);
-    fgRail.position.set(sx * 1.22, 2.86, 0.44);
-    addStatic(fgRail);
-    for (const fy of [2.36, 3.36]) {
-      const boss = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.032, 0.04, 8), brassMat);
-      boss.rotation.x = Math.PI / 2;
-      boss.position.set(sx * 1.22, fy, 0.42);
-      const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.015, 0.05, 8), brassMat);
-      stand.rotation.x = Math.PI / 2;
-      stand.position.set(sx * 1.22, fy, 0.43);
-      addStatic(boss);
-      addStatic(stand);
-    }
-
-    // Overhead tubular brass roof hand-grip rail anchored to the 4 carlines
-    const ohRail = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 1.66, 8), brassMat);
+    // Slim overhead tubular brass roof hand-grip rail tucked tightly under the 4 carlines
+    const ohRail = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 1.66, 8), brassMat);
     ohRail.rotation.x = Math.PI / 2;
-    ohRail.position.set(sx * 0.92, 3.68, 1.55);
+    ohRail.position.set(sx * 0.96, 3.69, 1.55);
     addStatic(ohRail);
     for (const rz of [0.68, 1.28, 1.88, 2.48]) {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.007, 6, 10), brassMat);
-      ring.position.set(sx * 0.92, 3.69, rz);
-      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.011, 0.07, 6), brassMat);
-      stem.position.set(sx * 0.92, 3.73, rz);
-      addStatic(ring);
+      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.010, 0.075, 6), brassMat);
+      stem.position.set(sx * 0.96, 3.73, rz);
       addStatic(stem);
     }
 
-    // Sculpted tip-up driver & fireman seats (tapered pedestal + rounded cushion w/ brass piping + curved backrest)
-    const stanchion = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.062, 0.56, 10), ironMat);
+    // Sculpted tip-up driver & fireman seats (tapered cast-iron pedestal + rounded leather cushion + brass piping)
+    const stanchion = new THREE.Mesh(new THREE.CylinderGeometry(0.030, 0.058, 0.56, 10), ironMat);
     stanchion.position.set(sx * 1.08, 1.76, 2.18);
-    const seatFlange = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.125, 0.04, 12), ironMat);
+    const seatFlange = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.12, 0.036, 12), ironMat);
     seatFlange.position.set(sx * 1.08, 1.50, 2.18);
-    const cushion = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.18, 0.075, 14), leatherMat);
+    const cushion = new THREE.Mesh(new THREE.CylinderGeometry(0.185, 0.175, 0.072, 14), leatherMat);
     cushion.scale.set(1.04, 1.0, 0.96);
     cushion.position.set(sx * 1.06, 2.04, 2.18);
-    const seatPipe = new THREE.Mesh(new THREE.TorusGeometry(0.188, 0.010, 6, 18), brassMat);
+    const seatPipe = new THREE.Mesh(new THREE.TorusGeometry(0.183, 0.008, 6, 18), brassMat);
     seatPipe.rotation.x = Math.PI / 2;
     seatPipe.scale.set(1.04, 0.96, 1.0);
     seatPipe.position.set(sx * 1.06, 2.065, 2.18);
-    const backrest = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.055, 12, 1, false, 0, Math.PI), leatherMat);
+    const backrest = new THREE.Mesh(new THREE.CylinderGeometry(0.185, 0.185, 0.050, 12, 1, false, 0, Math.PI), leatherMat);
     backrest.rotation.x = Math.PI / 2;
-    backrest.scale.set(1.0, 1.0, 1.45);
+    backrest.scale.set(1.0, 1.0, 1.42);
     backrest.position.set(sx * 1.06, 2.14, 2.36);
     addStatic(stanchion);
     addStatic(seatFlange);
@@ -548,37 +507,37 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
   ttLines.forEach((ln, idx) => ttCtx.fillText(ln, 80, 78 + idx * 21));
   const ttTex = new THREE.CanvasTexture(ttCanvas);
   ttTex.colorSpace = THREE.SRGBColorSpace;
-  const ttBoard = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.28, 0.20), ironMat);
-  ttBoard.position.set(1.255, 2.18, 0.68);
-  const ttClip = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.032, 0.09), brassMat);
-  ttClip.position.set(1.246, 2.31, 0.68);
+  const ttBoard = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.26, 0.19), ironMat);
+  ttBoard.position.set(1.272, 2.12, 0.68);
+  const ttClip = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.028, 0.085), brassMat);
+  ttClip.position.set(1.264, 2.24, 0.68);
   addStatic(ttBoard);
   addStatic(ttClip);
   const ttCard = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.18, 0.25),
+    new THREE.PlaneGeometry(0.17, 0.235),
     new THREE.MeshStandardMaterial({ map: ttTex, roughness: 0.72 })
   );
-  ttCard.position.set(1.244, 2.175, 0.68);
+  ttCard.position.set(1.261, 2.115, 0.68);
   ttCard.rotation.y = -Math.PI / 2;
   g.add(ttCard);
 
-  // Turned brass long-spout oil can resting on left iron shelf
-  const oilShelf = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.024, 0.24), ironMat);
-  oilShelf.position.set(-1.21, 2.34, 0.68);
-  const oilBody = new THREE.Mesh(new THREE.CylinderGeometry(0.040, 0.056, 0.095, 12), brassMat);
-  oilBody.position.set(-1.20, 2.40, 0.68);
-  const oilSpout = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.012, 0.14, 8), brassMat);
-  oilSpout.position.set(-1.18, 2.49, 0.68);
-  oilSpout.rotation.z = -0.22;
-  const oilHandle = new THREE.Mesh(new THREE.TorusGeometry(0.024, 0.005, 6, 10, Math.PI), brassMat);
+  // Turned brass long-spout oil can resting neatly on bracketed left iron shelf
+  const oilShelf = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.020, 0.22), ironMat);
+  oilShelf.position.set(-1.23, 2.22, 0.68);
+  const oilBody = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.052, 0.088, 12), brassMat);
+  oilBody.position.set(-1.22, 2.275, 0.68);
+  const oilSpout = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.010, 0.13, 8), brassMat);
+  oilSpout.position.set(-1.20, 2.36, 0.68);
+  oilSpout.rotation.z = -0.20;
+  const oilHandle = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.0045, 6, 10, Math.PI), brassMat);
   oilHandle.rotation.z = Math.PI / 2;
-  oilHandle.position.set(-1.24, 2.41, 0.68);
+  oilHandle.position.set(-1.255, 2.285, 0.68);
   addStatic(oilShelf);
   addStatic(oilBody);
   addStatic(oilSpout);
   addStatic(oilHandle);
 
-  // Riveted dark cast-iron arched front cab bulkhead matching exterior elliptical roof (crown y = 3.88 m)
+  // Arched cast-iron front cab weatherboard bulkhead matching exterior elliptical roof (crown y = 3.88 m)
   const bulkShape = new THREE.Shape();
   bulkShape.moveTo(-CAB_LAYOUT_BOUNDS.innerHalfWidth, 1.46);
   bulkShape.lineTo(CAB_LAYOUT_BOUNDS.innerHalfWidth, 1.46);
@@ -593,31 +552,25 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
     win.absellipse(sp.x, sp.y, sp.rx, sp.ry, 0, Math.PI * 2, true, 0);
     bulkShape.holes.push(win);
   }
-  const bulkGeo = new THREE.ExtrudeGeometry(bulkShape, { depth: 0.10, bevelEnabled: false, curveSegments: 18 });
+  const bulkGeo = new THREE.ExtrudeGeometry(bulkShape, { depth: 0.10, bevelEnabled: false, curveSegments: 22 });
   bulkGeo.translate(0, 0, 0.20);
   applyPlanarUVs(bulkGeo, 0.72);
   addStatic(new THREE.Mesh(bulkGeo, ironMat));
 
-  // Cast-iron bulkhead corner gusset pillars with brass rivet studs & curved brass arch fillet trim
-  const bRivGeo = new THREE.SphereGeometry(0.010, 6, 5);
+  // Slim continuous angle-iron bulkhead corner fillets & refined curved brass arch trim
   for (const sx of [-1, 1]) {
-    const gusset = new THREE.Mesh(new THREE.BoxGeometry(0.09, 2.04, 0.08), ironMat);
-    gusset.position.set(sx * 1.29, 2.50, 0.34);
-    addStatic(gusset);
-    for (let ry = 1.66; ry <= 3.38; ry += 0.28) {
-      const rv = new THREE.Mesh(bRivGeo, brassMat);
-      rv.position.set(sx * 1.26, ry, 0.382);
-      addStatic(rv);
-    }
+    const cornerFillet = new THREE.Mesh(new THREE.BoxGeometry(0.046, 2.04, 0.046), ironMat);
+    cornerFillet.position.set(sx * 1.305, 2.49, 0.305);
+    addStatic(cornerFillet);
   }
   const archTrimCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-1.30, 3.50, 0.315),
-    new THREE.Vector3(-0.74, 3.78, 0.315),
-    new THREE.Vector3(0, 3.86, 0.315),
-    new THREE.Vector3(0.74, 3.78, 0.315),
-    new THREE.Vector3(1.30, 3.50, 0.315),
+    new THREE.Vector3(-1.30, 3.50, 0.31),
+    new THREE.Vector3(-0.74, 3.78, 0.31),
+    new THREE.Vector3(0, 3.86, 0.31),
+    new THREE.Vector3(0.74, 3.78, 0.31),
+    new THREE.Vector3(1.30, 3.50, 0.31),
   ]);
-  addStatic(new THREE.Mesh(new THREE.TubeGeometry(archTrimCurve, 16, 0.018, 6, false), brassMat));
+  addStatic(new THREE.Mesh(new THREE.TubeGeometry(archTrimCurve, 18, 0.014, 6, false), brassMat));
 
   // Curved tongue-and-groove matchboard timber ceiling lining just above the 4 roof carlines
   const ceilCurve = [
@@ -628,7 +581,7 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
     const [x0, y0] = ceilCurve[i];
     const [x1, y1] = ceilCurve[i + 1];
     const segLen = Math.hypot(x1 - x0, y1 - y0);
-    const slat = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.02, 0.026, 2.34), woodMat);
+    const slat = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.02, 0.024, 2.34), woodMat);
     slat.position.set((x0 + x1) * 0.5, (y0 + y1) * 0.5 + 0.022, 1.48);
     slat.rotation.z = Math.atan2(y1 - y0, x1 - x0);
     addStatic(slat);
@@ -643,13 +596,13 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
       new THREE.Vector3(0.74, 3.78, rz),
       new THREE.Vector3(1.30, 3.50, rz),
     ]);
-    addStatic(new THREE.Mesh(new THREE.TubeGeometry(ribCurve, 14, 0.030, 6, false), ironMat));
+    addStatic(new THREE.Mesh(new THREE.TubeGeometry(ribCurve, 14, 0.026, 6, false), ironMat));
   }
 
   // Real overhead brass cab lamp fixture with warm PointLight
-  const lampStem = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.10, 8), brassMat);
+  const lampStem = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.028, 0.10, 8), brassMat);
   lampStem.position.set(0.12, 3.81, 1.32);
-  const lampShade = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.15, 0.08, 14, 1, true), brassMat);
+  const lampShade = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.14, 0.075, 14, 1, true), brassMat);
   lampShade.position.set(0.12, 3.74, 1.32);
   addStatic(lampStem);
   addStatic(lampShade);
@@ -660,15 +613,15 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
     emissiveIntensity: 0.9,
     roughness: 0.25,
   });
-  const lampBulb = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 10), lampBulbMat);
+  const lampBulb = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 10), lampBulbMat);
   lampBulb.position.set(0.12, 3.71, 1.32);
   g.add(lampBulb);
 
-  const cabLamp = new THREE.PointLight(0xffcf88, 0.55, 4.8, 1.6);
+  const cabLamp = new THREE.PointLight(0xffd699, 0.85, 5.2, 1.45);
   cabLamp.position.set(0.12, 3.64, 1.32);
   g.add(cabLamp);
 
-  // Brass spectacle bezels with 12 bolted retaining studs, tinted glass & animated rain-on-glass panes
+  // Slim machined brass spectacle bezels, tinted glass & animated rain-on-glass panes (maximizes exterior aperture!)
   const rainCanvas = document.createElement('canvas');
   rainCanvas.width = 256;
   rainCanvas.height = 256;
@@ -692,31 +645,24 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
   let rainGlassLevel = 0;
 
   for (const sp of CAB_LAYOUT_BOUNDS.spectacles) {
-    const bezel = new THREE.Mesh(new THREE.TorusGeometry(0.35, 0.032, 8, 24), brassMat);
+    const bezel = new THREE.Mesh(new THREE.TorusGeometry(0.35, 0.020, 10, 28), brassMat);
     bezel.scale.set(sp.rx / 0.35, sp.ry / 0.35, 1);
-    bezel.position.set(sp.x, sp.y, 0.31);
+    bezel.position.set(sp.x, sp.y, 0.305);
     addStatic(bezel);
-    for (let bi = 0; bi < 12; bi++) {
-      const a = (bi / 12) * Math.PI * 2;
-      const stud = new THREE.Mesh(bRivGeo, ironMat);
-      stud.position.set(sp.x + Math.cos(a) * (sp.rx + 0.002), sp.y + Math.sin(a) * (sp.ry + 0.002), 0.335);
-      addStatic(stud);
-    }
 
-    const tint = new THREE.Mesh(new THREE.CircleGeometry(0.34, 22), glassCoverMat);
+    const tint = new THREE.Mesh(new THREE.CircleGeometry(0.34, 24), glassCoverMat);
     tint.scale.set(sp.rx / 0.34, sp.ry / 0.34, 1);
     tint.position.set(sp.x, sp.y, 0.296);
     g.add(tint);
 
-    const pane = new THREE.Mesh(new THREE.CircleGeometry(0.34, 22), rainGlassMat);
+    const pane = new THREE.Mesh(new THREE.CircleGeometry(0.34, 24), rainGlassMat);
     pane.scale.set(sp.rx / 0.34, sp.ry / 0.34, 1);
     pane.position.set(sp.x, sp.y, sp.z);
     g.add(pane);
   }
-  bRivGeo.dispose();
 
   // ------------------------------------------------------------------
-  // 2. Sculpted Belpaire Backhead, Recessed Firehole, Manifold & Gauge Bridge
+  // 2. Sculpted Belpaire Backhead, Recessed Firehole, Manifold & Gauge Binnacle
   // ------------------------------------------------------------------
   const bhShape = new THREE.Shape();
   bhShape.moveTo(-0.74, 1.50);
@@ -729,31 +675,23 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
   const bhGeo = new THREE.ExtrudeGeometry(bhShape, {
     depth: 0.30,
     bevelEnabled: true,
-    bevelSize: 0.035,
-    bevelThickness: 0.035,
-    bevelSegments: 3,
-    curveSegments: 12,
+    bevelSize: 0.038,
+    bevelThickness: 0.038,
+    bevelSegments: 4,
+    curveSegments: 14,
   });
   bhGeo.translate(0, 0, 0.24);
+  applyPlanarUVs(bhGeo, 0.72);
   addStatic(new THREE.Mesh(bhGeo, ironMat));
 
-  // Brass boiler lagging bands & perimeter rivet studs
+  // Fitted brass boiler lagging straps (tucked inside Belpaire bevel corners — zero overhang)
   for (const by of [2.14, 2.76]) {
-    const band = new THREE.Mesh(new THREE.BoxGeometry(1.54, 0.035, 0.02), brassMat);
-    band.position.set(0, by, 0.585);
+    const band = new THREE.Mesh(new THREE.BoxGeometry(1.44, 0.028, 0.018), brassMat);
+    band.position.set(0, by, 0.582);
     addStatic(band);
   }
-  const rivetGeo = new THREE.SphereGeometry(0.012, 6, 5);
-  for (const ry of [1.66, 1.88, 2.10, 2.32, 2.54, 2.72, 2.94]) {
-    for (const sx of [-0.67, 0.67]) {
-      const rv = new THREE.Mesh(rivetGeo, brassMat);
-      rv.position.set(sx, ry, 0.578);
-      addStatic(rv);
-    }
-  }
-  rivetGeo.dispose();
 
-  // Arched cast-iron firehole surround + coal tray sill
+  // Arched cast-iron firehole surround + beveled coal tray sill
   const fhShape = new THREE.Shape();
   fhShape.moveTo(-0.36, 1.66);
   fhShape.lineTo(0.36, 1.66);
@@ -769,41 +707,60 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
   fhHole.quadraticCurveTo(-0.27, 2.06, -0.27, 1.96);
   fhHole.closePath();
   fhShape.holes.push(fhHole);
-  const fhGeo = new THREE.ExtrudeGeometry(fhShape, { depth: 0.055, bevelEnabled: false, curveSegments: 10 });
+  const fhGeo = new THREE.ExtrudeGeometry(fhShape, {
+    depth: 0.055,
+    bevelEnabled: true,
+    bevelSize: 0.008,
+    bevelThickness: 0.008,
+    bevelSegments: 2,
+    curveSegments: 12,
+  });
   fhGeo.translate(0, 0, 0.575);
   addStatic(new THREE.Mesh(fhGeo, ironMat));
 
-  const fhSill = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.045, 0.14), ironMat);
+  const fhSill = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.042, 0.14), ironMat);
   fhSill.position.set(0, 1.64, 0.64);
   addStatic(fhSill);
 
-  // Gleaming copper steam manifold (y = 2.82, r = 0.042 — clears gauges above and sight glass below!)
+  // Gleaming copper steam manifold anchored by cast-iron clamping brackets & union nuts
   const manifold = new THREE.Mesh(
-    new THREE.CylinderGeometry(CAB_LAYOUT_BOUNDS.manifoldR, CAB_LAYOUT_BOUNDS.manifoldR, 1.48, 14),
+    new THREE.CylinderGeometry(CAB_LAYOUT_BOUNDS.manifoldR, CAB_LAYOUT_BOUNDS.manifoldR, 1.44, 16),
     copperMat
   );
   manifold.rotation.z = Math.PI / 2;
-  manifold.position.set(0, CAB_LAYOUT_BOUNDS.manifoldY, 0.59);
+  manifold.position.set(0, CAB_LAYOUT_BOUNDS.manifoldY, 0.595);
   addStatic(manifold);
-  for (const fx of [-0.54, -0.24, 0.24, 0.54]) {
-    const unionNut = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.056, 0.045, 6), brassMat);
+  for (const fx of [-0.52, -0.22, 0.22, 0.52]) {
+    const unionNut = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.042, 6), brassMat);
     unionNut.rotation.z = Math.PI / 2;
-    unionNut.position.set(fx, CAB_LAYOUT_BOUNDS.manifoldY, 0.59);
+    unionNut.position.set(fx, CAB_LAYOUT_BOUNDS.manifoldY, 0.595);
     addStatic(unionNut);
   }
+  for (const bx of [-0.40, 0.40]) {
+    const clamp = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.11, 0.06), ironMat);
+    clamp.position.set(bx, CAB_LAYOUT_BOUNDS.manifoldY, 0.575);
+    addStatic(clamp);
+  }
 
-  // Curved copper feeder pipes routing cleanly down the backhead shoulders
+  // Curved copper feeder pipes routing cleanly down the backhead shoulders with machined shutoff valve bodies
   for (const sx of [-1, 1]) {
     const feedCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(sx * 0.66, CAB_LAYOUT_BOUNDS.manifoldY, 0.59),
-      new THREE.Vector3(sx * 0.72, 2.52, 0.59),
-      new THREE.Vector3(sx * 0.70, 2.02, 0.59),
-      new THREE.Vector3(sx * 0.66, 1.64, 0.59),
+      new THREE.Vector3(sx * 0.66, CAB_LAYOUT_BOUNDS.manifoldY, 0.595),
+      new THREE.Vector3(sx * 0.71, 2.52, 0.595),
+      new THREE.Vector3(sx * 0.69, 2.02, 0.595),
+      new THREE.Vector3(sx * 0.66, 1.64, 0.595),
     ]);
-    addStatic(new THREE.Mesh(new THREE.TubeGeometry(feedCurve, 12, 0.022, 8, false), copperMat));
-    // Miniature brass shutoff globe valve wheel on each feed line
-    const gv = new THREE.Mesh(new THREE.TorusGeometry(0.042, 0.009, 6, 12), brassMat);
-    gv.position.set(sx * 0.71, 2.66, 0.635);
+    addStatic(new THREE.Mesh(new THREE.TubeGeometry(feedCurve, 14, 0.021, 10, false), copperMat));
+    // Machined brass globe-valve body + spindle + handwheel integrated into each feed pipe
+    const vBody = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.065, 10), brassMat);
+    vBody.position.set(sx * 0.70, 2.66, 0.595);
+    const vStem = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.013, 0.055, 8), brassMat);
+    vStem.rotation.x = Math.PI / 2;
+    vStem.position.set(sx * 0.70, 2.66, 0.625);
+    const gv = new THREE.Mesh(new THREE.TorusGeometry(0.038, 0.008, 8, 14), brassMat);
+    gv.position.set(sx * 0.70, 2.66, 0.652);
+    addStatic(vBody);
+    addStatic(vStem);
     addStatic(gv);
   }
 
@@ -815,35 +772,47 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
 
   // Rear tender doorway framing & vertical tubular brass grab rails with stanchion bosses
   for (const sx of [-0.54, 0.54]) {
-    const jamb = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.68, 0.14), ironMat);
+    const jamb = new THREE.Mesh(new THREE.BoxGeometry(0.11, 1.68, 0.13), ironMat);
     jamb.position.set(sx, 2.30, 2.58);
     addStatic(jamb);
 
     const railX = Math.sign(sx) * 0.58;
-    const rgRail = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 1.18, 8), brassMat);
-    rgRail.position.set(railX, 2.24, 2.465);
+    const rgRail = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 1.18, 8), brassMat);
+    rgRail.position.set(railX, 2.24, 2.47);
     addStatic(rgRail);
     for (const fy of [1.66, 2.82]) {
-      const boss = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.030, 0.024, 8), brassMat);
+      const boss = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.028, 0.022, 8), brassMat);
       boss.rotation.x = Math.PI / 2;
       boss.position.set(railX, fy, 2.502);
-      const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.015, 0.042, 8), brassMat);
+      const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.014, 0.038, 8), brassMat);
       stand.rotation.x = Math.PI / 2;
-      stand.position.set(railX, fy, 2.482);
+      stand.position.set(railX, fy, 2.484);
       addStatic(boss);
       addStatic(stand);
     }
   }
 
   // ------------------------------------------------------------------
-  // 3. Numbered Vintage Analog Gauges on Curved Brass Bridge
+  // 3. Numbered Vintage Analog Gauges on Sculpted Arched Cast-Iron Binnacle
   // ------------------------------------------------------------------
-  const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.24, 0.05), ironMat);
-  bridge.position.set(0.03, 3.09, 0.585);
-  const bridgeTrim = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.03, 0.06), brassMat);
-  bridgeTrim.position.set(0.03, 2.97, 0.59);
-  addStatic(bridge);
-  addStatic(bridgeTrim);
+  const binShape = new THREE.Shape();
+  binShape.moveTo(-0.37, 2.91);
+  binShape.lineTo(0.43, 2.91);
+  binShape.lineTo(0.43, 3.16);
+  binShape.quadraticCurveTo(0.32, 3.39, 0.04, 3.41);
+  binShape.quadraticCurveTo(-0.24, 3.39, -0.37, 3.16);
+  binShape.closePath();
+  const binGeo = new THREE.ExtrudeGeometry(binShape, {
+    depth: 0.045,
+    bevelEnabled: true,
+    bevelSize: 0.012,
+    bevelThickness: 0.012,
+    bevelSegments: 2,
+    curveSegments: 12,
+  });
+  binGeo.translate(0, 0, 0.56);
+  applyPlanarUVs(binGeo, 0.72);
+  addStatic(new THREE.Mesh(binGeo, ironMat));
 
   const gBoiler = createLive3DGauge('BOILER PSI', 220, 40, 195);
   const gSpeed = createLive3DGauge('SPEED MPH', 70, 10, 58);
@@ -856,9 +825,19 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
   const gaugeFaceMats: THREE.MeshStandardMaterial[] = [];
 
   for (const gd of gaugeDefs) {
-    const rim = new THREE.Mesh(new THREE.CylinderGeometry(gd.r + 0.015, gd.r + 0.024, 0.06, 24), brassMat);
-    rim.rotation.x = Math.PI / 2;
-    rim.position.set(gd.x, gd.y, 0.61);
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(gd.r + 0.014, gd.r + 0.022, 0.055, 24), brassMat);
+    body.rotation.x = Math.PI / 2;
+    body.position.set(gd.x, gd.y, 0.612);
+    const frontRim = new THREE.Mesh(new THREE.TorusGeometry(gd.r + 0.006, 0.011, 8, 24), brassMat);
+    frontRim.position.set(gd.x, gd.y, 0.642);
+    // Copper capillary pressure tube routing from gauge stem cleanly into steam manifold
+    const capCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(gd.x, gd.y - gd.r - 0.01, 0.605),
+      new THREE.Vector3(gd.x, (gd.y - gd.r + CAB_LAYOUT_BOUNDS.manifoldY) * 0.5, 0.600),
+      new THREE.Vector3(gd.x, CAB_LAYOUT_BOUNDS.manifoldY + 0.032, 0.595),
+    ]);
+    addStatic(new THREE.Mesh(new THREE.TubeGeometry(capCurve, 8, 0.0085, 6, false), copperMat));
+
     const faceMat = new THREE.MeshStandardMaterial({
       map: gd.gObj.tex,
       emissiveMap: gd.gObj.tex,
@@ -872,7 +851,8 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
     face.position.set(gd.x, gd.y, 0.642);
     const glass = new THREE.Mesh(new THREE.CircleGeometry(gd.r, 20), glassCoverMat);
     glass.position.set(gd.x, gd.y, 0.648);
-    addStatic(rim);
+    addStatic(body);
+    addStatic(frontRim);
     g.add(face, glass);
   }
 
@@ -890,23 +870,23 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
   g.add(sgCard);
 
   for (const cy of [CAB_LAYOUT_BOUNDS.sightGlass.yMin + 0.02, CAB_LAYOUT_BOUNDS.sightGlass.yMax - 0.02]) {
-    const cock = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.055, 0.08), brassMat);
-    cock.position.set(sgX, cy, sgZ - 0.01);
-    const nut = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.05, 6), brassMat);
+    const cock = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.050, 0.08), brassMat);
+    cock.position.set(sgX, cy, sgZ - 0.012);
+    const nut = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.048, 6), brassMat);
     nut.rotation.x = Math.PI / 2;
-    nut.position.set(sgX, cy, sgZ + 0.032);
+    nut.position.set(sgX, cy, sgZ + 0.030);
     addStatic(cock);
     addStatic(nut);
   }
   // Drain cock handle at bottom
-  const drainH = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.09, 6), brassMat);
+  const drainH = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.085, 6), brassMat);
   drainH.position.set(sgX + 0.03, CAB_LAYOUT_BOUNDS.sightGlass.yMin - 0.02, sgZ + 0.02);
   drainH.rotation.z = 0.45;
   addStatic(drainH);
 
   // 3 slim brass protector rods around glass tube
   for (const a of [0.35, -0.35, Math.PI]) {
-    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.0045, 0.0045, sgH - 0.04, 6), brassMat);
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.0042, 0.0042, sgH - 0.04, 6), brassMat);
     rod.position.set(sgX + Math.sin(a) * 0.034, sgYMid, sgZ + Math.cos(a) * 0.028);
     addStatic(rod);
   }
@@ -934,32 +914,44 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
   g.add(sgTag);
 
   // ------------------------------------------------------------------
-  // 5. Hinged Ribbed Firebox Doors, Glowing Coal Bed & 3D Shovel
+  // 5. Hinged Paneled Firebox Doors, Glowing Coal Bed & 3D Shovel
   // ------------------------------------------------------------------
   const fireboxGlow = new THREE.Mesh(new THREE.PlaneGeometry(0.54, 0.34), coalMat);
   fireboxGlow.position.set(0, 1.88, 0.585);
   g.add(fireboxGlow);
 
+  for (const sx of [-0.285, 0.285]) {
+    const hingePin = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.32, 8), ironMat);
+    hingePin.position.set(sx, 1.88, 0.635);
+    addStatic(hingePin);
+  }
+
   const doorIronMat = registerHighlight('firebox', ironMat);
   const doorBrassMat = registerHighlight('firebox', brassMat);
   const doorL = new THREE.Group();
   doorL.position.set(-0.28, 1.88, 0.625);
-  const dLM = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.34, 0.042), doorIronMat);
+  const dLM = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.34, 0.038), doorIronMat);
   dLM.position.set(0.14, 0, 0);
-  const dLRib = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.04, 0.055), doorIronMat);
-  dLRib.position.set(0.14, 0.07, 0.008);
-  doorL.add(dLM, dLRib);
+  const dLPanel = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.24, 0.048), doorIronMat);
+  dLPanel.position.set(0.14, 0, 0.006);
+  const dLRib = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.032, 0.056), doorIronMat);
+  dLRib.position.set(0.14, 0.075, 0.008);
+  doorL.add(dLM, dLPanel, dLRib);
 
   const doorR = new THREE.Group();
   doorR.position.set(0.28, 1.88, 0.625);
-  const dRM = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.34, 0.042), doorIronMat);
+  const dRM = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.34, 0.038), doorIronMat);
   dRM.position.set(-0.14, 0, 0);
-  const dRRib = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.04, 0.055), doorIronMat);
-  dRRib.position.set(-0.14, 0.07, 0.008);
-  const dHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.14, 8), doorBrassMat);
+  const dRPanel = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.24, 0.048), doorIronMat);
+  dRPanel.position.set(-0.14, 0, 0.006);
+  const dRRib = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.032, 0.056), doorIronMat);
+  dRRib.position.set(-0.14, 0.075, 0.008);
+  const dHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.014, 0.14, 8), doorBrassMat);
   dHandle.rotation.x = Math.PI / 2;
-  dHandle.position.set(-0.23, 0, 0.07);
-  doorR.add(dRM, dRRib, dHandle);
+  dHandle.position.set(-0.23, 0, 0.072);
+  const dKnob = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 8), doorBrassMat);
+  dKnob.position.set(-0.23, 0, 0.142);
+  doorR.add(dRM, dRPanel, dRRib, dHandle, dKnob);
   g.add(doorL, doorR);
   tagInteractive(doorL, 'firebox', 'Firebox Doors — Tap to swing open & shovel coal (F)', interactables);
   tagInteractive(doorR, 'firebox', 'Firebox Doors — Tap to swing open & shovel coal (F)', interactables);
@@ -982,7 +974,7 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
   g.add(fireLight);
 
   // ------------------------------------------------------------------
-  // 6. Sculpted Labeled 3D Controls with Live Hover Highlight
+  // 6. Sculpted Engineered 3D Controls with Live Hover Highlight
   // ------------------------------------------------------------------
   const addTag = (label: string, sub: string | undefined, x: number, y: number, z: number, w = 0.22, h = 0.068, ry = 0) => {
     const tag = new THREE.Mesh(
@@ -994,145 +986,187 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
     g.add(tag);
   };
 
-  // 6a. Regulator on curved notched brass quadrant (max Y = 2.81 strictly below gauges at 2.925!)
+  // 6a. Forged brass Regulator on curved notched brass quadrant (max Y = 2.81 strictly below gauges at 2.925!)
   const regX = CAB_LAYOUT_BOUNDS.regulator.pivotX;
   const regY = CAB_LAYOUT_BOUNDS.regulator.pivotY;
   const regLen = CAB_LAYOUT_BOUNDS.regulator.armLen;
-  const regBoss = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.075, 0.12, 14), brassMat);
+  const regMount = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.095, 0.05, 16), ironMat);
+  regMount.rotation.x = Math.PI / 2;
+  regMount.position.set(regX, regY, 0.60);
+  const regBoss = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.066, 0.10, 16), brassMat);
   regBoss.rotation.x = Math.PI / 2;
-  regBoss.position.set(regX, regY, 0.635);
-  addStatic(regBoss);
-  const regQuad = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.018, 6, 20, Math.PI * 0.56), brassMat);
+  regBoss.position.set(regX, regY, 0.64);
+  const regQuad = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.015, 8, 22, Math.PI * 0.56), brassMat);
   regQuad.rotation.z = Math.PI * 0.22;
-  regQuad.position.set(regX, regY, 0.66);
+  regQuad.position.set(regX, regY, 0.655);
+  addStatic(regMount);
+  addStatic(regBoss);
   addStatic(regQuad);
-  addTag('REGULATOR', 'SHUT — OPEN', regX, regY - 0.10, 0.62, 0.28, 0.072);
+  addTag('REGULATOR', 'SHUT — OPEN', regX, regY - 0.105, 0.618, 0.27, 0.070);
 
   const regBrassMat = registerHighlight('regulator', brassMat);
   const regWoodMat = registerHighlight('regulator', woodMat);
   const regPivot = new THREE.Group();
   regPivot.position.set(regX, regY, 0.69);
-  const regArm = new THREE.Mesh(new THREE.BoxGeometry(0.036, regLen - 0.04, 0.032), regBrassMat);
-  regArm.position.set(0, (regLen - 0.04) * 0.5, 0);
-  const regGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.14, 12), regWoodMat);
+  const regNut = new THREE.Mesh(new THREE.CylinderGeometry(0.030, 0.030, 0.038, 6), regBrassMat);
+  regNut.rotation.x = Math.PI / 2;
+  regNut.position.set(0, 0, 0.015);
+  const regArm = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.022, regLen - 0.03, 10), regBrassMat);
+  regArm.position.set(0, (regLen - 0.03) * 0.5, 0);
+  const regLatch = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, regLen - 0.06, 6), regBrassMat);
+  regLatch.position.set(0.022, (regLen - 0.06) * 0.5, 0);
+  const regGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, 0.135, 14), regWoodMat);
   regGrip.rotation.x = Math.PI / 2;
-  regGrip.position.set(0, regLen - 0.02, 0.045);
-  regPivot.add(regArm, regGrip);
+  regGrip.position.set(0, regLen - 0.02, 0.055);
+  const regCap = new THREE.Mesh(new THREE.CylinderGeometry(0.023, 0.023, 0.018, 12), regBrassMat);
+  regCap.rotation.x = Math.PI / 2;
+  regCap.position.set(0, regLen - 0.02, 0.125);
+  regPivot.add(regNut, regArm, regLatch, regGrip, regCap);
   g.add(regPivot);
   tagInteractive(regPivot, 'regulator', 'Regulator — Drag right/left to open throttle (W/S)', interactables);
 
-  // 6b. Floor-anchored Reverser pedestal & notched toothed quadrant
-  const revPed = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.68, 0.42), ironMat);
-  revPed.position.set(1.12, 1.82, 1.24);
-  const revFlange = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.05, 0.52), ironMat);
+  // 6b. Twin-cheek cast-iron Reverser pedestal & notched brass quadrant
+  const revFlange = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.045, 0.48), ironMat);
   revFlange.position.set(1.12, 1.50, 1.24);
-  const revSector = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.022, 6, 20, Math.PI * 0.52), brassMat);
+  addStatic(revFlange);
+  for (const cx of [-0.042, 0.042]) {
+    const cheek = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.66, 0.36), ironMat);
+    cheek.position.set(1.12 + cx, 1.84, 1.24);
+    addStatic(cheek);
+  }
+  const revSector = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.018, 8, 22, Math.PI * 0.52), brassMat);
   revSector.rotation.y = Math.PI / 2;
   revSector.rotation.z = Math.PI * 0.24;
   revSector.position.set(1.12, 2.15, 1.24);
-  const reachRod = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.96, 8), steelMat);
+  const reachRod = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.96, 8), steelMat);
   reachRod.rotation.x = Math.PI / 2;
   reachRod.position.set(1.16, 2.02, 0.72);
-  addStatic(revPed);
-  addStatic(revFlange);
   addStatic(revSector);
   addStatic(reachRod);
-  addTag('CUTOFF', 'REV • MID • FWD', 1.04, 2.26, 1.24, 0.24, 0.068, -Math.PI * 0.48);
+  addTag('CUTOFF', 'REV • MID • FWD', 1.055, 2.22, 1.24, 0.23, 0.064, -Math.PI * 0.48);
 
+  const revSteelMat = registerHighlight('reverser', steelMat);
   const revBrassMat = registerHighlight('reverser', brassMat);
   const revWoodMat = registerHighlight('reverser', woodMat);
   const revPivot = new THREE.Group();
   revPivot.position.set(1.12, 2.15, 1.24);
-  const revRod = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.52, 0.044), revBrassMat);
-  revRod.position.set(0, 0.24, 0);
-  const revKnob = new THREE.Mesh(new THREE.SphereGeometry(0.052, 12, 10), revWoodMat);
-  revKnob.position.set(0, 0.52, 0);
-  revPivot.add(revRod, revKnob);
+  const revRod = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.020, 0.46, 10), revSteelMat);
+  revRod.position.set(0, 0.23, 0);
+  const revCatch = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.38, 6), revBrassMat);
+  revCatch.position.set(0, 0.25, 0.024);
+  const revFerrule = new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.016, 0.04, 10), revBrassMat);
+  revFerrule.position.set(0, 0.46, 0);
+  const revKnob = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, 0.11, 12), revWoodMat);
+  revKnob.position.set(0, 0.53, 0);
+  revPivot.add(revRod, revCatch, revFerrule, revKnob);
   g.add(revPivot);
   tagInteractive(revPivot, 'reverser', 'Reverser / Cutoff — Drag to adjust -75% to +75% (R/T)', interactables);
 
-  // 6c. Floor-anchored Westinghouse Brake Stand with brass rotary valve & labeled quadrant
-  const brkFlange = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.05, 12), ironMat);
+  // 6c. Floor-anchored Westinghouse Brake Stand with stepped brass rotary valve & sculpted handle
+  const brkFlange = new THREE.Mesh(new THREE.CylinderGeometry(0.135, 0.155, 0.045, 14), ironMat);
   brkFlange.position.set(0.84, 1.50, 0.84);
-  const brkCol = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.08, 0.80, 12), ironMat);
-  brkCol.position.set(0.84, 1.92, 0.84);
-  const brkHead = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.095, 0.10, 16), brassMat);
-  brkHead.position.set(0.84, 2.34, 0.84);
-  const brkQuad = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.016, 6, 18, Math.PI * 0.65), brassMat);
+  const brkCol = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.076, 0.78, 14), ironMat);
+  brkCol.position.set(0.84, 1.91, 0.84);
+  const brkNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.068, 0.065, 16), ironMat);
+  brkNeck.position.set(0.84, 2.30, 0.84);
+  const brkHead = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.095, 0.085, 18), brassMat);
+  brkHead.position.set(0.84, 2.365, 0.84);
+  const brkQuad = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.014, 8, 20, Math.PI * 0.65), brassMat);
   brkQuad.rotation.x = Math.PI / 2;
   brkQuad.rotation.z = -Math.PI * 0.18;
-  brkQuad.position.set(0.84, 2.37, 0.84);
+  brkQuad.position.set(0.84, 2.39, 0.84);
   addStatic(brkFlange);
   addStatic(brkCol);
+  addStatic(brkNeck);
   addStatic(brkHead);
   addStatic(brkQuad);
-  addTag('BRAKE', 'REL • LAP • APP', 0.84, 2.24, 0.96, 0.24, 0.068, -0.24);
+  addTag('BRAKE', 'REL • LAP • APP', 0.84, 2.02, 0.916, 0.22, 0.062, -0.22);
 
   const brkBrassMat = registerHighlight('brake', brassMat);
   const brkCrimMat = registerHighlight('brake', crimsonMat);
   const brkPivot = new THREE.Group();
-  brkPivot.position.set(0.84, 2.40, 0.84);
-  const brkArm = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.036, 0.26), brkBrassMat);
+  brkPivot.position.set(0.84, 2.42, 0.84);
+  const brkHub = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.042, 0.038, 12), brkBrassMat);
+  const brkArm = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.018, 0.25, 10), brkBrassMat);
+  brkArm.rotation.x = Math.PI / 2;
   brkArm.position.set(0, 0, 0.13);
-  const brkGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.11, 10), brkCrimMat);
-  brkGrip.position.set(0, 0.05, 0.26);
-  brkPivot.add(brkArm, brkGrip);
+  const brkGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.025, 0.105, 12), brkCrimMat);
+  brkGrip.position.set(0, 0.048, 0.255);
+  const brkCap = new THREE.Mesh(new THREE.CylinderGeometry(0.023, 0.023, 0.014, 12), brkBrassMat);
+  brkCap.position.set(0, 0.104, 0.255);
+  brkPivot.add(brkHub, brkArm, brkGrip, brkCap);
   g.add(brkPivot);
   tagInteractive(brkPivot, 'brake', 'Westinghouse Brake — Drag Release / Lap / Apply (Space/B)', interactables);
 
-  // 6d. Sander pull rod + brass tag
+  // 6d. Sander pull rod with bolted backhead escutcheon boss
+  const sandBoss = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.042, 0.038, 12), ironMat);
+  sandBoss.rotation.x = Math.PI / 2;
+  sandBoss.position.set(0.56, 2.16, 0.60);
+  addStatic(sandBoss);
   const sandBrassMat = registerHighlight('sander', brassMat);
   const sandPivot = new THREE.Group();
   sandPivot.position.set(0.56, 2.16, 0.66);
-  const sandStem = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.26, 8), sandBrassMat);
+  const sandStem = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.24, 8), sandBrassMat);
   sandStem.rotation.x = Math.PI / 2;
-  const sandKnob = new THREE.Mesh(new THREE.SphereGeometry(0.04, 10, 10), sandBrassMat);
-  sandKnob.position.set(0, 0, 0.14);
+  const sandKnob = new THREE.Mesh(new THREE.SphereGeometry(0.034, 12, 10), sandBrassMat);
+  sandKnob.position.set(0, 0, 0.13);
   sandPivot.add(sandStem, sandKnob);
   g.add(sandPivot);
-  addTag('SAND', undefined, 0.56, 2.04, 0.62, 0.13, 0.042);
+  addTag('SAND', undefined, 0.56, 2.04, 0.618, 0.13, 0.040);
   tagInteractive(sandPivot, 'sander', 'Sanders — Tap to sand rails & stop wheelslip (X)', interactables);
 
-  // 6e. Damper quadrant lever + brass tag
+  // 6e. Damper quadrant lever with bolted backhead guide bracket
+  const dmpBoss = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.040, 0.042, 12), ironMat);
+  dmpBoss.rotation.x = Math.PI / 2;
+  dmpBoss.position.set(0.44, 2.34, 0.605);
+  const dmpArc = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.010, 6, 14, Math.PI * 0.45), brassMat);
+  dmpArc.rotation.z = Math.PI * 0.275;
+  dmpArc.position.set(0.44, 2.34, 0.635);
+  addStatic(dmpBoss);
+  addStatic(dmpArc);
   const dmpIronMat = registerHighlight('damper', ironMat);
   const dmpBrassMat = registerHighlight('damper', brassMat);
   const dmpPivot = new THREE.Group();
   dmpPivot.position.set(0.44, 2.34, 0.65);
-  const dmpArm = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.24, 0.028), dmpIronMat);
+  const dmpArm = new THREE.Mesh(new THREE.CylinderGeometry(0.010, 0.014, 0.22, 8), dmpIronMat);
   dmpArm.position.set(0, 0.10, 0);
-  const dmpTip = new THREE.Mesh(new THREE.SphereGeometry(0.032, 10, 10), dmpBrassMat);
-  dmpTip.position.set(0, 0.23, 0);
+  const dmpTip = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.019, 0.055, 10), dmpBrassMat);
+  dmpTip.position.set(0, 0.22, 0);
   dmpPivot.add(dmpArm, dmpTip);
   g.add(dmpPivot);
-  addTag('DAMPER', undefined, 0.44, 2.24, 0.62, 0.14, 0.042);
+  addTag('DAMPER', undefined, 0.44, 2.24, 0.618, 0.14, 0.040);
   tagInteractive(dmpPivot, 'damper', 'Firebox Damper — Drag to control air draft (C/V)', interactables);
 
-  // 6f. 4-Spoke Water Injector valve wheel on feedpipe T-junction + brass tag
+  // 6f. 4-Spoke Water Injector valve wheel on machined T-body + brass tag
+  const injBody = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.040, 0.075, 12), brassMat);
+  injBody.rotation.x = Math.PI / 2;
+  injBody.position.set(-0.58, 2.12, 0.615);
+  addStatic(injBody);
   const injCrimMat = registerHighlight('injector', crimsonMat);
   const injBrassMat = registerHighlight('injector', brassMat);
   const injWheel = new THREE.Group();
-  injWheel.position.set(-0.58, 2.12, 0.66);
-  const injRim = new THREE.Mesh(new THREE.TorusGeometry(0.095, 0.018, 8, 18), injCrimMat);
-  const injHub = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.08, 10), injBrassMat);
+  injWheel.position.set(-0.58, 2.12, 0.665);
+  const injRim = new THREE.Mesh(new THREE.TorusGeometry(0.092, 0.016, 8, 20), injCrimMat);
+  const injHub = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.07, 10), injBrassMat);
   injHub.rotation.x = Math.PI / 2;
   for (let i = 0; i < 4; i++) {
-    const spk = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.18, 6), injBrassMat);
+    const spk = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.175, 6), injBrassMat);
     spk.rotation.z = (i * Math.PI) / 4;
     injWheel.add(spk);
   }
   injWheel.add(injRim, injHub);
   g.add(injWheel);
-  addTag('INJECTOR', undefined, -0.58, 1.98, 0.62, 0.16, 0.044);
+  addTag('INJECTOR', undefined, -0.58, 1.97, 0.618, 0.16, 0.042);
   tagInteractive(injWheel, 'injector', 'Water Injector — Tap to toggle boiler water refill (I)', interactables);
 
-  // 6g. Roof-anchored Whistle valve bracket & pull cord (clear of right spectacle!)
+  // 6g. Roof-anchored Whistle valve bracket & pull cord (inward & high — completely clear of right spectacle!)
   const whX = CAB_LAYOUT_BOUNDS.whistle.anchorX;
   const whY = CAB_LAYOUT_BOUNDS.whistle.anchorY;
   const whZ = CAB_LAYOUT_BOUNDS.whistle.anchorZ;
-  const whBracket = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.08, 0.11), brassMat);
+  const whBracket = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.068, 0.095), brassMat);
   whBracket.position.set(whX, whY + 0.02, whZ);
   addStatic(whBracket);
-  addTag('WHISTLE', undefined, whX, whY - 0.04, whZ + 0.06, 0.14, 0.042);
+  addTag('WHISTLE', undefined, whX, whY - 0.035, whZ + 0.055, 0.14, 0.040);
 
   staticBatch.flushInto(g, 'cab_static');
 
@@ -1140,10 +1174,10 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
   const whCrimMat = registerHighlight('whistle', crimsonMat);
   const whCord = new THREE.Group();
   whCord.position.set(whX, whY, whZ);
-  const cordLine = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.48, 8), whBrassMat);
-  cordLine.position.y = -0.24;
-  const cordHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.032, 0.13, 10), whCrimMat);
-  cordHandle.position.y = -0.52;
+  const cordLine = new THREE.Mesh(new THREE.CylinderGeometry(0.0085, 0.0085, 0.30, 8), whBrassMat);
+  cordLine.position.y = -0.15;
+  const cordHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.026, 0.11, 10), whCrimMat);
+  cordHandle.position.y = -0.34;
   whCord.add(cordLine, cordHandle);
   g.add(whCord);
   tagInteractive(whCord, 'whistle', 'Whistle Cord — Drag partway for soft quill, full down for chord (H)', interactables);
@@ -1303,7 +1337,7 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
     fireLight.intensity = (doorBoost + shovelBoost) * heatNorm * flicker;
     fireLight.distance = fireboxOpen ? 6.8 : 4.2;
 
-    const targetLamp = inTunnel ? 2.30 : 0.55;
+    const targetLamp = inTunnel ? 2.30 : 0.85;
     cabLamp.intensity = lerp(cabLamp.intensity, targetLamp, Math.min(1, dt * 4));
     lampBulbMat.emissiveIntensity = inTunnel ? 1.8 : 0.6;
     const targetGaugeEmit = inTunnel ? 0.72 : 0.18;

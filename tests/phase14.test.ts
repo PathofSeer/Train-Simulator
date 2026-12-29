@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as THREE from 'three';
 import { buildRoute, SPIRAL_CENTER } from '../src/world/routeData';
 import { sampleTerrainHeight } from '../src/world/terrainMath';
 import {
@@ -15,6 +16,8 @@ import { VIADUCT_APPROACH_LEN_M, PORTAL_COLLAR_BOUNDS } from '../src/world/struc
 import { computePiperPlacement } from '../src/career/moments';
 import { LOCO_BOUNDS } from '../src/train/locomotive';
 import { CAB_LAYOUT_BOUNDS } from '../src/train/cab';
+import { CameraRig } from '../src/app/cameraRig';
+import { SteamPhysics } from '../src/train/physics';
 
 test('telegraph pole placement clears portals, viaducts, and deep gorge drops', () => {
   const route = buildRoute();
@@ -128,4 +131,50 @@ test('Phase 14 preserves exterior locomotive and interior cab clearance envelope
   assert.ok(LOCO_BOUNDS.cabSideCenterX - LOCO_BOUNDS.cabSideThickness * 0.5 >= 1.34);
   assert.ok(CAB_LAYOUT_BOUNDS.innerHalfWidth <= 1.34);
   assert.ok(CAB_LAYOUT_BOUNDS.innerHalfWidth < LOCO_BOUNDS.cabSideCenterX - LOCO_BOUNDS.cabSideThickness * 0.5);
+});
+
+test('cab windowsill stays low and lean-out camera has unobstructed exterior sightline to locomotive boiler and chimney', () => {
+  assert.ok(CAB_LAYOUT_BOUNDS.sideWindowSillMaxY <= 2.48, `Windowsill too high: ${CAB_LAYOUT_BOUNDS.sideWindowSillMaxY}`);
+  for (const sp of CAB_LAYOUT_BOUNDS.spectacles) {
+    assert.ok(sp.rx >= 0.40 && sp.ry >= 0.35, `Spectacle aperture too tight: ${sp.rx}x${sp.ry}`);
+  }
+  assert.ok(
+    CAB_LAYOUT_BOUNDS.whistle.anchorX < CAB_LAYOUT_BOUNDS.spectacles[1].x - 0.30,
+    'Whistle cord should sit inward of right spectacle opening',
+  );
+
+  // Verify both Desktop (1280x720) and Mobile (390x844) lean-out views see boiler & chimney clear past front cab corner
+  const route = buildRoute();
+  const s = 1640;
+  const sp = route.sampleAtS(s);
+  const basis = new THREE.Matrix4().makeBasis(sp.right, sp.up, sp.tan.clone().negate());
+  const locoToWorld = (lx: number, ly: number, lz: number) =>
+    new THREE.Vector3(lx, ly, lz).applyMatrix4(basis).add(sp.pos);
+  const coach = new THREE.Object3D();
+
+  for (const [label, aspect] of [['desktop', 1280 / 720], ['mobile', 390 / 844]] as const) {
+    const rig = new CameraRig(route, s);
+    rig.setMode('cab', s);
+    const cam = new THREE.PerspectiveCamera(60, aspect, 0.1, 200);
+    const phys = new SteamPhysics(s).state;
+    rig.update(1 / 60, cam, sp, basis, phys, coach, true);
+    cam.updateMatrixWorld(true);
+
+    const pillarNdc = locoToWorld(1.415, 2.88, 0.22).project(cam);
+    const boilerNdc = locoToWorld(0.84, 2.50, -3.0).project(cam);
+    const chimneyNdc = locoToWorld(0.0, 3.90, -7.35).project(cam);
+
+    assert.ok(
+      boilerNdc.x > pillarNdc.x,
+      `${label}: boiler (${boilerNdc.x.toFixed(2)}) occluded behind front cab pillar (${pillarNdc.x.toFixed(2)})`,
+    );
+    assert.ok(
+      chimneyNdc.x > pillarNdc.x,
+      `${label}: chimney (${chimneyNdc.x.toFixed(2)}) occluded behind front cab pillar (${pillarNdc.x.toFixed(2)})`,
+    );
+    assert.ok(
+      Math.abs(boilerNdc.x) < 0.95 && Math.abs(chimneyNdc.x) < 0.95,
+      `${label}: locomotive boiler/chimney out of viewport (${boilerNdc.x.toFixed(2)}, ${chimneyNdc.x.toFixed(2)})`,
+    );
+  }
 });

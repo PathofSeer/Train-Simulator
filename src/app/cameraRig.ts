@@ -141,18 +141,18 @@ export class CameraRig {
       const b = this.cabLeanBlend;
 
       const isNarrowPortrait = camera.aspect < 0.85;
-      const outRight = isNarrowPortrait ? 1.44 : 1.50;
-      const outTan = isNarrowPortrait ? -1.66 : -1.48;
-      const outYaw = isNarrowPortrait ? 0.02 : 0.03;
-      const inRight = isNarrowPortrait ? 0.42 : 0.50;
-      const inTan = isNarrowPortrait ? -2.06 : -1.96;
-      const inYaw = 0.05;
+      const outRight = isNarrowPortrait ? 1.62 : 1.64;
+      const outTan = isNarrowPortrait ? -0.84 : -0.78;
+      const outYaw = 0.03;
+      const inRight = isNarrowPortrait ? 0.42 : 0.46;
+      const inTan = isNarrowPortrait ? -2.02 : -1.94;
+      const inYaw = 0.04;
 
       const eyeRight = inRight + (outRight - inRight) * b;
       const eyeTan = inTan + (outTan - inTan) * b;
-      const eyeY = 2.68 + (2.86 - 2.68) * b;
+      const eyeY = 2.76 + (2.88 - 2.76) * b;
       const yawBase = inYaw + (outYaw - inYaw) * b;
-      const pitchBase = -0.06 + (-0.045 - (-0.06)) * b;
+      const pitchBase = -0.075 + (-0.045 - (-0.075)) * b;
 
       this.tmpVecA.copy(sp.pos)
         .addScaledVector(sp.right, eyeRight + swayX)
