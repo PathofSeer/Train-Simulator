@@ -17,7 +17,13 @@ import {
  *  - River gorges beneath both Glenmore & Kestrel stone viaducts
  *  - Strict trackbed & station siding flattening so ZERO terrain clips through rails at any LOD
  */
-export function sampleTerrainHeight(route: RouteData, wx: number, wz: number, extraTrackDrop = 0): number {
+export function sampleTerrainHeight(
+  route: RouteData,
+  wx: number,
+  wz: number,
+  extraTrackDrop = 0,
+  corridorPadM = 0
+): number {
   // Base rolling Scottish Highland relief
   const macro = fbm2D(wx * 0.00042, wz * 0.00042, 4, 1936);
   const hills = fbm2D(wx * 0.0014, wz * 0.0014, 4, 4021) * 44;
@@ -71,32 +77,75 @@ export function sampleTerrainHeight(route: RouteData, wx: number, wz: number, ex
     if (sample.bridgeDepth > 0.25) {
       // Deep river valley gorge plunging beneath Glenmore & Kestrel viaduct arches
       const gorgeBottom = trackY - sample.bridgeDepth - 2.2;
-      const across = smoothstep(24, 155, dist);
+      const gorgeInner = Math.max(24, corridorPadM * 1.1);
+      const gorgeOuter = Math.max(155, corridorPadM * 2.2);
+      const across = smoothstep(gorgeInner, gorgeOuter, dist);
       h = Math.min(h, lerp(gorgeBottom, h, across));
-      if (dist < 16) {
+      const gorgeHardR = Math.max(16, corridorPadM * 0.9);
+      if (dist < gorgeHardR) {
         h = Math.min(h, trackY - sample.bridgeDepth * 0.65 - 1.5);
       }
     } else if (sample.isStation) {
       // Wide dead-flat shelf accommodating platforms, buildings, passing sidings & goods sheds
       const flatH = trackY - 0.72 - extraTrackDrop;
-      const blend = smoothstep(24.0, 66.0, dist);
+      const stInner = Math.max(24.0, corridorPadM * 1.12);
+      const stOuter = Math.max(66.0, stInner + 42.0);
+      const blend = smoothstep(stInner, stOuter, dist);
       h = lerp(flatH, h, blend);
+      if (corridorPadM > 0 && dist < stInner) {
+        h = Math.min(h, flatH);
+      }
     } else {
       // Wide open cutting/embankment shelf so coarse LOD terrain triangles NEVER bridge over rails.
       // Tighten slightly around Ben Kestrel spiral portals so upper bore stays buried inside rock.
       const inSpiralApproach = spDist < 380;
-      const innerR = inSpiralApproach ? 14.0 : 20.0;
-      const outerR = inSpiralApproach ? 42.0 : 108.0;
+      const innerR = inSpiralApproach
+        ? Math.min(26.0, Math.max(14.0, corridorPadM * 0.95))
+        : Math.max(20.0, corridorPadM * 1.22);
+      const outerR = inSpiralApproach
+        ? Math.max(42.0, innerR + 28.0)
+        : Math.max(108.0, innerR + 82.0);
       const flatH = trackY - 0.85 - extraTrackDrop;
       const blend = smoothstep(innerR, outerR, dist);
       h = lerp(flatH, h, blend);
-      if (dist < (inSpiralApproach ? 13.0 : 16.0)) {
+      const clampR = inSpiralApproach
+        ? Math.min(24.0, Math.max(13.0, corridorPadM * 0.85))
+        : Math.max(16.0, corridorPadM * 1.10);
+      if (dist < clampR) {
         h = Math.min(h, trackY - 0.82 - extraTrackDrop);
       }
     }
   }
 
   return clamp(h, -18, 420);
+}
+
+/**
+ * Pure archway cutout test matching the GLSL fragment discard in terrain.ts identically.
+ * Cuts terrain strictly inside the vaulted tunnel portal mouth so mountain faces never plug the bore.
+ */
+export function isInsidePortalArch(
+  wx: number,
+  wy: number,
+  wz: number,
+  portalPos: { x: number; y: number; z: number },
+  intoDir: { x: number; y: number; z: number }
+): boolean {
+  const dx = wx - portalPos.x;
+  const dy = wy - portalPos.y;
+  const dz = wz - portalPos.z;
+  const along = dx * intoDir.x + dy * intoDir.y + dz * intoDir.z;
+  if (along < -16 || along > 42) return false;
+  const hlen = Math.hypot(intoDir.x, intoDir.z) || 1;
+  const rx = -intoDir.z / hlen;
+  const rz = intoDir.x / hlen;
+  const lat = Math.abs(dx * rx + dz * rz);
+  if (lat > 3.42) return false;
+  const relY = dy - along * intoDir.y;
+  if (relY < -0.35) return false;
+  if (relY <= 3.20) return true;
+  const archDy = relY - 3.20;
+  return lat * lat + archDy * archDy <= 3.42 * 3.42;
 }
 
 /** Determine terrain biome color blend weights (meadow, peat, granite, snow) */

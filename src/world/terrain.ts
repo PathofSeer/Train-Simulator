@@ -40,9 +40,12 @@ export interface TerrainSystem {
 }
 
 function createTerrainBiomeMaterial(
+  route: RouteData,
   textures: WorldTextures,
   sunDir: THREE.Vector3
 ): THREE.ShaderMaterial {
+  const lowerSp = route.sampleAtS(route.tunnel.lowerPortalS);
+  const upperSp = route.sampleAtS(route.tunnel.upperPortalS);
   return new THREE.ShaderMaterial({
     uniforms: {
       uGrass: { value: textures.grass.map },
@@ -61,6 +64,10 @@ function createTerrainBiomeMaterial(
       uSeasonGrassTint: { value: new THREE.Color(0xffffff) },
       uSeasonPeatTint: { value: new THREE.Color(0xffffff) },
       uSnowCover: { value: 0.0 },
+      uPortal0Pos: { value: lowerSp.pos.clone() },
+      uPortal0Into: { value: lowerSp.tan.clone().normalize() },
+      uPortal1Pos: { value: upperSp.pos.clone() },
+      uPortal1Into: { value: upperSp.tan.clone().negate().normalize() },
     },
     vertexShader: /* glsl */ `
       varying vec3 vWorldPos;
@@ -92,12 +99,35 @@ function createTerrainBiomeMaterial(
       uniform vec3 uSeasonGrassTint;
       uniform vec3 uSeasonPeatTint;
       uniform float uSnowCover;
+      uniform vec3 uPortal0Pos;
+      uniform vec3 uPortal0Into;
+      uniform vec3 uPortal1Pos;
+      uniform vec3 uPortal1Into;
 
       varying vec3 vWorldPos;
       varying vec3 vWorldNormal;
       varying float vFogDepth;
 
+      bool insidePortalArch(vec3 wp, vec3 pPos, vec3 intoDir) {
+        vec3 d = wp - pPos;
+        float along = dot(d, intoDir);
+        if (along < -16.0 || along > 42.0) return false;
+        float hlen = max(length(intoDir.xz), 1e-4);
+        vec2 r = vec2(-intoDir.z / hlen, intoDir.x / hlen);
+        float lat = abs(dot(d.xz, r));
+        if (lat > 3.42) return false;
+        float relY = d.y - along * intoDir.y;
+        if (relY < -0.35) return false;
+        if (relY <= 3.20) return true;
+        float archDy = relY - 3.20;
+        return lat * lat + archDy * archDy <= 3.42 * 3.42;
+      }
+
       void main() {
+        if (insidePortalArch(vWorldPos, uPortal0Pos, uPortal0Into) ||
+            insidePortalArch(vWorldPos, uPortal1Pos, uPortal1Into)) {
+          discard;
+        }
         vec3 n = normalize(vWorldNormal);
         vec2 uv = vWorldPos.xz * 0.020;
 
@@ -256,16 +286,18 @@ function createReflectiveWaterMesh(
   return { mesh: new THREE.Mesh(geo, mat), mat };
 }
 
-function buildChunkGeometry(route: RouteData, cx: number, cz: number, segs: number, _lod: 0 | 1 | 2): THREE.BufferGeometry {
+export function buildChunkGeometry(route: RouteData, cx: number, cz: number, segs: number, lod: 0 | 1 | 2): THREE.BufferGeometry {
   const x0 = cx * CHUNK_SIZE;
   const z0 = cz * CHUNK_SIZE;
   const plane = new THREE.PlaneGeometry(CHUNK_SIZE, CHUNK_SIZE, segs, segs);
   plane.rotateX(-Math.PI / 2);
   plane.translate(x0 + CHUNK_SIZE * 0.5, 0, z0 + CHUNK_SIZE * 0.5);
 
+  const cellStep = CHUNK_SIZE / segs;
+  const extraDrop = lod === 0 ? 0 : lod === 1 ? 0.40 : 0.85;
   const pPos = plane.attributes.position;
   for (let i = 0; i < pPos.count; i++) {
-    pPos.setY(i, sampleTerrainHeight(route, pPos.getX(i), pPos.getZ(i), 0));
+    pPos.setY(i, sampleTerrainHeight(route, pPos.getX(i), pPos.getZ(i), extraDrop, cellStep));
   }
   plane.computeVertexNormals();
 
@@ -331,7 +363,7 @@ export function createTerrainSystem(
   const group = new THREE.Group();
   group.name = 'chunked_terrain';
 
-  const terrainMat = createTerrainBiomeMaterial(textures, sunDir);
+  const terrainMat = createTerrainBiomeMaterial(route, textures, sunDir);
   const chunks = new Map<string, TerrainChunk>();
   const keyOf = (cx: number, cz: number) => `${cx},${cz}`;
 
@@ -352,7 +384,7 @@ export function createTerrainSystem(
   let waterTime = 0;
   void smoothstep;
 
-  const CHUNK_BUILD_BUDGET = 2;
+  const CHUNK_BUILD_BUDGET = 4;
 
   function updateChunks(focusPos: THREE.Vector3, force = false): void {
     const jumped = !hasInitialized || lastFocusPos.distanceTo(focusPos) > CHUNK_SIZE * 1.5;
@@ -362,7 +394,9 @@ export function createTerrainSystem(
 
     const centerCx = Math.floor(focusPos.x / CHUNK_SIZE);
     const centerCz = Math.floor(focusPos.z / CHUNK_SIZE);
-    const cKey = `${centerCx},${centerCz},${currentQuality.id}`;
+    const qCx = Math.floor(focusPos.x / 128);
+    const qCz = Math.floor(focusPos.z / 128);
+    const cKey = `${qCx},${qCz},${currentQuality.id}`;
     if (!syncRebuild && cKey === lastCenterKey) return;
 
     const r = currentQuality.terrainChunkViewDist;
@@ -387,8 +421,9 @@ export function createTerrainSystem(
         const chunkCenterX = (cx + 0.5) * CHUNK_SIZE;
         const chunkCenterZ = (cz + 0.5) * CHUNK_SIZE;
         const dist = Math.hypot(chunkCenterX - focusPos.x, chunkCenterZ - focusPos.z);
+        const forceHigh = Math.max(Math.abs(dx), Math.abs(dz)) <= 1;
         const targetLod: 0 | 1 | 2 =
-          dist < currentQuality.terrainHighLodDist ? 0 : dist < currentQuality.terrainMidLodDist ? 1 : 2;
+          forceHigh || dist < currentQuality.terrainHighLodDist ? 0 : dist < currentQuality.terrainMidLodDist ? 1 : 2;
         const segs =
           targetLod === 0 ? currentQuality.terrainHighSegs : targetLod === 1 ? currentQuality.terrainMidSegs : currentQuality.terrainLowSegs;
 
@@ -409,7 +444,7 @@ export function createTerrainSystem(
     }
 
     if (!syncRebuild && pending.length > 1) {
-      pending.sort((a, b) => a.dist - b.dist);
+      pending.sort((a, b) => (a.targetLod - b.targetLod) || (a.dist - b.dist));
     }
     const limit = syncRebuild ? pending.length : Math.min(CHUNK_BUILD_BUDGET, pending.length);
     for (let i = 0; i < limit; i++) {

@@ -737,8 +737,11 @@ class HighlandSteamApp implements GameLifecycle {
     this.controls.brakeCmd = 0;
     this.controls.emergencyBrake = false;
     if (suggestedCam) this.setCameraMode(suggestedCam);
-    else if (this.cameraRig.mode === 'trackside') this.cameraRig.tracksideAnchorS = wrapMod(wrapped + 95, this.route.totalLength);
-    else if (this.cameraRig.mode === 'drone') this.cameraRig.snapDroneAbove(wrapped);
+    else {
+      this.cameraRig.resetChaseSmoothing();
+      if (this.cameraRig.mode === 'trackside') this.cameraRig.tracksideAnchorS = wrapMod(wrapped + 95, this.route.totalLength);
+      else if (this.cameraRig.mode === 'drone') this.cameraRig.snapDroneAbove(wrapped);
+    }
 
     let bestIdx = 0;
     let bestDist = Infinity;

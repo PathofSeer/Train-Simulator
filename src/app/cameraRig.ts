@@ -23,6 +23,12 @@ export class CameraRig {
   public cabLeanOut = true;
   private cabLeanBlend = 1;
   private slipPhase = 0;
+  private chaseYawOff = 0.72;
+  private chaseOrbitDist = 18.5;
+  private chaseUpOff = 5.4;
+  private chaseLookAhead = 2.2;
+  private chaseTunnelBlend = 0;
+  private chaseInitialized = false;
 
   // Scratch math objects reused every frame
   private readonly tmpVecA = new THREE.Vector3();
@@ -45,9 +51,15 @@ export class CameraRig {
     return this.cabLeanOut;
   }
 
+  public resetChaseSmoothing(): void {
+    this.chaseInitialized = false;
+  }
+
   public setMode(mode: CameraMode, currentS: number): void {
     this.mode = mode;
-    if (mode === 'trackside') {
+    if (mode === 'chase') {
+      this.chaseInitialized = false;
+    } else if (mode === 'trackside') {
       this.tracksideAnchorS = wrapMod(currentS + 95, this.route.totalLength);
     } else if (mode === 'drone') {
       this.snapDroneAbove(currentS);
@@ -155,26 +167,48 @@ export class CameraRig {
     }
 
     if (this.mode === 'chase') {
-      if (sp.inTunnel) {
-        this.tmpVecA.copy(sp.pos)
-          .addScaledVector(sp.tan, 15.5)
-          .addScaledVector(sp.flatRight, 0.85)
-          .addScaledVector(WORLD_UP, 3.6);
-        camera.position.copy(this.tmpVecA);
-        camera.lookAt(sp.pos.x, sp.pos.y + 2.4, sp.pos.z);
-        return;
+      const totalLen = this.route.totalLength;
+      const aheadInTunnel = this.route.sampleAtS(wrapMod(sp.s + 16, totalLen)).inTunnel;
+      const behindInTunnel = this.route.sampleAtS(wrapMod(sp.s - 14, totalLen)).inTunnel;
+      const tunnelFrame = sp.inTunnel || aheadInTunnel || behindInTunnel;
+
+      const tYaw = tunnelFrame ? 0.0 : sp.isStation ? 0.44 : 0.72;
+      const tDist = tunnelFrame ? 10.5 : sp.isStation ? 20.5 : 18.5;
+      const tUp = tunnelFrame ? 4.55 : sp.isStation ? 7.8 : 5.4;
+      const tLook = tunnelFrame ? 4.0 : 2.2;
+      const tTunnel = tunnelFrame ? 1.0 : 0.0;
+
+      if (!this.chaseInitialized) {
+        this.chaseYawOff = tYaw;
+        this.chaseOrbitDist = tDist;
+        this.chaseUpOff = tUp;
+        this.chaseLookAhead = tLook;
+        this.chaseTunnelBlend = tTunnel;
+        this.chaseInitialized = true;
+      } else {
+        const k = 1 - Math.exp(-5.0 * Math.max(dt, 0));
+        this.chaseYawOff += (tYaw - this.chaseYawOff) * k;
+        this.chaseOrbitDist += (tDist - this.chaseOrbitDist) * k;
+        this.chaseUpOff += (tUp - this.chaseUpOff) * k;
+        this.chaseLookAhead += (tLook - this.chaseLookAhead) * k;
+        this.chaseTunnelBlend += (tTunnel - this.chaseTunnelBlend) * k;
       }
-      // Three-quarter rear-right framing; raised/tucked at stations to clear the goods shed roof.
-      const yaw = this.lookYaw + (sp.isStation ? 0.44 : 0.72);
-      const orbitDist = sp.isStation ? 20.5 : 18.5;
-      const upOff = (sp.isStation ? 7.8 : 5.4) - this.lookPitch * 12;
-      this.tmpVecA.copy(sp.pos).addScaledVector(sp.tan, 2.2).addScaledVector(WORLD_UP, 2.4);
+
+      // Three-quarter rear-right framing; smoothly tucks straight behind the loco inside tunnel bores.
+      const lookScale = 1 - this.chaseTunnelBlend * 0.85;
+      const yaw = this.lookYaw * lookScale + this.chaseYawOff;
+      const upOff = this.chaseUpOff - this.lookPitch * 12 * lookScale;
+      this.tmpVecA.copy(sp.pos).addScaledVector(sp.tan, this.chaseLookAhead).addScaledVector(WORLD_UP, 2.4);
       this.tmpVecB.copy(this.tmpVecA)
-        .addScaledVector(sp.tan, -Math.cos(yaw) * orbitDist)
-        .addScaledVector(sp.flatRight, Math.sin(yaw) * orbitDist)
+        .addScaledVector(sp.tan, -Math.cos(yaw) * this.chaseOrbitDist)
+        .addScaledVector(sp.flatRight, Math.sin(yaw) * this.chaseOrbitDist)
         .addScaledVector(WORLD_UP, upOff - 2.4);
-      const minY = sampleTerrainHeight(this.route, this.tmpVecB.x, this.tmpVecB.z) + 1.8;
-      if (this.tmpVecB.y < minY) this.tmpVecB.y = minY;
+      if (sp.inTunnel || behindInTunnel) {
+        this.tmpVecB.y = clamp(this.tmpVecB.y, sp.pos.y + 3.1, sp.pos.y + 5.65);
+      } else {
+        const minY = sampleTerrainHeight(this.route, this.tmpVecB.x, this.tmpVecB.z) + 1.8;
+        if (this.tmpVecB.y < minY) this.tmpVecB.y = minY;
+      }
       camera.position.copy(this.tmpVecB);
       camera.lookAt(this.tmpVecA);
       return;
