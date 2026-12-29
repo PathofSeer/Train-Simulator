@@ -24,6 +24,7 @@ export interface InputBinderDeps {
   onCabQuickTap(id: CabControlId): void;
   onCabWhistleRelease(): void;
   onHoverTip(tip: string | null, x: number, y: number): void;
+  onHoverControl?(id: CabControlId | null): void;
   isPaused?(): boolean;
   isLookAllowedWhenPaused?(): boolean;
 }
@@ -85,6 +86,7 @@ export class InputBinder implements Disposable {
     this.activeCabPtrId = null;
     this.activeCabCtrl = null;
     this.deps.onHoverTip(null, 0, 0);
+    this.deps.onHoverControl?.(null);
   };
 
   private readonly onKeyDown = (e: KeyboardEvent): void => {
@@ -129,6 +131,7 @@ export class InputBinder implements Disposable {
         this.cabPtrX = e.clientX;
         this.cabPtrY = e.clientY;
         this.deps.onHoverTip(hit.tip, e.clientX, e.clientY);
+        this.deps.onHoverControl?.(hit.id);
         this.deps.onCabQuickTap(hit.id);
         return;
       }
@@ -149,6 +152,7 @@ export class InputBinder implements Disposable {
       this.cabPtrY = e.clientY;
       this.deps.applyCabDrag(this.activeCabCtrl.id, dx, dy, this.deps.getPhysicsState());
       this.deps.onHoverTip(this.activeCabCtrl.tip, e.clientX, e.clientY);
+      this.deps.onHoverControl?.(this.activeCabCtrl.id);
       return;
     }
     if ((!paused || this.deps.isLookAllowedWhenPaused?.()) && e.pointerId === this.activeLookPtrId) {
@@ -164,9 +168,11 @@ export class InputBinder implements Disposable {
       if (hit) {
         this.deps.canvas.style.cursor = 'pointer';
         this.deps.onHoverTip(hit.tip, e.clientX, e.clientY);
+        this.deps.onHoverControl?.(hit.id);
       } else {
         this.deps.canvas.style.cursor = 'grab';
         this.deps.onHoverTip(null, 0, 0);
+        this.deps.onHoverControl?.(null);
       }
     }
   };
@@ -179,6 +185,7 @@ export class InputBinder implements Disposable {
       this.activeCabPtrId = null;
       this.activeCabCtrl = null;
       this.deps.onHoverTip(null, 0, 0);
+      this.deps.onHoverControl?.(null);
     }
     if (e.pointerId === this.activeLookPtrId) {
       this.activeLookPtrId = null;

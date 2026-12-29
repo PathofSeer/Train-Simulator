@@ -300,6 +300,7 @@ class HighlandSteamApp implements GameLifecycle {
         this.controls.setWhistle(false);
       },
       onHoverTip: (tip, x, y) => this.hud.setFloatingTip(tip, x, y),
+      onHoverControl: (id) => this.cab.setHoveredControl(id),
       isPaused: () => this.isPaused,
       isLookAllowedWhenPaused: () => this.photoMode.isOpen,
     });
@@ -705,6 +706,7 @@ class HighlandSteamApp implements GameLifecycle {
     this.cameraRig.setMode(mode, this.physics.state.s);
     this.hud.setActiveCamera(mode);
     this.controls.setDroneInputLocked(mode === 'drone');
+    if (mode !== 'cab') this.cab.setHoveredControl(null);
   }
 
   private applyQuality(id: QualityTierId): void {
