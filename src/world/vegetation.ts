@@ -20,6 +20,52 @@ export interface VegetationSystem {
   setSeasonAndWeather(foliageTint: THREE.Color, snowCover: number, windStrength: number, dt: number): void;
 }
 
+export const TREE_MAX_SLOPE = 0.58;
+export const TREE_ROOT_EMBED_M = 2.6;
+export const POLE_PORTAL_CLEARANCE_M = 32;
+export const POLE_VIADUCT_CLEARANCE_M = 20;
+export const POLE_MAX_TRACK_DROP_M = 4.5;
+
+export function computeTerrainSlope(route: RouteData, x: number, z: number, step = 5): number {
+  const gx = (sampleTerrainHeight(route, x + step, z) - sampleTerrainHeight(route, x - step, z)) / (2 * step);
+  const gz = (sampleTerrainHeight(route, x, z + step) - sampleTerrainHeight(route, x, z - step)) / (2 * step);
+  return Math.hypot(gx, gz);
+}
+
+export function isTelegraphPoleAllowed(
+  route: RouteData,
+  s: number,
+): { ok: boolean; px: number; py: number; pz: number } {
+  const sp = route.sampleAtS(s);
+  const px = sp.pos.x + sp.flatRight.x * 4.9;
+  const pz = sp.pos.z + sp.flatRight.z * 4.9;
+  const py = sampleTerrainHeight(route, px, pz);
+
+  if (sp.inTunnel || sp.onBridge || sp.bridgeDepth > 0.25 || sp.isStation) {
+    return { ok: false, px, py, pz };
+  }
+  const nearLower = Math.abs(s - route.tunnel.lowerPortalS) < POLE_PORTAL_CLEARANCE_M;
+  const nearUpper = Math.abs(s - route.tunnel.upperPortalS) < POLE_PORTAL_CLEARANCE_M;
+  if (nearLower || nearUpper) {
+    return { ok: false, px, py, pz };
+  }
+  for (const pS of [route.tunnel.lowerPortalS, route.tunnel.upperPortalS]) {
+    const pPos = route.sampleAtS(pS).pos;
+    if (Math.hypot(px - pPos.x, pz - pPos.z) < POLE_PORTAL_CLEARANCE_M && Math.abs(py - pPos.y) < 16) {
+      return { ok: false, px, py, pz };
+    }
+  }
+  for (const v of route.viaducts) {
+    if (s >= v.sStart - POLE_VIADUCT_CLEARANCE_M && s <= v.sEnd + POLE_VIADUCT_CLEARANCE_M) {
+      return { ok: false, px, py, pz };
+    }
+  }
+  if (Math.abs(py - sp.pos.y) > POLE_MAX_TRACK_DROP_M) {
+    return { ok: false, px, py, pz };
+  }
+  return { ok: true, px, py, pz };
+}
+
 export function buildVegetationAndLineFurniture(route: RouteData, quality: QualityPreset): VegetationSystem {
   const group = new THREE.Group();
   group.name = 'vegetation_and_poles';
@@ -33,7 +79,7 @@ export function buildVegetationAndLineFurniture(route: RouteData, quality: Quali
   const trees: TreeRec[] = [];
 
   let attempts = 0;
-  while (trees.length < treeCountTarget && attempts < treeCountTarget * 7) {
+  while (trees.length < treeCountTarget && attempts < treeCountTarget * 10) {
     attempts++;
     let x: number;
     let z: number;
@@ -58,8 +104,20 @@ export function buildVegetationAndLineFurniture(route: RouteData, quality: Quali
     const y = sampleTerrainHeight(route, x, z);
     if (y < LOCH_WATER_Y + 0.8 || y < SEA_WATER_Y + 1.4 || y > 172) continue;
 
+    const slope = computeTerrainSlope(route, x, z);
+    if (slope > TREE_MAX_SLOPE) continue;
+
     const moorDist = Math.hypot((x + 500) * 0.68, z + 2250);
     if (moorDist < 1050 && rng.next() < 0.82) continue;
+
+    const yMin = Math.min(
+      y,
+      sampleTerrainHeight(route, x + 7, z),
+      sampleTerrainHeight(route, x - 7, z),
+      sampleTerrainHeight(route, x, z + 7),
+      sampleTerrainHeight(route, x, z - 7),
+    );
+    const seatedY = Math.min(y - slope * 1.4, yMin + 0.35);
 
     const rKind = rng.next();
     let kind: TreeKind;
@@ -82,53 +140,81 @@ export function buildVegetationAndLineFurniture(route: RouteData, quality: Quali
     } else {
       col.setHSL(0.28 + rng.range(-0.04, 0.04), rng.range(0.34, 0.50), rng.range(0.17, 0.27));
     }
-    trees.push({ x, y, z, s: sc, ry: rng.range(0, Math.PI * 2), color: col, kind });
+    trees.push({ x, y: seatedY, z, s: sc, ry: rng.range(0, Math.PI * 2), color: col, kind });
   }
 
   // Build base-anchored merged crown geometries with Float32 >1.0 linear multipliers
-  const matOf = (x: number, y: number, z: number) => new THREE.Matrix4().makeTranslation(x, y, z);
+  const matOf = (x: number, y: number, z: number, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => {
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, rz));
+    return new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(sx, sy, sz));
+  };
 
-  // Shape 0: Highland Spruce
-  const trunkGeo = new THREE.CylinderGeometry(0.26, 0.48, 4.8, 5);
-  trunkGeo.translate(0, 2.0, 0);
-  const c1 = new THREE.ConeGeometry(3.8, 7.6, 6);
-  const c2 = new THREE.ConeGeometry(2.8, 6.2, 6);
-  const c3 = new THREE.ConeGeometry(1.85, 4.8, 6);
+  // Shape 0: Highland Spruce (deep flared root anchor -2.6..+4.8 + 4 irregular 7-sided tiers)
+  const spruceH = 4.8 + TREE_ROOT_EMBED_M;
+  const trunkGeo = new THREE.CylinderGeometry(0.24, 0.58, spruceH, 6);
+  trunkGeo.translate(0, 4.8 - spruceH * 0.5, 0);
+  const c1 = new THREE.ConeGeometry(4.1, 6.4, 7);
+  const c2 = new THREE.ConeGeometry(3.2, 5.6, 7);
+  const c3 = new THREE.ConeGeometry(2.35, 4.8, 7);
+  const c4 = new THREE.ConeGeometry(1.45, 3.9, 7);
   const spruceCrownGeo = mergeNormalizedGeometries([
-    { geometry: c1, matrix: matOf(0, 6.0, 0), vertexColor: new THREE.Color(1.0, 1.0, 1.0) },
-    { geometry: c2, matrix: matOf(0, 9.4, 0), vertexColor: new THREE.Color(1.16, 1.16, 1.16) },
-    { geometry: c3, matrix: matOf(0, 12.2, 0), vertexColor: new THREE.Color(1.32, 1.32, 1.32) },
+    { geometry: c1, matrix: matOf(0.12, 5.4, -0.08, 0.15, 0, 1.06, 1.0, 0.96), vertexColor: new THREE.Color(1.0, 1.0, 1.0) },
+    { geometry: c2, matrix: matOf(-0.14, 8.2, 0.10, 0.62, 0, 0.95, 1.0, 1.05), vertexColor: new THREE.Color(1.10, 1.10, 1.10) },
+    { geometry: c3, matrix: matOf(0.08, 10.9, 0.12, 1.12, 0, 1.04, 1.0, 0.96), vertexColor: new THREE.Color(1.22, 1.22, 1.22) },
+    { geometry: c4, matrix: matOf(-0.04, 13.3, -0.05, 0.35, 0, 0.98, 1.05, 1.02), vertexColor: new THREE.Color(1.35, 1.35, 1.35) },
   ], 'spruce_crown');
   c1.dispose();
   c2.dispose();
   c3.dispose();
+  c4.dispose();
 
-  // Shape 1: Scots Pine (tall slender trunk + wide umbrella crown)
-  const pineTrunkGeo = new THREE.CylinderGeometry(0.22, 0.40, 8.6, 5);
-  pineTrunkGeo.translate(0, 4.1, 0);
-  const pLo = new THREE.DodecahedronGeometry(3.9, 0);
-  pLo.scale(1.22, 0.42, 1.15);
-  const pHi = new THREE.DodecahedronGeometry(2.8, 0);
-  pHi.scale(1.18, 0.38, 1.12);
+  // Shape 1: Scots Pine (deep trunk -2.6..+8.6 + 2 angled upper boughs + 3 asymmetric umbrella puffs)
+  const pineH = 8.6 + TREE_ROOT_EMBED_M;
+  const pineMain = new THREE.CylinderGeometry(0.22, 0.50, pineH, 6);
+  pineMain.translate(0, 8.6 - pineH * 0.5, 0);
+  const pineBough1 = new THREE.CylinderGeometry(0.09, 0.16, 3.2, 5);
+  const pineBough2 = new THREE.CylinderGeometry(0.08, 0.14, 2.7, 5);
+  const pineTrunkGeo = mergeNormalizedGeometries([
+    { geometry: pineMain, matrix: matOf(0, 0, 0), vertexColor: new THREE.Color(1, 1, 1) },
+    { geometry: pineBough1, matrix: matOf(1.1, 7.6, 0.2, 0.2, -0.78), vertexColor: new THREE.Color(1, 1, 1) },
+    { geometry: pineBough2, matrix: matOf(-0.95, 7.9, -0.35, -0.4, 0.72), vertexColor: new THREE.Color(1, 1, 1) },
+  ], 'pine_trunk');
+  pineMain.dispose();
+  pineBough1.dispose();
+  pineBough2.dispose();
+
+  const pLo = new THREE.DodecahedronGeometry(3.8, 0);
+  pLo.scale(1.26, 0.38, 1.12);
+  const pMid = new THREE.DodecahedronGeometry(3.1, 0);
+  pMid.scale(1.15, 0.34, 1.06);
+  const pHi = new THREE.DodecahedronGeometry(2.45, 0);
+  pHi.scale(1.18, 0.36, 1.08);
   const pineCrownGeo = mergeNormalizedGeometries([
-    { geometry: pLo, matrix: matOf(0, 8.6, 0), vertexColor: new THREE.Color(1.0, 1.0, 1.0) },
-    { geometry: pHi, matrix: matOf(0.9, 10.2, 0), vertexColor: new THREE.Color(1.18, 1.18, 1.18) },
+    { geometry: pLo, matrix: matOf(-0.55, 8.5, 0.2, 0.25), vertexColor: new THREE.Color(1.0, 1.0, 1.0) },
+    { geometry: pMid, matrix: matOf(1.45, 9.25, -0.35, 1.1), vertexColor: new THREE.Color(1.14, 1.14, 1.14) },
+    { geometry: pHi, matrix: matOf(0.25, 10.35, 0.45, 0.7), vertexColor: new THREE.Color(1.26, 1.26, 1.26) },
   ], 'pine_crown');
   pLo.dispose();
+  pMid.dispose();
   pHi.dispose();
 
-  // Shape 2: Silver Birch (pale slender trunk + airy rounded cluster crown)
-  const birchTrunkGeo = new THREE.CylinderGeometry(0.14, 0.26, 6.6, 5);
-  birchTrunkGeo.translate(0, 3.1, 0);
-  const bLo = new THREE.IcosahedronGeometry(2.9, 0);
-  bLo.scale(1.05, 0.88, 1.0);
-  const bHi = new THREE.IcosahedronGeometry(2.1, 0);
-  bHi.scale(1.0, 0.82, 0.96);
+  // Shape 2: Silver Birch (pale deep-rooted trunk -2.5..+6.5 + 3 airy cluster puffs)
+  const birchH = 6.5 + 2.5;
+  const birchTrunkGeo = new THREE.CylinderGeometry(0.14, 0.32, birchH, 6);
+  birchTrunkGeo.translate(0, 6.5 - birchH * 0.5, 0);
+  const bLo = new THREE.IcosahedronGeometry(2.85, 0);
+  bLo.scale(1.06, 0.84, 0.96);
+  const bMid = new THREE.IcosahedronGeometry(2.3, 0);
+  bMid.scale(0.98, 0.88, 1.04);
+  const bHi = new THREE.IcosahedronGeometry(1.9, 0);
+  bHi.scale(1.0, 0.80, 0.94);
   const birchCrownGeo = mergeNormalizedGeometries([
-    { geometry: bLo, matrix: matOf(0, 6.8, 0), vertexColor: new THREE.Color(1.0, 1.0, 1.0) },
-    { geometry: bHi, matrix: matOf(0.95, 8.6, 0.7), vertexColor: new THREE.Color(1.15, 1.15, 1.15) },
+    { geometry: bLo, matrix: matOf(-0.35, 6.6, -0.15, 0.2), vertexColor: new THREE.Color(1.0, 1.0, 1.0) },
+    { geometry: bMid, matrix: matOf(1.05, 7.85, 0.55, 0.9), vertexColor: new THREE.Color(1.12, 1.12, 1.12) },
+    { geometry: bHi, matrix: matOf(-0.55, 8.95, 0.45, 1.5), vertexColor: new THREE.Color(1.22, 1.22, 1.22) },
   ], 'birch_crown');
   bLo.dispose();
+  bMid.dispose();
   bHi.dispose();
 
   const windUniforms = {
@@ -218,7 +304,7 @@ export function buildVegetationAndLineFurniture(route: RouteData, quality: Quali
     treeSectors.push({ cx: (sx + 0.5) * TREE_SECTOR, cz: (sz + 0.5) * TREE_SECTOR, grp: sGrp });
   }
 
-  // Granite boulders & moorland tors
+  // Granite boulders & moorland tors (firmly embedded into hillside slopes)
   const bGeo = new THREE.DodecahedronGeometry(1.6, 0);
   const bMat = new THREE.MeshStandardMaterial({ color: 0x736c61, roughness: 0.94, flatShading: true });
   const boulders = new THREE.InstancedMesh(bGeo, bMat, rockCountTarget);
@@ -237,7 +323,8 @@ export function buildVegetationAndLineFurniture(route: RouteData, quality: Quali
     const y = sampleTerrainHeight(route, x, z);
     if (y < SEA_WATER_Y + 0.5) continue;
 
-    dummy.position.set(x, y + 0.35, z);
+    const slope = computeTerrainSlope(route, x, z);
+    dummy.position.set(x, y - 0.35 - slope * 1.1, z);
     dummy.rotation.set(rng.range(0, 3), rng.range(0, 3), rng.range(0, 3));
     const sx = rng.range(0.7, 3.2);
     dummy.scale.set(sx, sx * rng.range(0.45, 0.9), sx * rng.range(0.7, 1.3));
@@ -249,35 +336,46 @@ export function buildVegetationAndLineFurniture(route: RouteData, quality: Quali
   boulders.frustumCulled = false;
   group.add(boulders);
 
-  // Telegraph poles & twin sagging catenary wires
+  // Telegraph poles, ceramic insulators & fog-aware sagging catenary wires
   const poleStep = 68;
-  const poleGeo = new THREE.CylinderGeometry(0.09, 0.15, 6.2, 6);
-  const barGeo = new THREE.BoxGeometry(1.75, 0.12, 0.12);
+  const poleGeo = new THREE.CylinderGeometry(0.09, 0.16, 7.4, 6);
+  const barRaw = new THREE.BoxGeometry(1.75, 0.12, 0.12);
+  const insL = new THREE.CylinderGeometry(0.055, 0.068, 0.16, 6);
+  const insR = new THREE.CylinderGeometry(0.055, 0.068, 0.16, 6);
+  const barGeo = mergeNormalizedGeometries([
+    { geometry: barRaw, matrix: matOf(0, 0, 0), vertexColor: new THREE.Color(0x5c422c) },
+    { geometry: insL, matrix: matOf(-0.68, 0.12, 0), vertexColor: new THREE.Color(0xeee8dc) },
+    { geometry: insR, matrix: matOf(0.68, 0.12, 0), vertexColor: new THREE.Color(0xeee8dc) },
+  ], 'telegraph_crossbar');
+  barRaw.dispose();
+  insL.dispose();
+  insR.dispose();
+
   const poleMat = new THREE.MeshStandardMaterial({ color: 0x5c422c, roughness: 0.92 });
-  const wireMat = new THREE.MeshBasicMaterial({ color: 0x221d18, side: THREE.DoubleSide });
+  const barMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.72, vertexColors: true });
+  const wireMat = new THREE.MeshStandardMaterial({ color: 0x26211c, roughness: 0.85, side: THREE.DoubleSide });
   const poleNodes: Array<{ pos: THREE.Vector3; right: THREE.Vector3 } | null> = [];
   const basisMat = new THREE.Matrix4();
 
   const poleCountMax = Math.ceil(route.totalLength / poleStep) + 2;
   const poleInst = new THREE.InstancedMesh(poleGeo, poleMat, poleCountMax);
-  const barInst = new THREE.InstancedMesh(barGeo, poleMat, poleCountMax);
+  const barInst = new THREE.InstancedMesh(barGeo, barMat, poleCountMax);
   let pCount = 0;
 
   for (let s = 40; s < route.totalLength - 40; s += poleStep) {
-    const sp = route.sampleAtS(s);
-    if (sp.inTunnel || sp.onBridge || sp.bridgeDepth > 0.3 || sp.isStation) {
+    const chk = isTelegraphPoleAllowed(route, s);
+    if (!chk.ok) {
       poleNodes.push(null);
       continue;
     }
-    const px = sp.pos.x + sp.flatRight.x * 4.9;
-    const pz = sp.pos.z + sp.flatRight.z * 4.9;
-    const py = sampleTerrainHeight(route, px, pz);
+    const sp = route.sampleAtS(s);
+    const { px, py, pz } = chk;
 
     basisMat.makeBasis(sp.flatRight, WORLD_UP, sp.tan.clone().negate());
     dummy.quaternion.setFromRotationMatrix(basisMat);
     dummy.scale.set(1, 1, 1);
 
-    dummy.position.set(px, py + 2.8, pz);
+    dummy.position.set(px, py + 2.5, pz);
     dummy.updateMatrix();
     poleInst.setMatrixAt(pCount, dummy.matrix);
 
@@ -286,7 +384,7 @@ export function buildVegetationAndLineFurniture(route: RouteData, quality: Quali
     barInst.setMatrixAt(pCount, dummy.matrix);
 
     poleNodes.push({
-      pos: new THREE.Vector3(px, py + 5.62, pz),
+      pos: new THREE.Vector3(px, py + 5.68, pz),
       right: sp.flatRight.clone(),
     });
     pCount++;
@@ -330,6 +428,7 @@ export function buildVegetationAndLineFurniture(route: RouteData, quality: Quali
   const wGeo = new THREE.BufferGeometry();
   wGeo.setAttribute('position', new THREE.Float32BufferAttribute(wireVerts, 3));
   wGeo.setIndex(wireIdx);
+  wGeo.computeVertexNormals();
   const wireMesh = new THREE.Mesh(wGeo, wireMat);
   wireMesh.frustumCulled = false;
   group.add(wireMesh);
