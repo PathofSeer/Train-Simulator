@@ -53,10 +53,11 @@ export class SteamLayers {
   private injGain: GainNode;
   private sandGain: GainNode;
   private rainGain: GainNode;
-  private hissSrc: AudioBufferSourceNode;
+  private loopSources: AudioBufferSourceNode[] = [];
 
-  private lastQuarterIdx = 0;
-  private lastJointPass: number[] = BOGIE_OFFSETS_M.map(() => -1);
+  private initialized = false;
+  private prevWheelAngle = 0;
+  private prevWheelTravel = 0;
   private lastBrakePipe = 90;
 
   constructor(ctx: AudioContext, steamBus: GainNode, envBus: GainNode, buffers: LayerBuffers) {
@@ -65,8 +66,9 @@ export class SteamLayers {
     this.envBus = envBus;
     this.buffers = buffers;
 
-    // Shared white-noise buffer for procedural hiss/sander/brake layers
-    this.noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+    // 4-second white-noise buffer sampled at distinct prime offsets to prevent comb filtering
+    const noiseLen = Math.max(1, Math.floor(ctx.sampleRate * 4));
+    this.noiseBuf = ctx.createBuffer(1, noiseLen, ctx.sampleRate);
     const nd = this.noiseBuf.getChannelData(0);
     for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
 
@@ -104,18 +106,14 @@ export class SteamLayers {
     this.flangeOsc.start();
     this.flangeOsc2.start();
 
-    // Shared looping noise fed to Westinghouse brake, safety valve, injector & sander filters
-    this.hissSrc = ctx.createBufferSource();
-    this.hissSrc.buffer = this.noiseBuf;
-    this.hissSrc.loop = true;
-
+    // Decorrelated looping noise sources for Westinghouse brake, safety valve, injector, sander & rain
     const brkBp = ctx.createBiquadFilter();
     brkBp.type = 'bandpass';
     brkBp.frequency.value = 3100;
     brkBp.Q.value = 0.9;
     this.brakeHissGain = ctx.createGain();
     this.brakeHissGain.gain.value = 0;
-    this.hissSrc.connect(brkBp);
+    this.startDecorrelatedNoise(brkBp, 0.0);
     brkBp.connect(this.brakeHissGain);
     this.brakeHissGain.connect(this.steamBus);
 
@@ -125,7 +123,7 @@ export class SteamLayers {
     safBp.Q.value = 1.6;
     this.safetyGain = ctx.createGain();
     this.safetyGain.gain.value = 0;
-    this.hissSrc.connect(safBp);
+    this.startDecorrelatedNoise(safBp, 0.73);
     safBp.connect(this.safetyGain);
     this.safetyGain.connect(this.steamBus);
 
@@ -135,7 +133,7 @@ export class SteamLayers {
     injBp.Q.value = 1.1;
     this.injGain = ctx.createGain();
     this.injGain.gain.value = 0;
-    this.hissSrc.connect(injBp);
+    this.startDecorrelatedNoise(injBp, 1.51);
     injBp.connect(this.injGain);
     this.injGain.connect(this.steamBus);
 
@@ -144,7 +142,7 @@ export class SteamLayers {
     sndBp.frequency.value = 4200;
     this.sandGain = ctx.createGain();
     this.sandGain.gain.value = 0;
-    this.hissSrc.connect(sndBp);
+    this.startDecorrelatedNoise(sndBp, 2.29);
     sndBp.connect(this.sandGain);
     this.sandGain.connect(this.steamBus);
 
@@ -153,12 +151,45 @@ export class SteamLayers {
     rainBp.frequency.value = 2400;
     this.rainGain = ctx.createGain();
     this.rainGain.gain.value = 0;
-    this.hissSrc.connect(rainBp);
+    this.startDecorrelatedNoise(rainBp, 3.17);
     rainBp.connect(this.rainGain);
     this.rainGain.connect(this.envBus);
 
-    this.hissSrc.start();
     this.attachLoopBuffers(buffers);
+  }
+
+  private startDecorrelatedNoise(dest: AudioNode, offsetSec: number): AudioBufferSourceNode {
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    src.loop = true;
+    src.connect(dest);
+    const dur = this.noiseBuf.duration || 4;
+    const off = ((offsetSec % dur) + dur) % dur;
+    try {
+      src.start(0, off);
+    } catch {
+      src.start();
+    }
+    this.loopSources.push(src);
+    return src;
+  }
+
+  public reset(phys?: SteamPhysicsState): void {
+    if (phys) {
+      this.prevWheelAngle = phys.wheelAngleRad;
+      this.prevWheelTravel = phys.wheelTravelM;
+      this.lastBrakePipe = phys.brakePipePSI;
+      this.initialized = true;
+    } else {
+      this.initialized = false;
+      this.lastBrakePipe = 90;
+    }
+    const now = this.ctx.currentTime;
+    this.brakeHissGain.gain.setTargetAtTime(0, now, 0.02);
+    this.flangeGain.gain.setTargetAtTime(0, now, 0.02);
+    this.meters.chuff = 0;
+    this.meters.railJoints = 0;
+    this.meters.flange = 0;
   }
 
   public attachLoopBuffers(buffers: LayerBuffers): void {
@@ -181,13 +212,27 @@ export class SteamLayers {
     }
   }
 
-  private playChuff(power: number, cutoffNorm: number, psiRatio: number, isSlip: boolean, doppler: number): void {
-    const now = this.ctx.currentTime;
+  private playChuff(
+    power: number,
+    cutoffNorm: number,
+    psiRatio: number,
+    isSlip: boolean,
+    doppler: number,
+    when = this.ctx.currentTime,
+    beatIdx = 0,
+    beatRateHz = 4,
+  ): void {
+    const t0 = Math.max(this.ctx.currentTime, when);
+    const q = ((beatIdx % 4) + 4) % 4;
+    const accentGain = [1.06, 0.96, 1.02, 0.94][q];
+    const accentPitch = [1.03, 0.98, 1.01, 0.97][q];
+    const envDur = clamp(0.48 - beatRateHz * 0.015, 0.16, 0.48);
+
     const g = this.ctx.createGain();
     const pRatio = clamp(psiRatio, 0.35, 1.25);
-    const vol = clamp((0.14 + power * 0.42 + (isSlip ? 0.16 : 0)) * pRatio, 0.04, 0.65);
-    g.gain.setValueAtTime(vol, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+    const vol = clamp((0.14 + power * 0.42 + (isSlip ? 0.16 : 0)) * pRatio * accentGain, 0.04, 0.65);
+    g.gain.setValueAtTime(vol, t0);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + envDur);
 
     const lp = this.ctx.createBiquadFilter();
     lp.type = 'lowpass';
@@ -203,25 +248,25 @@ export class SteamLayers {
     };
     if (this.buffers.chuff) {
       src.buffer = this.buffers.chuff;
-      src.playbackRate.value = (0.78 + power * 0.25 + (isSlip ? 0.35 : 0)) * doppler;
+      src.playbackRate.value = (0.78 + power * 0.25 + (isSlip ? 0.35 : 0)) * doppler * accentPitch;
       src.connect(g);
-      src.start(now);
-      src.stop(now + 0.52);
+      src.start(t0);
+      src.stop(t0 + Math.min(0.52, envDur + 0.04));
     } else {
       src.buffer = this.noiseBuf;
       src.connect(g);
-      src.start(now);
-      src.stop(now + 0.24);
+      src.start(t0);
+      src.stop(t0 + Math.min(0.24, envDur));
     }
     this.meters.chuff = Math.min(1, 0.35 + vol * 1.15);
   }
 
-  private playRailClack(speedMPH: number, weightScale: number): void {
-    const now = this.ctx.currentTime;
+  private playRailClack(speedMPH: number, weightScale: number, when = this.ctx.currentTime): void {
+    const t0 = Math.max(this.ctx.currentTime, when);
     const g = this.ctx.createGain();
     const vol = clamp((speedMPH / 40) * 0.26 * weightScale, 0.02, 0.32);
-    g.gain.setValueAtTime(vol, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    g.gain.setValueAtTime(vol, t0);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.22);
     g.connect(this.envBus);
     const src = this.ctx.createBufferSource();
     src.onended = () => {
@@ -232,13 +277,13 @@ export class SteamLayers {
       src.buffer = this.buffers.railClack;
       src.playbackRate.value = 0.88 + Math.random() * 0.22;
       src.connect(g);
-      src.start(now);
-      src.stop(now + 0.26);
+      src.start(t0);
+      src.stop(t0 + 0.26);
     } else {
       src.buffer = this.noiseBuf;
       src.connect(g);
-      src.start(now);
-      src.stop(now + 0.06);
+      src.start(t0);
+      src.stop(t0 + 0.06);
     }
     this.meters.railJoints = Math.min(1, Math.max(this.meters.railJoints, 0.45 + vol * 1.8));
   }
@@ -329,27 +374,67 @@ export class SteamLayers {
     windStrength = 0.45
   ): void {
     const now = this.ctx.currentTime;
+    const HALF_PI = Math.PI * 0.5;
 
-    // 1. Wheel-locked exhaust chuffs (4 per 6-ft driver revolution!)
-    const qIdx = Math.floor(phys.wheelAngleRad / (Math.PI * 0.5));
+    if (!this.initialized) {
+      this.prevWheelAngle = phys.wheelAngleRad;
+      this.prevWheelTravel = phys.wheelTravelM;
+      this.lastBrakePipe = phys.brakePipePSI;
+      this.initialized = true;
+    }
+
+    // 1. Sub-frame wheel-locked exhaust chuffs (4 per 6-ft driver revolution, forward & reverse!)
     const power = phys.effRegulator * (0.35 + Math.abs(phys.effReverser) / 0.75 * 0.65);
-    if (qIdx !== this.lastQuarterIdx) {
-      this.lastQuarterIdx = qIdx;
-      if (power > 0.05 || phys.slipActive) {
-        this.playChuff(power, Math.abs(phys.effReverser) / 0.75, phys.boilerPSI / 185, phys.slipActive, dopplerRatio);
-      }
-    }
-
-    // 2. Per-axle 60-ft rail joint clacks across loco, tender, and coaches
-    if (phys.absSpeedMPH > 1.8) {
-      for (let i = 0; i < BOGIE_OFFSETS_M.length; i++) {
-        const jIdx = Math.floor((phys.wheelTravelM - BOGIE_OFFSETS_M[i]) / RAIL_JOINT_LEN_M);
-        if (this.lastJointPass[i] !== -1 && jIdx !== this.lastJointPass[i]) {
-          this.playRailClack(phys.absSpeedMPH, i < 2 ? 1.0 : 0.68);
+    const dA = phys.wheelAngleRad - this.prevWheelAngle;
+    if (dt > 0 && dA !== 0 && (power > 0.05 || phys.slipActive)) {
+      const beatRateHz = Math.abs(dA / HALF_PI) / Math.max(0.001, dt);
+      const cutoffNorm = Math.abs(phys.effReverser) / 0.75;
+      const psiRatio = phys.boilerPSI / 185;
+      let fired = 0;
+      if (dA > 0) {
+        const startQ = Math.floor(this.prevWheelAngle / HALF_PI) + 1;
+        const endQ = Math.floor(phys.wheelAngleRad / HALF_PI);
+        for (let q = startQ; q <= endQ && fired < 4; q++, fired++) {
+          const frac = clamp((q * HALF_PI - this.prevWheelAngle) / dA, 0, 1);
+          this.playChuff(power, cutoffNorm, psiRatio, phys.slipActive, dopplerRatio, now + frac * dt, q, beatRateHz);
         }
-        this.lastJointPass[i] = jIdx;
+      } else {
+        const startQ = Math.ceil(this.prevWheelAngle / HALF_PI) - 1;
+        const endQ = Math.ceil(phys.wheelAngleRad / HALF_PI);
+        for (let q = startQ; q >= endQ && fired < 4; q--, fired++) {
+          const frac = clamp((q * HALF_PI - this.prevWheelAngle) / dA, 0, 1);
+          this.playChuff(power, cutoffNorm, psiRatio, phys.slipActive, dopplerRatio, now + frac * dt, q, beatRateHz);
+        }
       }
     }
+    this.prevWheelAngle = phys.wheelAngleRad;
+
+    // 2. Sub-frame per-axle 60-ft rail joint clacks across loco, tender, and coaches
+    const dT = phys.wheelTravelM - this.prevWheelTravel;
+    if (dt > 0 && dT !== 0 && phys.absSpeedMPH > 1.8) {
+      for (let i = 0; i < BOGIE_OFFSETS_M.length; i++) {
+        const p0 = this.prevWheelTravel - BOGIE_OFFSETS_M[i];
+        const p1 = phys.wheelTravelM - BOGIE_OFFSETS_M[i];
+        const wScale = i < 2 ? 1.0 : 0.68;
+        let fired = 0;
+        if (dT > 0) {
+          const startK = Math.floor(p0 / RAIL_JOINT_LEN_M) + 1;
+          const endK = Math.floor(p1 / RAIL_JOINT_LEN_M);
+          for (let k = startK; k <= endK && fired < 2; k++, fired++) {
+            const frac = clamp((k * RAIL_JOINT_LEN_M - p0) / dT, 0, 1);
+            this.playRailClack(phys.absSpeedMPH, wScale, now + frac * dt);
+          }
+        } else {
+          const startK = Math.ceil(p0 / RAIL_JOINT_LEN_M) - 1;
+          const endK = Math.ceil(p1 / RAIL_JOINT_LEN_M);
+          for (let k = startK; k >= endK && fired < 2; k--, fired++) {
+            const frac = clamp((k * RAIL_JOINT_LEN_M - p0) / dT, 0, 1);
+            this.playRailClack(phys.absSpeedMPH, wScale, now + frac * dt);
+          }
+        }
+      }
+    }
+    this.prevWheelTravel = phys.wheelTravelM;
 
     // 3. Curve flange squeal driven by curvature & speed
     const flangeAmt = phys.absSpeedMPH > 4 ? clamp((Math.abs(curvature) - 0.0011) * 420 * (phys.absSpeedMPH / 30), 0, 1) : 0;
@@ -391,8 +476,10 @@ export class SteamLayers {
   }
 
   public dispose(): void {
-    [this.fireboxSrc, this.windSrc, this.hissSrc, this.flangeOsc, this.flangeOsc2].forEach((n) => {
+    [this.fireboxSrc, this.windSrc, ...this.loopSources, this.flangeOsc, this.flangeOsc2].forEach((n) => {
       try { n?.stop(); } catch { /* ignore */ }
+      try { n?.disconnect?.(); } catch { /* ignore */ }
     });
+    this.loopSources = [];
   }
 }

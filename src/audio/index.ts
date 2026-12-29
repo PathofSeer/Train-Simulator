@@ -234,6 +234,12 @@ export class SteamAudioEngine {
     this.bagpipes.trigger(this.ctx, this.envBus, 10.5);
   }
 
+  public reset(phys?: SteamPhysicsState): void {
+    this.layers?.reset(phys);
+    this.whistle?.reset();
+    this.bagpipes.stop(true);
+  }
+
   public update(p: AudioUpdateParams): void {
     const zone: AcousticZone = p.inTunnel
       ? 'TUNNEL'

@@ -643,6 +643,7 @@ class HighlandSteamApp implements GameLifecycle {
         onLevelRetry: () => this.reset(),
         onShedRepair: () => {
           this.physics.repairFusiblePlug();
+          this.audio?.reset(this.physics.state);
           this.controls.easyLever = 0;
           this.controls.regulator = 0;
           this.controls.brakeCmd = 0;
@@ -814,6 +815,7 @@ class HighlandSteamApp implements GameLifecycle {
   private jumpToS(s: number, suggestedCam?: CameraMode, opts?: { isLegStart?: boolean }): void {
     const wrapped = wrapMod(s, this.route.totalLength);
     this.physics.jumpToS(wrapped, true);
+    this.audio?.reset(this.physics.state);
     this.physicsAccum = 0;
     this.syncPrevRenderPose();
     this.controls.easyLever = 0;
@@ -859,6 +861,7 @@ class HighlandSteamApp implements GameLifecycle {
 
     const endIdx = Math.max(0, this.route.stations.findIndex((x) => x.id === level.endStationId));
     this.physics.resetForLevelStart(runner.startS);
+    this.audio?.reset(this.physics.state);
     this.physicsAccum = 0;
     this.syncPrevRenderPose();
     this.controls.easyLever = 0;

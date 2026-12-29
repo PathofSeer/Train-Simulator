@@ -135,6 +135,13 @@ export class ChimeWhistle {
     this.meter = Math.max(0, Math.min(1, targetM));
   }
 
+  public reset(): void {
+    const now = this.ctx.currentTime;
+    this.mainGain.gain.setTargetAtTime(0, now, 0.03);
+    this.breathGain.gain.setTargetAtTime(0, now, 0.03);
+    this.meter = 0;
+  }
+
   public dispose(): void {
     this.oscs.forEach((o) => { try { o.stop(); } catch { /* ignore */ } });
     try { this.breathSrc.stop(); } catch { /* ignore */ }
