@@ -5,8 +5,12 @@ import {
   type RouteData,
   type RouteSample,
 } from './routeData';
+import { sampleTerrainHeight } from './terrainMath';
 import type { WorldTextures } from './textures';
 import { StaticMeshBatcher } from './geometryMerge';
+
+export const VIADUCT_APPROACH_LEN_M = 44;
+export const PORTAL_COLLAR_BOUNDS = { halfWidth: 6.9, maxY: 8.4, frontZ: -1.1 };
 
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
 
@@ -100,7 +104,7 @@ export function buildStructures(route: RouteData, textures: WorldTextures): Stru
     normalMap: textures.masonry.normalMap,
     roughnessMap: textures.masonry.roughnessMap,
     color: 0xc2b096,
-    roughness: 0.9,
+    roughness: 1.0,
     metalness: 0.02,
   });
   const stoneCapMat = new THREE.MeshStandardMaterial({
@@ -128,6 +132,13 @@ export function buildStructures(route: RouteData, textures: WorldTextures): Stru
   // ------------------------------------------------------------------
   // 1. Glenmore (11-arch) & Kestrel Gorge (9-arch) Curved Stone Viaducts
   // ------------------------------------------------------------------
+  const sampleApproachSpan = (s0: number, s1: number, step = 4): RouteSample[] => {
+    const out: RouteSample[] = [];
+    for (let s = s0; s < s1; s += step) out.push(route.sampleAtS(s));
+    out.push(route.sampleAtS(s1));
+    return out;
+  };
+
   for (const v of route.viaducts) {
     const vGroup = new THREE.Group();
     const vBatch = new StaticMeshBatcher();
@@ -148,10 +159,70 @@ export function buildStructures(route: RouteData, textures: WorldTextures): Stru
       stoneMat,
     );
 
+    // Solid 44 m stone approach abutments at both ends so viaduct approaches never float over gorge walls
+    const approachSpans: Array<[number, number, number]> = [
+      [Math.max(0, v.sStart - VIADUCT_APPROACH_LEN_M), v.sStart + 2, v.sStart],
+      [v.sEnd - 2, Math.min(route.totalLength, v.sEnd + VIADUCT_APPROACH_LEN_M), v.sEnd],
+    ];
+    for (const [aS0, aS1, endS] of approachSpans) {
+      const aSamples = sampleApproachSpan(aS0, aS1, 4);
+      let maxGap = 0;
+      for (const asp of aSamples) {
+        const gMin = Math.min(
+          sampleTerrainHeight(route, asp.pos.x, asp.pos.z),
+          sampleTerrainHeight(route, asp.pos.x + asp.flatRight.x * 5, asp.pos.z + asp.flatRight.z * 5),
+          sampleTerrainHeight(route, asp.pos.x - asp.flatRight.x * 5, asp.pos.z - asp.flatRight.z * 5),
+        );
+        maxGap = Math.max(maxGap, asp.pos.y - gMin);
+      }
+      const wallDrop = Math.max(18, maxGap + 12);
+      const wallHalfBot = Math.min(7.5, 3.0 + wallDrop * 0.08);
+      vBatch.add(
+        buildBridgeRibbon(aSamples, [[-wallHalfBot, -wallDrop, 0], [-2.95, -0.5, 0.25], [2.95, -0.5, 0.75], [wallHalfBot, -wallDrop, 1]], aS0, aS1),
+        stoneMat,
+      );
+      vBatch.add(
+        buildBridgeRibbon(aSamples, [[-2.95, -1.75, 0], [-2.95, -0.5, 0.2], [2.95, -0.5, 0.8], [2.95, -1.75, 1]], aS0, aS1),
+        stoneCapMat,
+      );
+      vBatch.add(
+        buildBridgeRibbon(aSamples, [[-2.95, -0.52, 0], [-2.95, 0.96, 0.35], [-2.35, 0.96, 0.55], [-2.35, -0.2, 1]], aS0, aS1),
+        stoneMat,
+      );
+      vBatch.add(
+        buildBridgeRibbon(aSamples, [[2.35, -0.2, 0], [2.35, 0.96, 0.35], [2.95, 0.96, 0.55], [2.95, -0.52, 1]], aS0, aS1),
+        stoneMat,
+      );
+
+      // Stepped masonry abutment end pier framing each bridge transition
+      const endSp = route.sampleAtS(endS);
+      const endGY = Math.min(
+        sampleTerrainHeight(route, endSp.pos.x, endSp.pos.z),
+        sampleTerrainHeight(route, endSp.pos.x + endSp.flatRight.x * 4, endSp.pos.z + endSp.flatRight.z * 4),
+        sampleTerrainHeight(route, endSp.pos.x - endSp.flatRight.x * 4, endSp.pos.z - endSp.flatRight.z * 4),
+      );
+      const endH = Math.max(v.depth + 16, endSp.pos.y - endGY + 14);
+      const endBasis = new THREE.Matrix4().makeBasis(endSp.flatRight, WORLD_UP, endSp.tan.clone().negate());
+      const endQuat = new THREE.Quaternion().setFromRotationMatrix(endBasis);
+      const abutmentPier = new THREE.Mesh(new THREE.BoxGeometry(deckW + 2.4, endH, 6.2), stoneMat);
+      abutmentPier.quaternion.copy(endQuat);
+      abutmentPier.position.set(endSp.pos.x, endSp.pos.y - endH * 0.5 - 0.65, endSp.pos.z);
+      vBatch.addMesh(abutmentPier);
+      const abutmentCap = new THREE.Mesh(new THREE.BoxGeometry(deckW + 2.8, 0.55, 6.6), stoneCapMat);
+      abutmentCap.quaternion.copy(endQuat);
+      abutmentCap.position.set(endSp.pos.x, endSp.pos.y - 0.48, endSp.pos.z);
+      vBatch.addMesh(abutmentCap);
+    }
+
     for (let i = 0; i <= v.arches; i++) {
       const sPier = v.sStart + i * spanLen;
       const smp = route.sampleAtS(sPier);
-      const pierH = v.depth + 14;
+      const gY = Math.min(
+        sampleTerrainHeight(route, smp.pos.x, smp.pos.z),
+        sampleTerrainHeight(route, smp.pos.x + smp.flatRight.x * 3, smp.pos.z + smp.flatRight.z * 3),
+        sampleTerrainHeight(route, smp.pos.x - smp.flatRight.x * 3, smp.pos.z - smp.flatRight.z * 3),
+      );
+      const pierH = Math.max(v.depth + 14, smp.pos.y - gY + 12);
       const pier = new THREE.Mesh(new THREE.BoxGeometry(deckW + 1.15, pierH, 4.4), stoneMat);
       const basis = new THREE.Matrix4().makeBasis(smp.flatRight, WORLD_UP, smp.tan.clone().negate());
       pier.quaternion.setFromRotationMatrix(basis);
@@ -162,6 +233,20 @@ export function buildStructures(route: RouteData, textures: WorldTextures): Stru
       collar.quaternion.copy(pier.quaternion);
       collar.position.set(smp.pos.x, smp.pos.y - 7.5, smp.pos.z);
       vBatch.addMesh(collar);
+
+      // Deck stringcourse coping & twin parapet refuge pilasters above every pier
+      const stringCourse = new THREE.Mesh(new THREE.BoxGeometry(deckW + 1.55, 0.38, 4.8), stoneCapMat);
+      stringCourse.quaternion.copy(pier.quaternion);
+      stringCourse.position.set(smp.pos.x, smp.pos.y - 0.46, smp.pos.z);
+      vBatch.addMesh(stringCourse);
+      for (const side of [-1, 1]) {
+        const pil = new THREE.Mesh(new THREE.BoxGeometry(0.78, 1.18, 1.25), stoneCapMat);
+        pil.quaternion.copy(pier.quaternion);
+        pil.position.copy(smp.pos)
+          .addScaledVector(smp.flatRight, side * 2.65)
+          .addScaledVector(WORLD_UP, 0.52);
+        vBatch.addMesh(pil);
+      }
 
       if (i < v.arches) {
         const a0 = route.sampleAtS(sPier);
@@ -187,6 +272,7 @@ export function buildStructures(route: RouteData, textures: WorldTextures): Stru
         archMesh.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(dir, WORLD_UP, rightV));
         archMesh.position.set(midP.x, midP.y - 0.65, midP.z);
         vBatch.addMesh(archMesh);
+        archGeo.dispose();
       }
     }
 
@@ -260,6 +346,15 @@ export function buildStructures(route: RouteData, textures: WorldTextures): Stru
       const wallGeo = new THREE.ExtrudeGeometry(shape, { depth: 2.2, bevelEnabled: false, curveSegments: 16 });
       wallGeo.translate(0, 0, -1.1);
       addPortalMesh(new THREE.Mesh(wallGeo, stoneMat));
+      wallGeo.dispose();
+
+      // Raised stone voussoir arch ring & protruding carved keystone
+      const voussoir = new THREE.Mesh(new THREE.TorusGeometry(3.58, 0.28, 8, 22, Math.PI), stoneCapMat);
+      voussoir.position.set(0, 3.2, 1.12);
+      addPortalMesh(voussoir);
+      const keystone = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.86, 0.44), stoneCapMat);
+      keystone.position.set(0, 6.72, 1.18);
+      addPortalMesh(keystone);
 
       const topCoping = new THREE.Mesh(new THREE.BoxGeometry(15.2, 0.75, 2.7), stoneCapMat);
       topCoping.position.set(0, 8.95, 0);
@@ -270,33 +365,52 @@ export function buildStructures(route: RouteData, textures: WorldTextures): Stru
         wing.position.set(side * 6.2, 1.8, 3.2);
         wing.rotation.y = side * 0.42;
         addPortalMesh(wing);
+
+        // Stone coping cap crowning each splayed wing wall
+        const wingCap = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.38, 7.8), stoneCapMat);
+        wingCap.position.set(side * 6.2, 4.55, 3.2);
+        wingCap.rotation.y = side * 0.42;
+        addPortalMesh(wingCap);
+
+        // Stepped flanking corner pilasters framing the masonry headwall
+        const pilBase = new THREE.Mesh(new THREE.BoxGeometry(1.45, 2.4, 0.85), stoneCapMat);
+        pilBase.position.set(side * 6.75, 0.4, 1.05);
+        const pilShaft = new THREE.Mesh(new THREE.BoxGeometry(1.15, 6.8, 0.56), stoneMat);
+        pilShaft.position.set(side * 6.75, 4.9, 1.05);
+        const pilCap = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.48, 0.78), stoneCapMat);
+        pilCap.position.set(side * 6.75, 8.42, 1.08);
+        addPortalMesh(pilBase);
+        addPortalMesh(pilShaft);
+        addPortalMesh(pilCap);
       }
 
       const plaque = new THREE.Mesh(
-        new THREE.PlaneGeometry(4.8, 1.35),
+        new THREE.PlaneGeometry(4.8, 1.18),
         new THREE.MeshStandardMaterial({ map: makeSignTexture(portalInfo.label, portalInfo.sub, '#cbc0a8', '#251e16', '#5c5244'), roughness: 0.75 })
       );
-      plaque.position.set(0, 7.4, 1.15);
+      plaque.position.set(0, 7.94, 1.15);
       plaque.updateMatrix();
       plaque.applyMatrix4(pMat);
       tGroup.add(plaque);
 
+      // Tucked strictly behind masonry headwall (frontZ <= -1.1) so zero black backing protrudes
       const collarShape = new THREE.Shape();
-      collarShape.moveTo(-12.5, -1.2);
-      collarShape.lineTo(12.5, -1.2);
-      collarShape.lineTo(12.5, 11.8);
-      collarShape.lineTo(-12.5, 11.8);
+      collarShape.moveTo(-PORTAL_COLLAR_BOUNDS.halfWidth, -1.0);
+      collarShape.lineTo(PORTAL_COLLAR_BOUNDS.halfWidth, -1.0);
+      collarShape.lineTo(PORTAL_COLLAR_BOUNDS.halfWidth, PORTAL_COLLAR_BOUNDS.maxY);
+      collarShape.lineTo(-PORTAL_COLLAR_BOUNDS.halfWidth, PORTAL_COLLAR_BOUNDS.maxY);
       collarShape.closePath();
       const collarHole = new THREE.Path();
-      collarHole.moveTo(-3.45, -1.2);
+      collarHole.moveTo(-3.45, -1.0);
       collarHole.lineTo(-3.45, 3.2);
       collarHole.absarc(0, 3.2, 3.45, Math.PI, 0, true);
-      collarHole.lineTo(3.45, -1.2);
+      collarHole.lineTo(3.45, -1.0);
       collarHole.closePath();
       collarShape.holes.push(collarHole);
       const collarGeo = new THREE.ExtrudeGeometry(collarShape, { depth: 22, bevelEnabled: false, curveSegments: 16 });
-      collarGeo.translate(0, 0, -22.5);
+      collarGeo.translate(0, 0, PORTAL_COLLAR_BOUNDS.frontZ - 22);
       addPortalMesh(new THREE.Mesh(collarGeo, tunnelMat));
+      collarGeo.dispose();
     }
 
     const tLampMat = new THREE.MeshBasicMaterial({ color: 0xffb35c });
