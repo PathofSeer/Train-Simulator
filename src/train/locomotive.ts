@@ -207,14 +207,15 @@ export function buildLocomotive(textures: WorldTextures): LocomotiveRig {
     normalMap: textures.locoGreen.normalMap,
     roughnessMap: textures.locoGreen.roughnessMap,
     color: 0x1e4d33,
-    roughness: 0.44,
+    roughness: 1.0,
     metalness: 0.22,
   });
   const ironMat = new THREE.MeshStandardMaterial({
     map: textures.castIron.map,
     normalMap: textures.castIron.normalMap,
     roughnessMap: textures.castIron.roughnessMap,
-    roughness: 0.60,
+    normalScale: new THREE.Vector2(0.55, 0.55),
+    roughness: 1.0,
     metalness: 0.68,
   });
   const steelMat = new THREE.MeshStandardMaterial({
@@ -231,7 +232,7 @@ export function buildLocomotive(textures: WorldTextures): LocomotiveRig {
     map: textures.agedBrass.map,
     normalMap: textures.agedBrass.normalMap,
     roughnessMap: textures.agedBrass.roughnessMap,
-    roughness: 0.28,
+    roughness: 1.0,
     metalness: 0.90,
   });
   const copperMat = new THREE.MeshStandardMaterial({

@@ -182,20 +182,24 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
   const woodMat = new THREE.MeshStandardMaterial({
     map: textures.cabMahogany.map,
     normalMap: textures.cabMahogany.normalMap,
+    roughnessMap: textures.cabMahogany.roughnessMap,
     emissive: 0x261207,
     emissiveIntensity: 0.35,
-    roughness: 0.54,
+    roughness: 1.0,
     metalness: 0.06,
   });
   const ironMat = new THREE.MeshStandardMaterial({
     map: textures.castIron.map,
     normalMap: textures.castIron.normalMap,
-    roughness: 0.62,
+    roughnessMap: textures.castIron.roughnessMap,
+    roughness: 1.0,
     metalness: 0.60,
   });
   const brassMat = new THREE.MeshStandardMaterial({
     map: textures.agedBrass.map,
-    roughness: 0.28,
+    normalMap: textures.agedBrass.normalMap,
+    roughnessMap: textures.agedBrass.roughnessMap,
+    roughness: 1.0,
     metalness: 0.88,
   });
   const copperMat = new THREE.MeshStandardMaterial({
@@ -207,9 +211,10 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
   const coalMat = new THREE.MeshStandardMaterial({
     map: textures.coalPile.map,
     normalMap: textures.coalPile.normalMap,
+    roughnessMap: textures.coalPile.roughnessMap,
     emissive: 0xff5a12,
     emissiveIntensity: 1.5,
-    roughness: 0.9,
+    roughness: 1.0,
   });
 
   const staticBatch = new StaticMeshBatcher();

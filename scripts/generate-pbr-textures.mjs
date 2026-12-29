@@ -50,6 +50,26 @@ function savePNG(filename, size, rgb) {
   return png.length;
 }
 
+function saveGrayPNG(filename, size, gray) {
+  const raw = Buffer.alloc((size + 1) * size);
+  for (let y = 0; y < size; y++) {
+    const rowOff = y * (size + 1);
+    raw[rowOff] = 0;
+    gray.copy(raw, rowOff + 1, y * size, (y + 1) * size);
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(size, 0);
+  ihdr.writeUInt32BE(size, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 0; // Grayscale
+  const idat = zlib.deflateSync(raw, { level: 6 });
+  const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  const png = Buffer.concat([sig, chunk('IHDR', ihdr), chunk('IDAT', idat), chunk('IEND', Buffer.alloc(0))]);
+  const full = path.join(OUT_DIR, filename);
+  fs.writeFileSync(full, png);
+  return png.length;
+}
+
 // ---- Periodic tileable value noise ----
 function hash2(ix, iy, seed) {
   let n = (ix * 374761393 + iy * 668265263 + seed * 1442695041) | 0;
@@ -92,53 +112,58 @@ function tileFbm(u, v, baseFreq, octaves, seed) {
 const clamp255 = (x) => Math.max(0, Math.min(255, Math.round(x)));
 const lerp = (a, b, t) => a + (b - a) * t;
 
-function buildSet(name, size, strength, sampleFn) {
+function buildSet(name, size, strength, sampleFn, outputs = { normal: true, roughness: true }) {
+  const writeNormal = outputs.normal !== false;
+  const writeRough = outputs.roughness !== false;
   const albedo = Buffer.alloc(size * size * 3);
-  const rough = Buffer.alloc(size * size * 3);
-  const height = new Float32Array(size * size);
+  const rough = writeRough ? Buffer.alloc(size * size) : null;
+  const height = writeNormal ? new Float32Array(size * size) : null;
 
   for (let y = 0; y < size; y++) {
     const v = y / size;
     for (let x = 0; x < size; x++) {
       const u = x / size;
       const s = sampleFn(u, v);
-      const i = (y * size + x) * 3;
+      const pIdx = y * size + x;
+      const i = pIdx * 3;
       albedo[i] = clamp255(s.r);
       albedo[i + 1] = clamp255(s.g);
       albedo[i + 2] = clamp255(s.b);
-      const rv = clamp255(s.rough * 255);
-      rough[i] = rv;
-      rough[i + 1] = rv;
-      rough[i + 2] = rv;
-      height[y * size + x] = s.h;
-    }
-  }
-
-  // Tangent-space normal map from wrapped central differences
-  const normal = Buffer.alloc(size * size * 3);
-  for (let y = 0; y < size; y++) {
-    const ym = (y - 1 + size) % size;
-    const yp = (y + 1) % size;
-    for (let x = 0; x < size; x++) {
-      const xm = (x - 1 + size) % size;
-      const xp = (x + 1) % size;
-      const dx = (height[y * size + xp] - height[y * size + xm]) * strength;
-      const dy = (height[yp * size + x] - height[ym * size + x]) * strength;
-      const nx = -dx;
-      const ny = -dy;
-      const nz = 1.0;
-      const len = Math.hypot(nx, ny, nz);
-      const i = (y * size + x) * 3;
-      normal[i] = clamp255(((nx / len) * 0.5 + 0.5) * 255);
-      normal[i + 1] = clamp255(((ny / len) * 0.5 + 0.5) * 255);
-      normal[i + 2] = clamp255(((nz / len) * 0.5 + 0.5) * 255);
+      if (rough) rough[pIdx] = clamp255(s.rough * 255);
+      if (height) height[pIdx] = s.h;
     }
   }
 
   const aBytes = savePNG(`${name}_albedo.png`, size, albedo);
-  const nBytes = savePNG(`${name}_normal.png`, size, normal);
-  const rBytes = savePNG(`${name}_roughness.png`, size, rough);
-  console.log(`Generated ${name}: albedo=${(aBytes/1024).toFixed(1)}KB normal=${(nBytes/1024).toFixed(1)}KB rough=${(rBytes/1024).toFixed(1)}KB`);
+  let nBytes = 0;
+  if (writeNormal && height) {
+    // OpenGL (+Y up) tangent-space normal map from wrapped central differences
+    const normal = Buffer.alloc(size * size * 3);
+    for (let y = 0; y < size; y++) {
+      const ym = (y - 1 + size) % size;
+      const yp = (y + 1) % size;
+      for (let x = 0; x < size; x++) {
+        const xm = (x - 1 + size) % size;
+        const xp = (x + 1) % size;
+        const dx = (height[y * size + xp] - height[y * size + xm]) * strength;
+        const dy = (height[yp * size + x] - height[ym * size + x]) * strength;
+        const nx = -dx;
+        const ny = dy;
+        const nz = 1.0;
+        const len = Math.hypot(nx, ny, nz);
+        const i = (y * size + x) * 3;
+        normal[i] = clamp255(((nx / len) * 0.5 + 0.5) * 255);
+        normal[i + 1] = clamp255(((ny / len) * 0.5 + 0.5) * 255);
+        normal[i + 2] = clamp255(((nz / len) * 0.5 + 0.5) * 255);
+      }
+    }
+    nBytes = savePNG(`${name}_normal.png`, size, normal);
+  }
+  let rBytes = 0;
+  if (writeRough && rough) {
+    rBytes = saveGrayPNG(`${name}_roughness.png`, size, rough);
+  }
+  console.log(`Generated ${name}: albedo=${(aBytes/1024).toFixed(1)}KB normal=${nBytes ? (nBytes/1024).toFixed(1)+'KB' : 'skip'} rough=${rBytes ? (rBytes/1024).toFixed(1)+'KB' : 'skip'}`);
 }
 
 const SIZE = 512;
@@ -153,7 +178,7 @@ buildSet('grass_meadow', SIZE, 4.2, (u, v) => {
   const g = lerp(82, 134, macro * 0.55 + tuft * 0.45);
   const b = lerp(34, 62, macro * 0.6 + blade * 0.3);
   return { r, g, b, h, rough: lerp(0.84, 0.98, 1 - blade * 0.35) };
-});
+}, { normal: false, roughness: false });
 
 // 2. Peat Moor & Purple-Bronze Heather
 buildSet('peat_moor', SIZE, 5.5, (u, v) => {
@@ -173,7 +198,7 @@ buildSet('peat_moor', SIZE, 5.5, (u, v) => {
     h: n1 * 0.45 + n2 * 0.55,
     rough: lerp(0.88, 0.99, n2),
   };
-});
+}, { normal: false, roughness: false });
 
 // 3. Weathered Scottish Granite Rock
 buildSet('granite_rock', SIZE, 9.5, (u, v) => {
@@ -189,7 +214,7 @@ buildSet('granite_rock', SIZE, 9.5, (u, v) => {
     h,
     rough: lerp(0.68, 0.96, 1 - speck * 0.3),
   };
-});
+}, { normal: true, roughness: false });
 
 // 4. Wind-Rippled Alpine Snow
 buildSet('snow_alpine', SIZE, 3.2, (u, v) => {
@@ -205,7 +230,7 @@ buildSet('snow_alpine', SIZE, 3.2, (u, v) => {
     h,
     rough: lerp(0.55, 0.88, 1 - sparkle * 0.4),
   };
-});
+}, { normal: false, roughness: false });
 
 // Periodic tileable Worley/Voronoi (returns edge distance f2 - f1 and cell ID)
 function tileWorley(u, v, freq, seed) {
@@ -338,7 +363,7 @@ buildSet('loco_green', SIZE, 6.2, (u, v) => {
 });
 
 // 9. Oily Hammered Dark Cast Iron (smokebox, cylinders, backhead, firebox doors)
-buildSet('cast_iron', SIZE, 7.8, (u, v) => {
+buildSet('cast_iron', SIZE, 5.4, (u, v) => {
   const pit = tileFbm(u, v, 14, 4, 701);
   const grain = tileNoise(u, v, 128, 727);
   const sheen = tileFbm(u, v, 6, 3, 743);
@@ -349,7 +374,7 @@ buildSet('cast_iron', SIZE, 7.8, (u, v) => {
     g: base * 0.99,
     b: base * 0.96,
     h,
-    rough: lerp(0.38, 0.84, 1 - sheen * 0.55),
+    rough: lerp(0.50, 0.88, 1 - sheen * 0.55),
   };
 });
 
