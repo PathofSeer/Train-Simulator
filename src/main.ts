@@ -125,6 +125,11 @@ class HighlandSteamApp implements GameLifecycle {
   private prevPoseWheelAngle = 0;
   private prevPoseWheelTravel = 0;
   private prevPoseCabSway = 0;
+  private prevSlipActive = false;
+  private prevSafetyValve = false;
+  private prevFusibleBlown = false;
+  private prevBrakePipePSI = 90;
+  private readonly captionCooldowns = new Map<string, number>();
   private rafId: number | null = null;
   private destroyed = false;
   private loaderTimer: number | null = null;
@@ -720,6 +725,9 @@ class HighlandSteamApp implements GameLifecycle {
         },
         onEmergency: () => {
           this.controls.triggerEmergencyBrake(!this.controls.emergencyBrake);
+          if (this.controls.emergencyBrake) {
+            this.triggerSoundCaption('brake_hiss', '[Heavy Air Brake Exhaust — E-Stop]', 4);
+          }
           this.operations.showToast(
             this.controls.emergencyBrake ? 'EMERGENCY BRAKE APPLIED!' : 'Emergency brake released.',
             this.controls.emergencyBrake ? 'bad' : 'info',
@@ -758,6 +766,14 @@ class HighlandSteamApp implements GameLifecycle {
         this.operations.showToast('Firebox doors open — tap again to shovel coal!', 'info', 2.4);
       }
     }
+  }
+
+  private triggerSoundCaption(key: string, text: string, cooldownSec: number): void {
+    const now = performance.now();
+    const last = this.captionCooldowns.get(key) ?? -Infinity;
+    if (now - last < cooldownSec * 1000) return;
+    this.captionCooldowns.set(key, now);
+    this.hud.showSoundCaption(text);
   }
 
   private sayCallum(line: string): void {
@@ -1041,6 +1057,7 @@ class HighlandSteamApp implements GameLifecycle {
       (sigId) => {
         this.controls.triggerEmergencyBrake(true);
         this.session.activeLevelRunner?.recordSpad(sigId);
+        this.triggerSoundCaption('spad', '[SPAD ALARM — Emergency Brake!]', 2);
       },
       () => { this.controls.easyLever = 0; this.controls.regulator = 0; this.controls.easySetBack = false; },
       () => { this.controls.easySetBack = false; },
@@ -1053,6 +1070,44 @@ class HighlandSteamApp implements GameLifecycle {
     }
 
     if (!this.isPaused) {
+      const pst = this.physics.state;
+      if (pst.slipActive && !this.prevSlipActive) {
+        this.triggerSoundCaption('slip', '[Wheelslip — Driving Wheels Spinning]', 4);
+      }
+      if (pst.safetyValveActive && !this.prevSafetyValve) {
+        this.triggerSoundCaption('safety', '[Safety Valve Blowing Off]', 5);
+      }
+      if (pst.fusiblePlugBlown && !this.prevFusibleBlown) {
+        this.triggerSoundCaption('fusible', '[FUSIBLE PLUG BLOWN — Crown Sheet Dry!]', 6);
+      }
+      const pipeDropRate = dt > 0 ? (this.prevBrakePipePSI - pst.brakePipePSI) / dt : 0;
+      if (pipeDropRate > 12) {
+        this.triggerSoundCaption('brake_hiss', '[Heavy Air Brake Exhaust]', 4);
+      }
+      this.prevSlipActive = pst.slipActive;
+      this.prevSafetyValve = pst.safetyValveActive;
+      this.prevFusibleBlown = pst.fusiblePlugBlown;
+      this.prevBrakePipePSI = pst.brakePipePSI;
+
+      // One-time Driver Mode contextual tips (persisted in v2 seenPrompts)
+      if (this.controls.mode === 'driver' && !this.session.lastLevelSnap?.activePrompt) {
+        const tipOnce = (id: string, msg: string) => {
+          if (this.session.seenPrompts.has(id)) return false;
+          this.session.persistPromptSeen(id);
+          this.operations.showToast(msg, 'info', 5.5);
+          return true;
+        };
+        if (pst.absSpeedMPH > 18 && pst.effReverser > 0.52) {
+          tipOnce('drv_cutoff', 'Driver Tip: Notch reverser back (T) near 25–35% to save steam at cruise.');
+        } else if (pst.coalBed < 52 && this.callum.mode !== 'assisting') {
+          tipOnce('drv_fire', 'Driver Tip: Tap Shovel (F) when coal dips near 50% — avoid overfiring above 85%.');
+        } else if (pst.waterGlassPct < 38 && this.callum.mode !== 'assisting') {
+          tipOnce('drv_injector', 'Driver Tip: Open Injector (I) before sight glass drops below 25% to protect the crown sheet.');
+        } else if (pst.mainReservoirPSI < 92 || pst.brakePipePSI < 48) {
+          tipOnce('drv_air', 'Driver Tip: Release brakes early so the air compressor can recharge the train pipe.');
+        }
+      }
+
       this.callum.update(
         dt,
         this.physics,

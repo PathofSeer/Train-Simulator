@@ -3,6 +3,7 @@ import { FULL_LEVEL_CATALOG } from '../game/levels/index';
 import type { LevelDef } from '../game/levelTypes';
 import type { SeasonId, TimeOfDayPreset } from '../world/atmosphere';
 import type { WeatherPreset } from '../world/weather';
+import { escapeHtml } from '../core/html';
 
 export interface FreeRoamConditions {
   timePreset: TimeOfDayPreset;
@@ -94,12 +95,12 @@ export class LogbookModal {
         <div class="log-run-card">
           <div class="log-run-top">
             <div>
-              <strong>${lvl.title}</strong> ${medalBadge} ${masteryBadge}
-              <div class="log-run-sub">${lvl.subtitle} • Booked ${fmtBooked(lvl.bookedTimeSec)}${bonusTxt}${bestTxt}</div>
+              <strong>${escapeHtml(lvl.title)}</strong> ${medalBadge} ${masteryBadge}
+              <div class="log-run-sub">${escapeHtml(lvl.subtitle)} • Booked ${fmtBooked(lvl.bookedTimeSec)}${bonusTxt}${bestTxt}</div>
             </div>
-            <button class="brass-btn active" data-level="${lvl.id}" type="button">Start Level</button>
+            <button class="brass-btn active" data-level="${escapeHtml(lvl.id)}" type="button">Start Level</button>
           </div>
-          <p class="log-run-desc">${lvl.briefing}</p>
+          <p class="log-run-desc">${escapeHtml(lvl.briefing)}</p>
         </div>
       `;
     }).join('');
@@ -117,7 +118,7 @@ export class LogbookModal {
       const weights: string[] = [];
       if (r.smoothWeight && r.smoothWeight !== 1) weights.push(`${r.smoothWeight}× Comfort`);
       if (r.punctualityWeight && r.punctualityWeight !== 1) weights.push(`${r.punctualityWeight}× Punctuality`);
-      const weightBadges = weights.map((w) => `<span class="medal-tag silver">${w}</span>`).join(' ');
+      const weightBadges = weights.map((w) => `<span class="medal-tag silver">${escapeHtml(w)}</span>`).join(' ');
       const freeCondHtml = r.id === 'free'
         ? `
           <div class="free-cond-bar">
@@ -147,19 +148,19 @@ export class LogbookModal {
         <div class="log-run-card">
           <div class="log-run-top">
             <div>
-              <strong>${r.title}</strong> ${medalBadge} ${masteryBadge} ${weightBadges}
-              <div class="log-run-sub">${r.subtitle} • ${r.massTons}t${bonusTxt}${bestTxt}</div>
+              <strong>${escapeHtml(r.title)}</strong> ${medalBadge} ${masteryBadge} ${weightBadges}
+              <div class="log-run-sub">${escapeHtml(r.subtitle)} • ${r.massTons}t${bonusTxt}${bestTxt}</div>
             </div>
-            <button class="brass-btn active" data-run="${r.id}" type="button">${r.id === 'free' ? 'Drive' : 'Start Run'}</button>
+            <button class="brass-btn active" data-run="${escapeHtml(r.id)}" type="button">${r.id === 'free' ? 'Drive' : 'Start Run'}</button>
           </div>
-          <p class="log-run-desc">${r.briefing}</p>
+          <p class="log-run-desc">${escapeHtml(r.briefing)}</p>
           ${freeCondHtml}
         </div>
       `;
     }).join('');
 
     const entriesHtml = save.logEntries.slice(-8).reverse()
-      .map((e) => `<li>${e}</li>`).join('');
+      .map((e) => `<li>${escapeHtml(e)}</li>`).join('');
 
     this.bodyEl.innerHTML = `
       <div class="modal-section-lbl">1936 Highland Line Legs (${FULL_LEVEL_CATALOG.length})</div>

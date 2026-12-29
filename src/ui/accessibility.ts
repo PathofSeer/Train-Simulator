@@ -78,7 +78,7 @@ export class AccessibilityModal {
     this.root.id = 'access-modal';
     this.root.className = 'brass-modal hidden';
     this.root.innerHTML = `
-      <div class="modal-card panel" style="max-width:480px;">
+      <div class="modal-card panel" style="max-width:500px;">
         <div class="modal-head">
           <div>
             <div class="modal-eyebrow">Comfort, Audio & Display</div>
@@ -86,7 +86,11 @@ export class AccessibilityModal {
           </div>
           <button id="acc-close" class="brass-btn compact" type="button">Close</button>
         </div>
-        <div class="modal-scroll" style="display:flex;flex-direction:column;gap:8px;">
+        <div class="modal-tabs" role="tablist" aria-label="Settings tabs">
+          <button id="acc-tab-settings" class="brass-btn compact active" type="button" role="tab" aria-selected="true">Settings</button>
+          <button id="acc-tab-controls" class="brass-btn compact" type="button" role="tab" aria-selected="false">Controls &amp; Gamepad</button>
+        </div>
+        <div id="acc-pane-settings" class="modal-scroll acc-pane">
           <div class="acc-row">
             <span>Graphics Quality</span>
             <select id="acc-quality" aria-label="Graphics Quality">
@@ -147,9 +151,71 @@ export class AccessibilityModal {
             <button id="acc-reset" class="brass-btn danger" type="button">Reset Career Save</button>
           </div>
         </div>
+        <div id="acc-pane-controls" class="modal-scroll acc-pane hidden">
+          <div class="ctrl-ref-card">
+            <div class="modal-section-lbl">Easy Mode (Keyboard)</div>
+            <div class="ctrl-ref-grid">
+              <span><kbd>W</kbd> / <kbd>↑</kbd></span><span>Power forward</span>
+              <span><kbd>S</kbd> / <kbd>↓</kbd></span><span>Ease back / brake</span>
+              <span><kbd>Space</kbd> / <kbd>B</kbd></span><span>Apply / release brake</span>
+              <span><kbd>H</kbd> / <kbd>X</kbd></span><span>Whistle / Sanders</span>
+            </div>
+          </div>
+          <div class="ctrl-ref-card">
+            <div class="modal-section-lbl">Driver Mode (Keyboard)</div>
+            <div class="ctrl-ref-grid">
+              <span><kbd>W</kbd> / <kbd>S</kbd></span><span>Regulator (Throttle)</span>
+              <span><kbd>R</kbd> / <kbd>T</kbd></span><span>Reverser / Cutoff</span>
+              <span><kbd>Space</kbd> / <kbd>B</kbd></span><span>Air Brake apply / release</span>
+              <span><kbd>Shift+E</kbd></span><span>Emergency Brake</span>
+              <span><kbd>C</kbd> / <kbd>V</kbd></span><span>Damper close / open</span>
+              <span><kbd>F</kbd> / <kbd>I</kbd></span><span>Shovel Coal / Injector</span>
+              <span><kbd>H</kbd> / <kbd>X</kbd></span><span>Whistle / Sanders</span>
+            </div>
+          </div>
+          <div class="ctrl-ref-card">
+            <div class="modal-section-lbl">Cameras, Cab &amp; Modals</div>
+            <div class="ctrl-ref-grid">
+              <span><kbd>1</kbd>–<kbd>5</kbd></span><span>Cab, Chase, Side, Drone, Coach</span>
+              <span><kbd>1</kbd> again</span><span>Toggle Inside Cab / Lean Out</span>
+              <span>Drag</span><span>Look around &amp; pull 3D cab levers</span>
+              <span><kbd>L</kbd> / <kbd>D</kbd> / <kbd>M</kbd></span><span>Logbook / Depot / Route Map</span>
+              <span><kbd>P</kbd> / <kbd>Esc</kbd></span><span>Photo Mode / Close modal</span>
+            </div>
+          </div>
+          <div class="ctrl-ref-card">
+            <div class="modal-section-lbl">Standard / Xbox Gamepad &amp; Touch</div>
+            <div class="ctrl-ref-grid">
+              <span><kbd>Stick</kbd> / <kbd>RT</kbd></span><span>Power / Regulator</span>
+              <span><kbd>LT</kbd> / <kbd>LB</kbd></span><span>Brake apply / release (Driver)</span>
+              <span><kbd>D-Pad ↑↓</kbd></span><span>Reverser / Cutoff (Driver)</span>
+              <span><kbd>D-Pad ←→</kbd></span><span>Damper close / open (Driver)</span>
+              <span><kbd>A</kbd> / <kbd>RB</kbd></span><span>Hold Whistle / Sanders</span>
+              <span><kbd>X</kbd> / <kbd>B</kbd></span><span>Shovel Coal / Injector (Driver)</span>
+              <span><kbd>Y</kbd></span><span>Cycle Easy / Callum / Manual</span>
+              <span>Touch</span><span>Console sliders + Inside Cab button</span>
+            </div>
+          </div>
+        </div>
       </div>
     `;
     container.appendChild(this.root);
+
+    const tabSettings = this.root.querySelector('#acc-tab-settings') as HTMLButtonElement;
+    const tabControls = this.root.querySelector('#acc-tab-controls') as HTMLButtonElement;
+    const paneSettings = this.root.querySelector('#acc-pane-settings') as HTMLElement;
+    const paneControls = this.root.querySelector('#acc-pane-controls') as HTMLElement;
+    const setTab = (which: 'settings' | 'controls') => {
+      const showSettings = which === 'settings';
+      tabSettings.classList.toggle('active', showSettings);
+      tabControls.classList.toggle('active', !showSettings);
+      tabSettings.setAttribute('aria-selected', String(showSettings));
+      tabControls.setAttribute('aria-selected', String(!showSettings));
+      paneSettings.classList.toggle('hidden', !showSettings);
+      paneControls.classList.toggle('hidden', showSettings);
+    };
+    tabSettings.addEventListener('click', () => setTab('settings'));
+    tabControls.addEventListener('click', () => setTab('controls'));
 
     this.qualitySel = this.root.querySelector('#acc-quality') as HTMLSelectElement;
     this.muteChk = this.root.querySelector('#acc-mute') as HTMLInputElement;
@@ -247,7 +313,11 @@ export class AccessibilityModal {
 
   private load(): void {
     const saved = readStorageJSON<Partial<AccessibilitySettings>>(ACC_KEY);
-    if (saved) this.settings = { ...this.settings, ...saved };
+    if (saved) {
+      this.settings = { ...this.settings, ...saved };
+    } else if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      this.settings.reducedMotion = true;
+    }
   }
 
   private save(): void {

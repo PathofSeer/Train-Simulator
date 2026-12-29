@@ -110,6 +110,9 @@ export class DrivingHud implements Disposable {
   private ttBiome: HTMLElement;
   private ttSigDot: HTMLElement;
   private ttSigText: HTMLElement;
+  private ttCDist: HTMLElement;
+  private ttCSigDot: HTMLElement;
+  private ttCSigText: HTMLElement;
   private limitPlaque: HTMLElement;
   private hudLimit: HTMLElement;
 
@@ -211,6 +214,12 @@ export class DrivingHud implements Disposable {
                 <span id="tt-pounds">£100</span>
                 <span id="tt-chev">▾</span>
               </div>
+            </div>
+            <div id="tt-collapsed-strip">
+              <span id="tt-c-dist" class="tt-v">4.14 km</span>
+              <span class="tt-c-sep">•</span>
+              <span id="tt-c-sig-dot" class="sig-dot green"></span>
+              <span id="tt-c-sig-text">Line Clear</span>
             </div>
             <div id="tt-body">
               <div class="tt-kv"><span class="tt-k">Distance</span><span id="tt-dist" class="tt-v">4.14 km</span></div>
@@ -365,6 +374,9 @@ export class DrivingHud implements Disposable {
     this.ttBiome = root.querySelector('#tt-biome')!;
     this.ttSigDot = root.querySelector('#tt-sig-dot')!;
     this.ttSigText = root.querySelector('#tt-sig-text')!;
+    this.ttCDist = root.querySelector('#tt-c-dist')!;
+    this.ttCSigDot = root.querySelector('#tt-c-sig-dot')!;
+    this.ttCSigText = root.querySelector('#tt-c-sig-text')!;
     this.limitPlaque = root.querySelector('#limit-plaque')!;
     this.hudLimit = root.querySelector('#hud-limit')!;
 
@@ -656,8 +668,11 @@ export class DrivingHud implements Disposable {
     // Timetable card
     setText(this.ttStation, ops.nextStation.name);
     setText(this.ttPounds, `£${ops.pounds}`);
-    setText(this.ttDist, formatSignedStationDistance(ops.signedDistanceToStationM));
+    const distStr = formatSignedStationDistance(ops.signedDistanceToStationM);
+    setText(this.ttDist, distStr);
+    setText(this.ttCDist, distStr);
     this.ttDist.classList.toggle('late', ops.overshootM > 0.5);
+    this.ttCDist.classList.toggle('late', ops.overshootM > 0.5);
     const dueSec = d.level ? d.level.bookedTimeSec - d.level.elapsedSec : ops.countdownSec;
     setText(this.ttTime, formatMMSS(dueSec));
     this.ttTime.classList.toggle('late', dueSec < 0);
@@ -687,7 +702,9 @@ export class DrivingHud implements Disposable {
     setText(this.ttBiome, d.biomeLabel);
 
     if (ops.upcomingSignal) {
-      setClassName(this.ttSigDot, `sig-dot ${ops.upcomingSignal.aspect}`);
+      const sigCls = `sig-dot ${ops.upcomingSignal.aspect}`;
+      setClassName(this.ttSigDot, sigCls);
+      setClassName(this.ttCSigDot, sigCls);
       const cb = this.colorblindSignals
         ? (ops.upcomingSignal.aspect === 'green' ? '[CLR] ' : ops.upcomingSignal.aspect === 'yellow' ? '[CAU] ' : '[STP] ')
         : '';
@@ -700,9 +717,13 @@ export class DrivingHud implements Disposable {
           ? `${cb}CAUTION • ${dist} m`
           : `${cb}CLEAR • ${dist} m`;
       setText(this.ttSigText, lbl);
+      setText(this.ttCSigText, lbl);
     } else {
       setClassName(this.ttSigDot, 'sig-dot green');
-      setText(this.ttSigText, this.colorblindSignals ? '[CLR] Line Clear' : 'Line Clear');
+      setClassName(this.ttCSigDot, 'sig-dot green');
+      const clrLbl = this.colorblindSignals ? '[CLR] Line Clear' : 'Line Clear';
+      setText(this.ttSigText, clrLbl);
+      setText(this.ttCSigText, clrLbl);
     }
 
     setText(this.hudLimit, String(ops.speedLimitMPH));
