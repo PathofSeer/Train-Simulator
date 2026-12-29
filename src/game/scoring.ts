@@ -1,4 +1,4 @@
-import { clamp, wrapMod } from '../world/noise';
+import { clamp, expLerpFactor, wrapMod } from '../world/noise';
 import { computeSignedStationOffset } from '../world/operationsLogic';
 import type { RouteData } from '../world/routeData';
 import type {
@@ -38,7 +38,7 @@ export class ComfortTracker {
       return this.scorePct;
     }
 
-    const alpha = Math.min(1, dt * 3.5);
+    const alpha = expLerpFactor(3.5, dt);
     this.prevEmaAccel = this.emaAccel;
     this.emaAccel += (accelMs2 - this.emaAccel) * alpha;
 

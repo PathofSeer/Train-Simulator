@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { QualityTierId } from '../config/quality';
 import type { SeasonId } from './atmosphere';
-import { clamp, lerp } from './noise';
+import { clamp, expLerpFactor, lerp } from './noise';
 
 export type WeatherPreset = 'clear' | 'mist' | 'rain' | 'snow';
 
@@ -249,7 +249,7 @@ export class WeatherSystem {
     const tSnow = st.preset === 'snow' ? 1.0 : 0.0;
     const tWind = st.preset === 'rain' ? 1.38 : st.preset === 'snow' ? 0.95 : st.preset === 'mist' ? 0.48 : 0.30;
 
-    const k = Math.min(1, dt * 1.4);
+    const k = expLerpFactor(1.4, dt);
     st.mistAmount = lerp(st.mistAmount, tMist, k);
     st.rainAmount = lerp(st.rainAmount, tRain, k);
     st.snowAmount = lerp(st.snowAmount, tSnow, k);
@@ -258,11 +258,11 @@ export class WeatherSystem {
     // Rail wetness rises quickly in rain/snow, dries slowly in clear sun
     const targetWet = clamp(st.rainAmount * 0.95 + st.snowAmount * 0.72 + st.mistAmount * 0.24, 0, 1);
     const wetRate = targetWet > st.railWetness ? 0.45 : 0.14;
-    st.railWetness = lerp(st.railWetness, targetWet, Math.min(1, dt * wetRate));
+    st.railWetness = lerp(st.railWetness, targetWet, expLerpFactor(wetRate, dt));
 
     // Snow cover accumulates steadily in Winter or during Snow weather!
     const targetSnow = clamp(Math.max(seasonSnowBias, st.snowAmount * 0.92), 0, 1);
-    st.snowCover = lerp(st.snowCover, targetSnow, Math.min(1, dt * 1.8));
+    st.snowCover = lerp(st.snowCover, targetSnow, expLerpFactor(1.8, dt));
 
     // Accumulate wrapped world-space drift offset on CPU (zero teleport when speed/wind changes)
     const windX = st.windStrength * 3.8;

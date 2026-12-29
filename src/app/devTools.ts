@@ -20,6 +20,7 @@ export interface DevToolsDeps {
   cameraRig: CameraRig;
   getFps(): number;
   onSetCameraMode(mode: CameraMode): void;
+  onAfterJump?(): void;
 }
 
 /**
@@ -61,6 +62,7 @@ export class DevTools implements Disposable {
       if (qWx) deps.weather.setPreset(qWx);
       if (qS !== null && !Number.isNaN(Number(qS))) {
         deps.physics.jumpToS(wrapMod(Number(qS), deps.route.totalLength), true);
+        deps.onAfterJump?.();
       }
       if (qCam && ['cab', 'chase', 'trackside', 'drone', 'passenger'].includes(qCam)) {
         deps.onSetCameraMode(qCam);
@@ -79,6 +81,7 @@ export class DevTools implements Disposable {
       getStats: readStats,
       setView: (sPos: number, mode?: CameraMode, yaw = 0, pitch = 0) => {
         deps.physics.jumpToS(wrapMod(sPos, deps.route.totalLength), true);
+        deps.onAfterJump?.();
         if (mode) deps.onSetCameraMode(mode);
         deps.cameraRig.lookYaw = yaw;
         deps.cameraRig.lookPitch = pitch;

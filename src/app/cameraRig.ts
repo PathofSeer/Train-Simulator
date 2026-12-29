@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { RouteData, RouteSample } from '../world/routeData';
 import type { SteamPhysicsState } from '../train/physics';
 import type { CameraMode } from '../ui/hud';
-import { clamp, wrapMod } from '../world/noise';
+import { clamp, expLerpFactor, wrapMod } from '../world/noise';
 import { sampleTerrainHeight } from '../world/terrainMath';
 
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
@@ -49,6 +49,10 @@ export class CameraRig {
   public toggleCabLeanOut(): boolean {
     this.cabLeanOut = !this.cabLeanOut;
     return this.cabLeanOut;
+  }
+
+  public get cabLeanBlendValue(): number {
+    return this.cabLeanBlend;
   }
 
   public resetChaseSmoothing(): void {
@@ -117,8 +121,10 @@ export class CameraRig {
     basisMat: THREE.Matrix4,
     phys: SteamPhysicsState,
     passengerCoachObj: THREE.Object3D,
-    reducedMotion: boolean
+    reducedMotion: boolean,
+    cabSwayPhaseOverride?: number
   ): void {
+    const swayPhase = cabSwayPhaseOverride ?? phys.cabSwayPhase;
     if (this.mode === 'cab') {
       const motionScale = reducedMotion ? 0.12 : 1.0;
       const swayAmt = Math.min(0.05, phys.absSpeedMPH * 0.001) * motionScale;
@@ -132,12 +138,12 @@ export class CameraRig {
       } else {
         this.slipPhase = 0;
       }
-      const swayX = Math.sin(phys.cabSwayPhase * 0.7) * swayAmt + slipShake;
-      const swayY = Math.abs(Math.sin(phys.cabSwayPhase * 1.4)) * swayAmt * 0.6;
+      const swayX = Math.sin(swayPhase * 0.7) * swayAmt + slipShake;
+      const swayY = Math.abs(Math.sin(swayPhase * 1.4)) * swayAmt * 0.6;
 
       // Smoothly blend between leaning out the right cab window (1) and inside cab interior (0)
       const targetLean = this.cabLeanOut ? 1 : 0;
-      this.cabLeanBlend += (targetLean - this.cabLeanBlend) * Math.min(1, dt * 8);
+      this.cabLeanBlend += (targetLean - this.cabLeanBlend) * expLerpFactor(8, dt);
       const b = this.cabLeanBlend;
 
       const isNarrowPortrait = camera.aspect < 0.85;
@@ -186,7 +192,7 @@ export class CameraRig {
         this.chaseTunnelBlend = tTunnel;
         this.chaseInitialized = true;
       } else {
-        const k = 1 - Math.exp(-5.0 * Math.max(dt, 0));
+        const k = expLerpFactor(5.0, dt);
         this.chaseYawOff += (tYaw - this.chaseYawOff) * k;
         this.chaseOrbitDist += (tDist - this.chaseOrbitDist) * k;
         this.chaseUpOff += (tUp - this.chaseUpOff) * k;

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { clamp, lerp } from './noise';
+import { clamp, expLerpFactor, lerp } from './noise';
 
 export type TimeOfDayPreset = 'dawn' | 'golden' | 'dusk' | 'night';
 export type SeasonId = 'spring' | 'summer' | 'autumn' | 'winter';
@@ -520,12 +520,12 @@ export function createAtmosphereSystem(
     state.starOpacity = skyMat.uniforms.uStarOpacity.value;
 
     // Smoothly transition seasonal tints
-    const sLerp = Math.min(1, dt * 3.5);
+    const sLerp = expLerpFactor(3.5, dt);
     const sp = SEASON_PALETTES[state.season];
     state.seasonGrassTint.lerp(targetGrass, sLerp);
     state.seasonPeatTint.lerp(targetPeat, sLerp);
     state.seasonFoliageTint.lerp(targetFoliage, sLerp);
-    state.seasonSnowBias = lerp(state.seasonSnowBias, sp.snowBias, Math.min(1, dt * 2.2));
+    state.seasonSnowBias = lerp(state.seasonSnowBias, sp.snowBias, expLerpFactor(2.2, dt));
 
     // Update procedural sky-dome cloud coverage
     skyMat.uniforms.uCloudCover.value = clamp(0.28 + overcast * 0.72, 0.25, 1.0);

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { RouteData } from '../world/routeData';
 import type { SteamPhysicsState } from '../train/physics';
-import { clamp, lerp } from '../world/noise';
+import { clamp, expLerpFactor, lerp } from '../world/noise';
 import { sampleTerrainHeight } from '../world/terrainMath';
 import { computeSignedStationOffset } from '../world/operationsLogic';
 import { StaticMeshBatcher } from '../world/geometryMerge';
@@ -463,7 +463,7 @@ export class HighlandMoments {
     // 3. Northern Lights over the Snowy Summit (15.5–17.5 km at night OR manually triggered)
     const naturalAurora = timePreset === 'night' && phys.s > 15200 && phys.s < 17800;
     const targetA = this.auroraForced || naturalAurora ? 1.0 : 0.0;
-    this.auroraLevel = lerp(this.auroraLevel, targetA, Math.min(1, dt * 1.4));
+    this.auroraLevel = lerp(this.auroraLevel, targetA, expLerpFactor(1.4, dt));
     this.state.auroraTarget = clamp(this.auroraLevel, 0, 1);
     if (!this.auroraLogged && this.auroraLevel >= 0.75) {
       this.auroraLogged = true;

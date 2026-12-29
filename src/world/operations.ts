@@ -633,12 +633,19 @@ export class RailwayOperations {
     this.applySignalVisual(sig);
   }
 
+  public stepComfort(dt: number, accelMs2: number, absSpeedMPH: number): void {
+    if (!this.scriptedMode && dt > 0) {
+      this.comfort.step(dt, accelMs2, absSpeedMPH);
+    }
+  }
+
   public update(
     dt: number,
     physics: SteamPhysics,
     onSpadEmergency: (signalId: string) => void,
     onStationComplete: () => void,
-    onStationMissed?: () => void
+    onStationMissed?: () => void,
+    comfortSteppedExternally = false
   ): OperationsTelemetry {
     const s = physics.state.s;
     const total = this.route.totalLength;
@@ -776,7 +783,7 @@ export class RailwayOperations {
     if (physics.state.distanceDrivenM > 1) {
       this.countdownSec = Math.max(-999, this.countdownSec - dt);
     }
-    if (!this.scriptedMode && dt > 0) {
+    if (!this.scriptedMode && !comfortSteppedExternally && dt > 0) {
       this.comfort.step(dt, physics.state.accelMs2, speedMPH);
     }
 

@@ -16,6 +16,17 @@ export function wrapMod(n: number, m: number): number {
   return ((n % m) + m) % m;
 }
 
+export function expLerpFactor(rate: number, dt: number): number {
+  return 1 - Math.exp(-rate * Math.max(0, dt));
+}
+
+export function lerpWrapped(prev: number, curr: number, alpha: number, period: number): number {
+  let delta = curr - prev;
+  if (delta > period * 0.5) delta -= period;
+  else if (delta < -period * 0.5) delta += period;
+  return wrapMod(prev + delta * alpha, period);
+}
+
 export class SeededRNG {
   private s: number;
   constructor(seed: number) {

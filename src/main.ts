@@ -34,7 +34,7 @@ import type { LevelDef } from './game/levelTypes';
 import type { CareerRunDef, LocoSpec, UpgradeLevels } from './career/runs';
 import { createAtmosphereSystem, type AtmosphereSystem } from './world/atmosphere';
 import { WeatherSystem } from './world/weather';
-import { clamp, wrapMod } from './world/noise';
+import { clamp, expLerpFactor, lerp, lerpWrapped, wrapMod } from './world/noise';
 import { formatMMSS } from './core/time';
 import type { GameLifecycle } from './core/lifecycle';
 import { CameraRig } from './app/cameraRig';
@@ -118,6 +118,10 @@ class HighlandSteamApp implements GameLifecycle {
   private isPaused = false;
   private reducedMotion = false;
   private physicsAccum = 0;
+  private prevPoseS = 0;
+  private prevPoseWheelAngle = 0;
+  private prevPoseWheelTravel = 0;
+  private prevPoseCabSway = 0;
   private rafId: number | null = null;
   private destroyed = false;
   private loaderTimer: number | null = null;
@@ -224,6 +228,7 @@ class HighlandSteamApp implements GameLifecycle {
 
     const startS = this.route.stations[0].s;
     this.physics = new SteamPhysics(startS);
+    this.syncPrevRenderPose();
     this.audio = new SteamAudioEngine();
     this.callum = new CallumFireman();
     this.moments = new HighlandMoments(this.route);
@@ -316,6 +321,10 @@ class HighlandSteamApp implements GameLifecycle {
       cameraRig: this.cameraRig,
       getFps: () => this.currentFps,
       onSetCameraMode: (m) => this.setCameraMode(m),
+      onAfterJump: () => {
+        this.physicsAccum = 0;
+        this.syncPrevRenderPose();
+      },
     });
 
     // Warm initial chunks around Braehead Halt before dismissing loader
@@ -731,10 +740,46 @@ class HighlandSteamApp implements GameLifecycle {
     this.weather.setQuality(id);
   }
 
+  private syncPrevRenderPose(): void {
+    const st = this.physics.state;
+    this.prevPoseS = st.s;
+    this.prevPoseWheelAngle = st.wheelAngleRad;
+    this.prevPoseWheelTravel = st.wheelTravelM;
+    this.prevPoseCabSway = st.cabSwayPhase;
+  }
+
+  private stepActiveLevelRunner(dt: number): void {
+    if (!this.session.activeLevelRunner) return;
+    this.session.lastLevelSnap = this.session.activeLevelRunner.step(dt, this.physics.state, {
+      onCallumSay: (line) => this.sayCallum(line),
+      onPromptSeen: this.session.persistPromptSeen,
+      onSignalAspect: (sigId, aspect) => this.operations.setSignalAspect(sigId, aspect),
+      onFinish: (res) => {
+        this.session.persistLevelResult(
+          res,
+          (amt) => this.operations.addPounds(amt),
+          () => { this.physics.state.waterLevel = Math.max(this.physics.state.waterLevel, 96); },
+        );
+        this.pendingNextLevel = !res.failed && !this.session.activeLevelDef?.careerRunId
+          ? getNextFullLevel(res.levelId)
+          : null;
+        const best = this.session.careerSave.bestScores[res.levelId] ?? res.total;
+        this.closeAllModals('results');
+        this.resultsModal.show(
+          this.session.activeLevelDef?.title ?? res.levelId,
+          res,
+          best,
+          this.pendingNextLevel?.title ?? null,
+        );
+      },
+    });
+  }
+
   private jumpToS(s: number, suggestedCam?: CameraMode, opts?: { isLegStart?: boolean }): void {
     const wrapped = wrapMod(s, this.route.totalLength);
     this.physics.jumpToS(wrapped, true);
     this.physicsAccum = 0;
+    this.syncPrevRenderPose();
     this.controls.easyLever = 0;
     this.controls.easySetBack = false;
     this.controls.regulator = 0;
@@ -779,6 +824,7 @@ class HighlandSteamApp implements GameLifecycle {
     const endIdx = Math.max(0, this.route.stations.findIndex((x) => x.id === level.endStationId));
     this.physics.resetForLevelStart(runner.startS);
     this.physicsAccum = 0;
+    this.syncPrevRenderPose();
     this.controls.easyLever = 0;
     this.controls.easySetBack = false;
     this.controls.regulator = 0;
@@ -809,6 +855,7 @@ class HighlandSteamApp implements GameLifecycle {
     this.structures.update(sp.pos);
     this.operations.showToast(`${level.title} — Booked ${formatMMSS(level.bookedTimeSec)}`, 'good', 4.0);
     this.sayCallum(level.briefCallout ?? `Morning, driver! ${level.title} — ${level.subtitle}. Mind the speed boards and land a smooth stop!`);
+    this.stepActiveLevelRunner(0);
     this.syncPausedState();
   }
 
@@ -880,16 +927,23 @@ class HighlandSteamApp implements GameLifecycle {
     if (!this.isPaused) {
       this.physicsAccum = Math.min(this.physicsAccum + dt, FIXED_DT * MAX_PHYSICS_SUBSTEPS);
       let substeps = 0;
-      while (this.physicsAccum >= FIXED_DT && substeps < MAX_PHYSICS_SUBSTEPS) {
+      while (this.physicsAccum >= FIXED_DT && substeps < MAX_PHYSICS_SUBSTEPS && !this.isPaused) {
+        this.syncPrevRenderPose();
         const spPre = this.route.sampleAtS(this.physics.state.s);
         this.physics.step(FIXED_DT, ctrl, spPre, this.route.totalLength, this.weather.state.railWetness, this.weather.state.snowCover);
+        this.operations.stepComfort(FIXED_DT, this.physics.state.accelMs2, this.physics.state.absSpeedMPH);
+        this.stepActiveLevelRunner(FIXED_DT);
         this.physicsAccum -= FIXED_DT;
         substeps++;
       }
-    } else {
-      this.physicsAccum = 0;
     }
     const sp = this.route.sampleAtS(this.physics.state.s);
+    const renderAlpha = clamp(this.physicsAccum / FIXED_DT, 0, 1);
+    const renderS = lerpWrapped(this.prevPoseS, this.physics.state.s, renderAlpha, this.route.totalLength);
+    const renderWheelAngle = lerp(this.prevPoseWheelAngle, this.physics.state.wheelAngleRad, renderAlpha);
+    const renderWheelTravel = lerp(this.prevPoseWheelTravel, this.physics.state.wheelTravelM, renderAlpha);
+    const renderCabSway = lerp(this.prevPoseCabSway, this.physics.state.cabSwayPhase, renderAlpha);
+    const renderSp = this.route.sampleAtS(renderS);
 
     const opsTel = this.operations.update(
       this.isPaused ? 0 : dt,
@@ -900,37 +954,12 @@ class HighlandSteamApp implements GameLifecycle {
       },
       () => { this.controls.easyLever = 0; this.controls.regulator = 0; this.controls.easySetBack = false; },
       () => { this.controls.easySetBack = false; },
+      true,
     );
     if (this.controls.easySetBack && opsTel.signedDistanceToStationM >= 0) {
       this.controls.easySetBack = false;
       this.controls.easyLever = 0;
       this.operations.showToast('Back at stop mark — Set Back disengaged.', 'info', 2.6);
-    }
-
-    if (this.session.activeLevelRunner && !this.isPaused) {
-      this.session.lastLevelSnap = this.session.activeLevelRunner.step(dt, this.physics.state, {
-        onCallumSay: (line) => this.sayCallum(line),
-        onPromptSeen: this.session.persistPromptSeen,
-        onSignalAspect: (sigId, aspect) => this.operations.setSignalAspect(sigId, aspect),
-        onFinish: (res) => {
-          this.session.persistLevelResult(
-            res,
-            (amt) => this.operations.addPounds(amt),
-            () => { this.physics.state.waterLevel = Math.max(this.physics.state.waterLevel, 96); },
-          );
-          this.pendingNextLevel = !res.failed && !this.session.activeLevelDef?.careerRunId
-            ? getNextFullLevel(res.levelId)
-            : null;
-          const best = this.session.careerSave.bestScores[res.levelId] ?? res.total;
-          this.closeAllModals('results');
-          this.resultsModal.show(
-            this.session.activeLevelDef?.title ?? res.levelId,
-            res,
-            best,
-            this.pendingNextLevel?.title ?? null,
-          );
-        },
-      });
     }
 
     if (!this.isPaused) {
@@ -962,22 +991,22 @@ class HighlandSteamApp implements GameLifecycle {
     this.atmosphere.setAuroraOpacity(mState.auroraTarget);
     this.routeMap.update(this.physics.state.s, opsTel.upcomingSignal?.aspect);
 
-    this.loco.group.position.copy(sp.pos);
-    this.tmpNegTan.copy(sp.tan).negate();
-    this.basisMat.makeBasis(sp.right, sp.up, this.tmpNegTan);
+    this.loco.group.position.copy(renderSp.pos);
+    this.tmpNegTan.copy(renderSp.tan).negate();
+    this.basisMat.makeBasis(renderSp.right, renderSp.up, this.tmpNegTan);
     this.loco.group.quaternion.setFromRotationMatrix(this.basisMat);
-    this.loco.update(this.physics.state.wheelAngleRad, this.physics.state.effReverser);
+    this.loco.update(renderWheelAngle, this.physics.state.effReverser);
     const tenderCoalPct = Math.max(22, 100 - this.physics.state.shovelCount * 1.8);
-    this.consist.update(this.physics.state.s, this.physics.state.wheelTravelM, tenderCoalPct, this.route);
+    this.consist.update(renderS, renderWheelTravel, tenderCoalPct, this.route);
 
-    this.locoVelWorld.copy(sp.tan).multiplyScalar(this.physics.state.speedMs);
+    this.locoVelWorld.copy(renderSp.tan).multiplyScalar(this.physics.state.speedMs);
     const wx = this.weather.update(
       this.isPaused ? dt * 0.25 : dt,
       this.camera.position,
       this.physics.state.speedMs,
       this.atmosphere.state.season,
       this.atmosphere.state.seasonSnowBias,
-      sp.inTunnel,
+      renderSp.inTunnel,
       this.locoVelWorld,
     );
     const atm = this.atmosphere.update(
@@ -986,16 +1015,16 @@ class HighlandSteamApp implements GameLifecycle {
       wx.rainAmount,
       wx.mistAmount,
       this.quality.fogDensity,
-      sp.inTunnel,
+      renderSp.inTunnel,
     );
 
-    const inDarkTunnel = sp.inTunnel && this.cameraRig.mode !== 'drone';
+    const inDarkTunnel = renderSp.inTunnel && this.cameraRig.mode !== 'drone';
     this.tunnelLightBlend = THREE.MathUtils.lerp(
       this.tunnelLightBlend,
       inDarkTunnel ? 1 : 0,
-      Math.min(1, dt * 4.5),
+      expLerpFactor(4.5, dt),
     );
-    const shadowTarget = this.route.sampleAtS(wrapMod(this.physics.state.s - 32, this.route.totalLength)).pos;
+    const shadowTarget = this.route.sampleAtS(wrapMod(renderS - 32, this.route.totalLength)).pos;
     this.sun.color.copy(atm.sunColor);
     this.sun.intensity = atm.sunIntensity * (1 - this.tunnelLightBlend * 0.96);
     this.sun.position.copy(shadowTarget).addScaledVector(atm.sunDir, 180);
@@ -1018,24 +1047,25 @@ class HighlandSteamApp implements GameLifecycle {
     this.track.setRailWetness(wx.railWetness);
     this.vegetation.setSeasonAndWeather(atm.seasonFoliageTint, wx.snowCover, wx.windStrength, dt);
 
-    this.cab.update(this.isPaused ? 0 : dt, this.physics.state, ctrl.sanders, ctrl.injector, ctrl.whistle, sp.inTunnel, wx.rainAmount);
-    this.steam.update(this.isPaused ? 0 : dt, this.loco, this.physics.state, ctrl.whistle, sp.inTunnel, sp.pos.y, this.locoVelWorld);
+    this.cab.update(this.isPaused ? 0 : dt, this.physics.state, ctrl.sanders, ctrl.injector, ctrl.whistle, renderSp.inTunnel, wx.rainAmount);
+    this.steam.update(this.isPaused ? 0 : dt, this.loco, this.physics.state, ctrl.whistle, renderSp.inTunnel, renderSp.pos.y, this.locoVelWorld);
 
     this.cameraRig.update(
       this.isPaused ? 0 : dt,
       this.camera,
-      sp,
+      renderSp,
       this.basisMat,
       this.physics.state,
       this.consist.getPassengerWindowObject(),
       this.reducedMotion,
+      renderCabSway,
     );
 
     if (!this.isPaused) {
       const whistlePull = this.cabWhistlePull > 0.04 ? this.cabWhistlePull : (ctrl.whistle ? 1.0 : 0);
       let dopplerRatio = 1.0;
       if (this.cameraRig.mode === 'trackside' && this.physics.state.absSpeedMPH > 0.5) {
-        this.tmpToCam.subVectors(this.camera.position, sp.pos);
+        this.tmpToCam.subVectors(this.camera.position, renderSp.pos);
         const dist = this.tmpToCam.length();
         if (dist > 1) {
           this.tmpToCam.multiplyScalar(1 / dist);
@@ -1047,12 +1077,12 @@ class HighlandSteamApp implements GameLifecycle {
         dt,
         phys: this.physics.state,
         whistlePull,
-        inTunnel: sp.inTunnel,
-        onBridge: sp.onBridge,
+        inTunnel: renderSp.inTunnel,
+        onBridge: renderSp.onBridge,
         isCabCam: this.cameraRig.mode === 'cab',
         isTracksideCam: this.cameraRig.mode === 'trackside',
-        curvature: sp.curvature,
-        elevM: sp.pos.y,
+        curvature: renderSp.curvature,
+        elevM: renderSp.pos.y,
         fireboxOpen: this.cab.isFireboxOpen(),
         sandersOn: ctrl.sanders,
         dopplerRatio,
@@ -1063,12 +1093,13 @@ class HighlandSteamApp implements GameLifecycle {
 
     const fog = this.scene.fog as THREE.FogExp2;
     const weatherFogBoost = 1 + wx.mistAmount * 0.65 + wx.rainAmount * 0.55 + wx.snowAmount * 0.72;
-    const targetDensity = sp.inTunnel && this.cameraRig.mode !== 'drone'
+    const targetDensity = renderSp.inTunnel && this.cameraRig.mode !== 'drone'
       ? 0.0085
       : atm.fogDensityBase * weatherFogBoost;
-    fog.density = THREE.MathUtils.lerp(fog.density, targetDensity, Math.min(1, dt * 3));
-    this.tmpFogColor.copy(sp.inTunnel && this.cameraRig.mode !== 'drone' ? this.tmpFogColor.setHex(0x141210) : atm.fogColor);
-    this.fogColor.lerp(this.tmpFogColor, Math.min(1, dt * 3));
+    const fogK = expLerpFactor(3, dt);
+    fog.density = THREE.MathUtils.lerp(fog.density, targetDensity, fogK);
+    this.tmpFogColor.copy(renderSp.inTunnel && this.cameraRig.mode !== 'drone' ? this.tmpFogColor.setHex(0x141210) : atm.fogColor);
+    this.fogColor.lerp(this.tmpFogColor, fogK);
     this.scene.background = this.fogColor;
     this.terrain.setFog(this.fogColor, fog.density);
     this.terrain.setAtmosphere(

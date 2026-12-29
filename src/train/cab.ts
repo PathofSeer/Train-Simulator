@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { WorldTextures } from '../world/textures';
 import type { SteamPhysicsState } from './physics';
-import { clamp, lerp } from '../world/noise';
+import { clamp, expLerpFactor, lerp } from '../world/noise';
 import { StaticMeshBatcher } from '../world/geometryMerge';
 
 export type CabControlId =
@@ -1265,7 +1265,7 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
 
     // Animated rain streaks on spectacle glass (clears inside Ben Kestrel Spiral Tunnel!)
     const targetGlass = inTunnel ? 0 : rainAmount;
-    rainGlassLevel = lerp(rainGlassLevel, targetGlass, Math.min(1, dt * (inTunnel ? 2.6 : 1.8)));
+    rainGlassLevel = lerp(rainGlassLevel, targetGlass, expLerpFactor(inTunnel ? 2.6 : 1.8, dt));
     rainGlassMat.opacity = rainGlassLevel * 0.85;
     if (rainGlassLevel > 0.02) {
       rainCtx.clearRect(0, 0, 256, 256);
@@ -1298,19 +1298,20 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
     }
 
     // Two-way sync of sculpted 3D controls with physics
-    regPivot.rotation.z = lerp(regPivot.rotation.z, lerp(0.70, -0.70, phys.effRegulator), Math.min(1, dt * 10));
-    revPivot.rotation.x = lerp(revPivot.rotation.x, (phys.effReverser / 0.75) * -0.62, Math.min(1, dt * 10));
-    brkPivot.rotation.y = lerp(brkPivot.rotation.y, lerp(-0.65, 0.85, phys.effBrakeCmd), Math.min(1, dt * 10));
-    sandPivot.position.z = lerp(sandPivot.position.z, sandersOn ? 0.78 : 0.66, Math.min(1, dt * 12));
-    dmpPivot.rotation.z = lerp(dmpPivot.rotation.z, lerp(0.55, -0.55, phys.effDamper), Math.min(1, dt * 10));
+    const k10 = expLerpFactor(10, dt);
+    regPivot.rotation.z = lerp(regPivot.rotation.z, lerp(0.70, -0.70, phys.effRegulator), k10);
+    revPivot.rotation.x = lerp(revPivot.rotation.x, (phys.effReverser / 0.75) * -0.62, k10);
+    brkPivot.rotation.y = lerp(brkPivot.rotation.y, lerp(-0.65, 0.85, phys.effBrakeCmd), k10);
+    sandPivot.position.z = lerp(sandPivot.position.z, sandersOn ? 0.78 : 0.66, expLerpFactor(12, dt));
+    dmpPivot.rotation.z = lerp(dmpPivot.rotation.z, lerp(0.55, -0.55, phys.effDamper), k10);
     if (injectorOn) injWheel.rotation.z += dt * 3.8;
     if (!whistleOn) whistlePullVis = 0;
     const whDrop = whistleOn ? Math.max(0.10, whistlePullVis * 0.18) : 0;
-    whCord.position.y = lerp(whCord.position.y, whY - whDrop, Math.min(1, dt * 18));
+    whCord.position.y = lerp(whCord.position.y, whY - whDrop, expLerpFactor(18, dt));
 
     // Hinged firebox doors & coal shovel animation
     const targetDoor = fireboxOpen ? 1.28 : 0;
-    doorAng = lerp(doorAng, targetDoor, Math.min(1, dt * 6));
+    doorAng = lerp(doorAng, targetDoor, expLerpFactor(6, dt));
     doorL.rotation.y = -doorAng;
     doorR.rotation.y = doorAng;
 
@@ -1337,12 +1338,13 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
     fireLight.intensity = (doorBoost + shovelBoost) * heatNorm * flicker;
     fireLight.distance = fireboxOpen ? 6.8 : 4.2;
 
+    const k4 = expLerpFactor(4, dt);
     const targetLamp = inTunnel ? 2.30 : 0.85;
-    cabLamp.intensity = lerp(cabLamp.intensity, targetLamp, Math.min(1, dt * 4));
+    cabLamp.intensity = lerp(cabLamp.intensity, targetLamp, k4);
     lampBulbMat.emissiveIntensity = inTunnel ? 1.8 : 0.6;
     const targetGaugeEmit = inTunnel ? 0.72 : 0.18;
     for (const fm of gaugeFaceMats) {
-      fm.emissiveIntensity = lerp(fm.emissiveIntensity, targetGaugeEmit, Math.min(1, dt * 4));
+      fm.emissiveIntensity = lerp(fm.emissiveIntensity, targetGaugeEmit, k4);
     }
 
     // Live numbered 3D analog gauges
