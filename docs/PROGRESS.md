@@ -1,8 +1,8 @@
 # Highland Steam 1936 — Progress Log
 
 ## Current Status
-- **Active phase:** Phase 13 — Hero Train Craft, PBR & Shader Truth, Sculpted Cab, Coupling & Terrain/Portal Clearance (**complete**)
-- **Next phase:** Phase 14 — World Cohesion & Route Dressing (floating hillside trees, tunnel portal collar/telegraph clearance, structure polish)
+- **Active phase:** Phase 15 — Simulation Smoothness, Zero-GC Hot Path, Memory Hygiene & Mobile Cab Toggle (**complete**)
+- **Next phase:** Post-Phase 15 / Live Cloud Run redeploy (on user request)
 
 ## Phase History
 
@@ -283,3 +283,41 @@
 - Tests 67 → 68 (sightline NDC test). Sim identical (843.0 s, 54.2/87.5 MPH). Bundle ~951 kB / ~257.6 kB gzip.
 - Screenshots: final_step_104 (lean-out), 114 (inside), 122 (mobile).
 - Manual checks: cab feel, lean-out vs inside comfort, rain on glass, whistle cord reach, audio/FPS/touch/gamepad. Live Cloud Run still serves Phase 13.
+
+### Phase 15: Simulation Smoothness, Zero-GC Hot Path, Memory Hygiene & Mobile Cab Toggle
+- **Render pose interpolation, fixed-step comfort & FPS-invariant damping** (`9c46cf0`): Exported `expLerpFactor(rate, dt)` and `lerpWrapped(prev, curr, alpha, period)` in `src/world/noise.ts`. Moved `ComfortTracker` (`stepComfort`) and `LevelRunner` stepping inside the `1/60 s` fixed-step loop (with `comfortSteppedExternally` guard in `src/world/operations.ts` and `physicsAccum` frozen when paused). Interpolated `renderS`, `renderWheelAngle`, `renderWheelTravel`, and `renderCabSway` for rendering (`loco`, `consist`, `shadowTarget`, `cameraRig`, `steam`, `audio`); added `onAfterJump` hook in `src/app/devTools.ts`; replaced linear `dt * k` smoothers with `expLerpFactor` across `cameraRig.ts`, `scoring.ts`, `weather.ts`, `atmosphere.ts`, `cab.ts`, `moments.ts`, and `main.ts` tunnel/fog blends.
+- **Mild-grade static hold, clean `accelMs2` & aligned physics defaults** (`0e46e80`): Unified `SteamPhysics` constructor and `resetForLevelStart` via `createInitialState(startS)` (`185 PSI`, `880°F`, `0.55` cutoff, `90 PSI` brake pipe). Separated `staticRollingN` from `dynamicDragN`, included `staticRollingN` in zero-speed hold (`absV <= 0.005`) and zero-crossing stop checks, and computed `accelMs2` from unclamped `rawA` (zeroed when held/stopped).
+- **Zero-GC hot path, culling & texel shadow snap** (`aa51350`): Exported `createRouteSample()` and `sampleAtSInto(s, out)` in `src/world/routeData.ts` (packed numeric spatial-hash key `(cx + 32768) * 65536 + (cz + 32768)`), switching hot-path callers in `main.ts`, `consist.ts`, `cameraRig.ts`, `scoring.ts`, `moments.ts`, and `routeMap.ts` to scratch samples. Gated `InteractiveCab.update(...)` rain/gauge canvas redraws on `isCabView`. Parented all 28 Walschaerts valve-gear meshes under `walschaerts_valve_gear` with `setValveGearVisible(visible)` (skips updates when hidden, resyncs on reveal), culled when `mode === 'cab' && !cabLeanOut && cabLeanBlendValue < 0.05`. Added `leafMat.customProgramCacheKey` in `src/world/vegetation.ts`, new `src/world/shadowSnap.ts` (`snapShadowTargetToTexelGrid`), and cached lookups in `src/game/runner.ts`.
+- **Complete GPU/UI teardown & WebGL context-loss recovery** (`6d648ce`): Exported `disposeObject3D(root, { disposeTextures, sharedTextures })` in `src/world/geometryMerge.ts` and `collectWorldTextures`/`disposeWorldTextures` in `src/world/textures.ts`. Updated `TerrainSystem.dispose()` (chunks + water planes) and `AtmosphereSystem.dispose()` (`invalidateEnvironment()`, sky, shafts). Added `dispose()` to `Weather`, `Track`, `Structures`, `Operations`, `Vegetation`, `Locomotive`, `Cab`, `Consist`, `Steam`, `Moments`, and all 6 UI modals. Added `webglcontextlost`/`webglcontextrestored` handlers and full subsystem teardown in `src/main.ts`.
+- **Mobile & touch `Inside Cab` / `Lean Out` view toggle & camera cycle fix** (`5c3c8bb`): Added `#btn-cab-view` (`Inside Cab` ↔ `Lean Out`, `aria-pressed`, `34 px` mobile portrait target) anchored `5 px` above `#hud-console` right edge in `src/ui/hud.ts` and `src/styles.css`. Updated `#btn-cam-cycle` to display the active camera label (`Cab`, `Chase`, `Side`, `Drone`, `Coach`) and hide `#btn-cab-view` outside cab mode. Fixed `onCameraCycle` in `src/main.ts` to route through `setCameraMode` (fixing drone-lock bypass and cab hover clearing), wired `photoMode` Cab toggle and keyboard toast sync with mobile-friendly phrasing.
+- **Tests & verification** *(final Phase 15 commit)*: Added `tests/phase15.test.ts` (7 headless contract tests covering mild-grade hold/breakaway & default parity, `expLerpFactor` & `ComfortTracker` rate invariance, `lerpWrapped` seam continuity, `sampleAtSInto` & packed spatial-hash parity, `snapShadowTargetToTexelGrid`, GPU disposal & `sharedTextures` preservation, `CameraRig.toggleCabLeanOut()`, and `buildLocomotive` 28-mesh `walschaerts_valve_gear` culling/resync/disposal).
+
+#### Before → After Metrics
+| Metric | Before Phase 15 (`2b5da53`) | After Phase 15 | Delta |
+| --- | ---: | ---: | ---: |
+| Automated tests (`npm test`) | `68/68` | **`75/75`** | **+7 tests** |
+| Production JS bundle (`dist/assets/index-*.js`) | `951.02 kB` (`257.55 kB` gzip) | **`958.46 kB` (`259.67 kB` gzip)** | `+7.44 kB` (`+2.12 kB` gzip) |
+| Production CSS bundle (`dist/assets/index-*.css`) | `24.57 kB` (`6.21 kB` gzip) | **`24.79 kB` (`6.25 kB` gzip)** | `+0.22 kB` (`+0.04 kB` gzip) |
+| `npm run sim` Full-Power Easy Lap | `843.0 s`, `20440.2 m`, `54.2 / 87.5 MPH`, min/max `168.0 / 190.0 PSI`, `0.0%` blow-off | **`840.7 s`, `20440.8 m`, `54.4 / 87.5 MPH`, min/max `179.3 / 195.0 PSI`, `0.0%` blow-off** | `-2.3 s` (aligned `185 PSI` start) |
+| `npm run sim` Stop 40 MPH (`280 t vs 360 t`) | `+25.4%` dist, `+26.7%` time | **`+25.4%` dist, `+26.8%` time** | `+0.1 pp` time ratio |
+| `phase4` autopilot (`glenmore_stopper`) | `93 Gold`, `309.18 s`, `stopOffsetM 4.894 m`, `100%` comfort | **`93 Gold`, `309.18 s`, `stopOffsetM 4.886 m`, `100%` comfort** | `-0.008 m` offset |
+| `phase6` `spiral_ascent` autopilot | `94 Gold`, `493 s`, `99%` comfort | **`94 Gold`, `493 s`, `100%` comfort** | **`+1%` comfort** |
+| Other `phase6` autopilots (`glenmore`, `peat_moor`, `summit`, `harbour`) | `95 / 94 / 93 / 93 Gold` (`0` SPADs) | **`95 / 94 / 93 / 93 Gold` (`0` SPADs)** | Identical |
+| Walschaerts valve-gear meshes inside cab | `28` rendered & updated every frame | **`0` rendered (`visible = false`, update skipped)** | **-28 meshes / -28 DC vs un-culled** |
+
+#### Browser Verification (`http://localhost:4173`, `0` non-audio errors)
+- **Console/WebGL:** `0` page errors, `0` WebGL/shader errors, `0` non-audio console errors (only expected sandbox HTTP `403` on 6 `/assets/audio/*.wav` files).
+- **Desktop `1280×720` (`/` and `?dev=1&s=1640&cam=cab&time=dawn&wx=mist`):** `#btn-cab-view` visible (`Inside Cab`, `aria-pressed="false"` → clicked → `Lean Out`, `aria-pressed="true"`), `#btn-cam-cycle` shows `Cab`, `#level-hud-strip` visible, zero overlap. Note on `#drawcall-badge`: leaning out showed `DC 239 • 204.2k` and stepping inside showed `DC 291 • 205.9k` (total draw calls are higher inside the cab than lean-out because the sculpted `InteractiveCab` interior enters the view frustum while `walschaerts_valve_gear`'s 28 meshes cull behind/beneath the floor; culling behavior is verified directly by the new unit test). Inside-cab `capturePage` timed out in SwiftShader software WebGL at `1280×720`, `640×360`, and `390×844`.
+- **Mobile `390×844` (`/`):** `#btn-cab-view` (`34 px` tall, `5 px` above `#hud-console`) has zero overlap with `#hud-top`, `#level-hud-strip`, banners, or `#hud-console` in both Easy Mode and Driver Mode; hides cleanly when cycling `#btn-cam-cycle` from `Cab` → `Chase`. Pre-existing tightness noted in Driver Mode `390×844` top bar where `"Driver + Callum"` sits close to the `20 MPH` plaque. (In the resized SwiftShader sandbox, `.press('Enter')` activated buttons cleanly while `.click()` did not.)
+- **Host-verified screenshots (`BROWSER_HOST_FACTS`):**
+  - `final_step_66.png` — Mobile `390×844` Driver Mode `Chase` view confirming `#btn-cam-cycle` displays `Chase` and `#btn-cab-view` is hidden cleanly.
+  - `final_step_72.png` — Mobile `390×844` Driver Mode `Cab` Lean Out view confirming crisp `#btn-cab-view` (`Inside Cab`) placement above `#hud-console`, zero overlap, `#btn-cam-cycle` displaying `Cab`, and aligned `187 PSI` / `881°F` startup state.
+
+## Manual Checks Still Needed (User — Phase 15)
+- **Audio & Web Audio mix** across chuff, whistle, firebox, rail clack, bagpipes, and mute/volume controls
+- **Driving, braking & cab ergonomics feel** (fixed-step comfort curve, mild-grade zero-speed hold, lean-out ↔ inside-cab transition smoothness, 3D cab drag/hover)
+- **Real-device frame rate & smoothness** (60 / 120 Hz desktop & mobile interpolation, shadow stability while moving, zero GC stutter)
+- **Physical mobile touch controls** (tapping `Inside Cab` / `Lean Out`, `Cab` / `Chase` cycle button, sliders, and Driver Mode top bar fit on real phones)
+- **Gamepad controls** (Driver Mode & Drone lock isolation)
+- **Redeploy note:** Live Cloud Run (`https://highland-steam-express.cloud.run/`) still serves Phase 13 (`00002-7gr`) until user requests redeploy.
+
