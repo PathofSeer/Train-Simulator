@@ -45,6 +45,14 @@ export interface RepByMedal {
   fail: number;
 }
 
+export interface MailCatcherDef {
+  id: string;
+  label: string;
+  s: number;
+  minMPH: number;
+  maxMPH: number;
+}
+
 export interface LevelDef {
   id: string;
   title: string;
@@ -63,6 +71,7 @@ export interface LevelDef {
   signals: LevelSignalDef[];
   events: LevelEventDef[];
   prompts: LevelPromptDef[];
+  mailCatchers?: MailCatcherDef[];
   medals: {
     bronze: number;
     silver: number;
@@ -111,6 +120,11 @@ export interface LevelScoreBreakdown {
   masteryTier?: 'none' | 'driver' | 'manual';
   masteryBonusPounds?: number;
   repeatMultiplier?: number;
+  saluteCount?: number;
+  saluteBonusRep?: number;
+  mailCaught?: number;
+  mailBonusPounds?: number;
+  mailBonusRep?: number;
 }
 
 export interface ResolvedSpeedZone {

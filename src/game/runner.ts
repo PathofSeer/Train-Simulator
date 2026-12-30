@@ -38,11 +38,13 @@ export interface LevelRunnerCallbacks {
   onPromptSeen(promptId: string): void;
   onFinish(result: LevelScoreBreakdown): void;
   onSignalAspect?(signalId: string, aspect: ResolvedSignal['aspect']): void;
+  onWhistleSalute?(landmarkName: string): void;
 }
 
 export interface LevelModeContext {
   controlMode: 'easy' | 'driver';
   firemanMode: 'off' | 'advisory' | 'assisting';
+  whistleHeld?: boolean;
 }
 
 export interface LevelRewardContext {
@@ -73,6 +75,7 @@ export class LevelRunner {
   public deerHit = false;
   public deerCleared = false;
   public ghostDiscovered = false;
+  public saluteCount = 0;
 
   private stopHoldSec = 0;
   private lastComfortRef = 100;
@@ -80,6 +83,8 @@ export class LevelRunner {
   private prevS: number | null = null;
   private spadSignalIds = new Set<string>();
   private calloutsDone = new Set<string>();
+  private salutedLandmarks = new Set<string>();
+  private readonly saluteLandmarks: Array<{ id: string; name: string; s: number }>;
   private seenPrompts: Set<string>;
   private activePrompt: { id: string; text: string } | null = null;
   private route: RouteData;
@@ -120,6 +125,11 @@ export class LevelRunner {
     this.deerEvt = level.events.find((e) => e.id === 'deer');
     this.hasGhostEvt = level.events.some((e) => e.id === 'ghost');
     this.slowZone = this.speedZones.find((z) => z.limitMPH > 20 && z.limitMPH <= 40);
+    this.saluteLandmarks = [
+      ...route.stations.map((st) => ({ id: `st_${st.id}`, name: st.name, s: st.s })),
+      ...route.viaducts.map((v, i) => ({ id: `v_${i}`, name: v.name, s: v.sStart })),
+      { id: 'harbour', name: 'Kestrel Harbour', s: route.landmarks.harbourS },
+    ];
   }
 
   public setSpeedBonusMPH(bonus: number): void {
@@ -141,6 +151,7 @@ export class LevelRunner {
     this.deerHit = false;
     this.deerCleared = false;
     this.ghostDiscovered = false;
+    this.saluteCount = 0;
     this.stopHoldSec = 0;
     this.lastComfortRef = 100;
     this.comfortPulseTimer = 0;
@@ -149,6 +160,7 @@ export class LevelRunner {
     this.usedEasyMode = false;
     this.usedAssistingFireman = false;
     this.spadSignalIds.clear();
+    this.salutedLandmarks.clear();
     const fresh = resolveLevelSignals(this.level, this.route);
     for (let i = 0; i < this.signals.length && i < fresh.length; i++) {
       this.signals[i].aspect = fresh[i].aspect;
@@ -309,6 +321,21 @@ export class LevelRunner {
         this.callOnce('slow_zone', `${slowZone.reason} coming up—hold her steady at ${slowZone.limitMPH} MPH.`, cb);
       }
 
+      // Highland Whistle Salutes approaching stations, viaducts, and Kestrel Harbour (+5 Rep each, optional)
+      if (this.started && modeCtx?.whistleHeld) {
+        const progressedM = wrapMod(phys.s - this.startS, total);
+        for (const lm of this.saluteLandmarks) {
+          if (this.salutedLandmarks.has(lm.id)) continue;
+          if (lm.id === `st_${this.level.startStationId}` && progressedM < 300) continue;
+          const distLm = computeSignedStationOffset(phys.s, lm.s, total);
+          if (distLm > 0 && distLm <= 180) {
+            this.salutedLandmarks.add(lm.id);
+            this.saluteCount += 1;
+            cb.onWhistleSalute?.(lm.name);
+          }
+        }
+      }
+
       // Fusible plug fail condition (crown sheet ran dry with hot fire)
       const timeAllowanceSec = this.getTimeAllowanceSec();
       const masteryTier = this.resolveMasteryTier();
@@ -331,6 +358,7 @@ export class LevelRunner {
           priorCompletions: this.priorCompletions,
           prevMedal: this.prevMedal,
           timeAllowanceSec,
+          saluteCount: this.saluteCount,
         });
         cb.onCallumSay(this.result.callumTip);
         cb.onFinish(this.result);
@@ -353,6 +381,7 @@ export class LevelRunner {
           priorCompletions: this.priorCompletions,
           prevMedal: this.prevMedal,
           timeAllowanceSec,
+          saluteCount: this.saluteCount,
         });
         cb.onCallumSay(this.result.callumTip);
         cb.onFinish(this.result);
@@ -381,6 +410,7 @@ export class LevelRunner {
             priorCompletions: this.priorCompletions,
             prevMedal: this.prevMedal,
             timeAllowanceSec,
+            saluteCount: this.saluteCount,
           });
           cb.onCallumSay(this.result.callumTip);
           cb.onFinish(this.result);

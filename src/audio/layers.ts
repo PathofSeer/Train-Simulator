@@ -388,6 +388,7 @@ export class SteamLayers {
     when = this.ctx.currentTime,
     beatIdx = 0,
     beatRateHz = 4,
+    inSweetSpot = false,
   ): void {
     const t0 = Math.max(this.ctx.currentTime, when);
     const q = ((beatIdx % 4) + 4) % 4;
@@ -397,13 +398,13 @@ export class SteamLayers {
 
     const g = this.ctx.createGain();
     const pRatio = clamp(psiRatio, 0.35, 1.25);
-    const vol = clamp((0.14 + power * 0.42 + (isSlip ? 0.16 : 0)) * pRatio * accentGain, 0.04, 0.65);
+    const vol = clamp((0.14 + power * 0.42 + (isSlip ? 0.16 : 0)) * pRatio * accentGain * (inSweetSpot ? 1.08 : 1.0), 0.04, 0.65);
     g.gain.setValueAtTime(vol, t0);
     g.gain.exponentialRampToValueAtTime(0.001, t0 + envDur);
 
     const lp = this.ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.value = 520 + power * 1450 + cutoffNorm * 580;
+    lp.frequency.value = 520 + power * 1450 + cutoffNorm * 580 + (inSweetSpot ? 380 : 0);
     g.connect(lp);
     lp.connect(this.steamBus);
 
@@ -649,14 +650,14 @@ export class SteamLayers {
         const endQ = Math.floor(phys.wheelAngleRad / HALF_PI);
         for (let q = startQ; q <= endQ && fired < 4; q++, fired++) {
           const frac = clamp((q * HALF_PI - this.prevWheelAngle) / dA, 0, 1);
-          this.playChuff(power, cutoffNorm, psiRatio, phys.slipActive, dopplerRatio, now + frac * dt, q, beatRateHz);
+          this.playChuff(power, cutoffNorm, psiRatio, phys.slipActive, dopplerRatio, now + frac * dt, q, beatRateHz, phys.inCutoffSweetSpot);
         }
       } else {
         const startQ = Math.ceil(this.prevWheelAngle / HALF_PI) - 1;
         const endQ = Math.ceil(phys.wheelAngleRad / HALF_PI);
         for (let q = startQ; q >= endQ && fired < 4; q--, fired++) {
           const frac = clamp((q * HALF_PI - this.prevWheelAngle) / dA, 0, 1);
-          this.playChuff(power, cutoffNorm, psiRatio, phys.slipActive, dopplerRatio, now + frac * dt, q, beatRateHz);
+          this.playChuff(power, cutoffNorm, psiRatio, phys.slipActive, dopplerRatio, now + frac * dt, q, beatRateHz, phys.inCutoffSweetSpot);
         }
       }
     }
@@ -695,12 +696,13 @@ export class SteamLayers {
     this.flangeOsc.frequency.setTargetAtTime((2480 + phys.absSpeedMPH * 12) * dopplerRatio, now, 0.08);
     this.flangeOsc2.frequency.setTargetAtTime((2730 + phys.absSpeedMPH * 9) * dopplerRatio, now, 0.08);
 
-    // 4. Firebox roar/crackle (louder & brighter when firebox door swings open!)
+    // 4. Firebox roar/crackle (louder & brighter when firebox door swings open or Prime Fire surges!)
     const heatNorm = clamp((phys.fireboxTempF - 250) / 850, 0.1, 1);
     const doorBoost = fireboxOpen ? 2.2 : 1.0;
-    const fVol = clamp(heatNorm * (isCabCam ? 0.14 : 0.05) * doorBoost, 0.02, 0.34);
+    const primeAudioMul = phys.primeFireSec > 0 ? 1.25 : 1.0;
+    const fVol = clamp(heatNorm * (isCabCam ? 0.14 : 0.05) * doorBoost * primeAudioMul, 0.02, 0.36);
     this.fireboxGain.gain.setTargetAtTime(fVol, now, 0.18);
-    this.fireboxFilter.frequency.setTargetAtTime(fireboxOpen ? 1850 : 620, now, 0.16);
+    this.fireboxFilter.frequency.setTargetAtTime((fireboxOpen ? 1850 : 620) + (phys.primeFireSec > 0 ? 280 : 0), now, 0.16);
 
     // 5. Exterior Highland wind & driving rain bed (scales with speed, elevation & weather)
     const windLevel = clamp((0.025 + elevM / 800 + phys.absSpeedMPH / 85 + rainAmount * 0.18) * windStrength * (isCabCam ? 0.32 : 0.95), 0.005, 0.34);

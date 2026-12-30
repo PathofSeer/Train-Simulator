@@ -1337,8 +1337,9 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
     const flicker = 0.84 + 0.16 * Math.sin(flickerT * 17.3) * Math.cos(flickerT * 11.1);
     const doorBoost = fireboxOpen ? 3.6 : 0.7;
     const shovelBoost = shovelTimer > 0 ? 1.8 : 0;
-    coalMat.emissiveIntensity = (0.7 + heatNorm * 1.9) * flicker;
-    fireLight.intensity = (doorBoost + shovelBoost) * heatNorm * flicker;
+    const primeBoost = phys.primeFireSec > 0 ? 1.28 : 1.0;
+    coalMat.emissiveIntensity = (0.7 + heatNorm * 1.9) * flicker * primeBoost;
+    fireLight.intensity = (doorBoost + shovelBoost) * heatNorm * flicker * primeBoost;
     fireLight.distance = fireboxOpen ? 6.8 : 4.2;
 
     const k4 = expLerpFactor(4, dt);

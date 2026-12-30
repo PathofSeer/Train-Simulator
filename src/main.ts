@@ -478,12 +478,15 @@ class HighlandSteamApp implements GameLifecycle {
       onShovelCoal: () => {
         this.audio.unlock();
         this.audio.playShovelCoal();
+        const prevPrime = this.physics.state.primeFireCount;
         const overfired = this.physics.shovelCoal(18);
         this.cab.triggerShovelAnimation();
         this.steam.triggerCoalSoot();
         if (overfired) {
           this.operations.showToast('Overfired! Green coal cools the bright fire — wait a few seconds.', 'warn', 3.4);
           this.sayCallum('Easy on the shovel! Wait till the bed drops below 82% so you don’t smother the bright fire.');
+        } else if (this.physics.state.primeFireCount > prevPrime) {
+          this.operations.showToast('PRIME FIRE! +Steam surge for 8 s', 'good', 2.8);
         } else {
           this.operations.showToast('Coal shovelled into firebox!', 'info', 2.2);
         }
@@ -980,6 +983,10 @@ class HighlandSteamApp implements GameLifecycle {
       onCallumSay: (line) => this.sayCallum(line),
       onPromptSeen: this.session.persistPromptSeen,
       onSignalAspect: (sigId, aspect) => this.operations.setSignalAspect(sigId, aspect),
+      onWhistleSalute: (landmark) => {
+        this.operations.showToast(`+5 Rep • Highland Salute (${landmark})!`, 'good', 2.8);
+        this.sayCallum(`Grand whistle salute for ${landmark}, driver!`);
+      },
       onFinish: (res) => {
         this.session.persistLevelResult(
           res,
@@ -1002,6 +1009,7 @@ class HighlandSteamApp implements GameLifecycle {
     }, {
       controlMode: this.controls.mode,
       firemanMode: this.callum.mode,
+      whistleHeld: this.controls.whistle,
     });
   }
 

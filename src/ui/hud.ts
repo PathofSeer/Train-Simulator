@@ -140,6 +140,7 @@ export class DrivingHud implements Disposable {
   private pillBoilerVal: HTMLElement;
   private pillBrake: HTMLElement;
   private pillBrakeVal: HTMLElement;
+  private pillFire: HTMLElement;
   private pillTempVal: HTMLElement;
   private barWater: HTMLElement;
   private barCoal: HTMLElement;
@@ -158,6 +159,7 @@ export class DrivingHud implements Disposable {
   private dmpSlider: HTMLInputElement;
   private regVal: HTMLElement;
   private revVal: HTMLElement;
+  private cutoffGroove: HTMLElement;
   private brkVal: HTMLElement;
   private dmpVal: HTMLElement;
   private btnSandersEasy: HTMLButtonElement;
@@ -294,7 +296,7 @@ export class DrivingHud implements Disposable {
             <div id="pill-brake" class="vital-pill" data-tip="Westinghouse Brake Pipe / Main Reservoir (PSI) — avoid rapid fanning or air runs low">
               <span class="vp-lbl">BRAKE</span><span id="pill-brake-val" class="vp-val">90 / R110</span>
             </div>
-            <div class="vital-pill" data-tip="Firebox Temperature (°F) — wait between shovels so green coal doesn't cool it">
+            <div id="pill-fire" class="vital-pill" data-tip="Firebox Temperature (°F) — wait between shovels so green coal doesn't cool it">
               <span class="vp-lbl">FIRE</span><span id="pill-temp-val" class="vp-val">880°F</span>
             </div>
           </div>
@@ -338,7 +340,7 @@ export class DrivingHud implements Disposable {
                 <input id="sl-reg" type="range" min="0" max="1" step="0.01" value="0" />
               </label>
               <label class="ctrl-slider rev-s" data-tip="Reverser / Cutoff (-75% rev to +75% fwd) — notch back at speed (R/T)">
-                <span class="ctrl-head"><span>Cutoff <span class="key-badge">R/T</span></span><span id="val-rev">+60%</span></span>
+                <span class="ctrl-head"><span>Cutoff <span class="key-badge">R/T</span><span id="cutoff-groove" class="groove-tag hidden">GROOVE</span></span><span id="val-rev">+60%</span></span>
                 <input id="sl-rev" type="range" min="-0.75" max="0.75" step="0.01" value="0.6" />
               </label>
               <label class="ctrl-slider brake-s" data-tip="Train Brake — realistic Westinghouse air lag (Space/B)">
@@ -404,6 +406,7 @@ export class DrivingHud implements Disposable {
     this.pillBoilerVal = root.querySelector('#pill-boiler-val')!;
     this.pillBrake = root.querySelector('#pill-brake')!;
     this.pillBrakeVal = root.querySelector('#pill-brake-val')!;
+    this.pillFire = root.querySelector('#pill-fire')!;
     this.pillTempVal = root.querySelector('#pill-temp-val')!;
     this.barWater = root.querySelector('#bar-water')!;
     this.barCoal = root.querySelector('#bar-coal')!;
@@ -422,6 +425,7 @@ export class DrivingHud implements Disposable {
     this.dmpSlider = root.querySelector('#sl-dmp') as HTMLInputElement;
     this.regVal = root.querySelector('#val-reg')!;
     this.revVal = root.querySelector('#val-rev')!;
+    this.cutoffGroove = root.querySelector('#cutoff-groove')!;
     this.brkVal = root.querySelector('#val-brk')!;
     this.dmpVal = root.querySelector('#val-dmp')!;
     this.btnSandersEasy = root.querySelector('#btn-sand-easy')!;
@@ -823,6 +827,7 @@ export class DrivingHud implements Disposable {
       this.pillTempVal,
       p.safetyValveActive ? `VENT ${Math.round(p.fireboxTempF)}°F` : `${Math.round(p.fireboxTempF)}°F`,
     );
+    this.pillFire.classList.toggle('prime-fire', p.primeFireSec > 0);
 
     const wGlassPct = Math.round(p.waterGlassPct);
     const wSloshDiff = p.waterGlassPct - p.waterLevel;
@@ -859,6 +864,9 @@ export class DrivingHud implements Disposable {
     setText(this.regVal, `${Math.round(d.regulator * 100)}%`);
     setInputValue(this.revSlider, d.reverser.toFixed(2));
     setText(this.revVal, `${d.reverser >= 0 ? '+' : ''}${Math.round(d.reverser * 100)}%`);
+    const inGroove = d.mode === 'driver' && p.inCutoffSweetSpot;
+    this.revVal.classList.toggle('groove', inGroove);
+    this.cutoffGroove.classList.toggle('hidden', !inGroove);
     setInputValue(this.brkSlider, d.brakeCmd.toFixed(2));
     setText(this.brkVal, `${Math.round(d.brakeCmd * 100)}%`);
     setInputValue(this.dmpSlider, d.damper.toFixed(2));

@@ -77,6 +77,7 @@ export interface ScoreRunInput {
   masteryTier?: 'none' | 'driver' | 'manual';
   priorCompletions?: number;
   prevMedal?: MedalId;
+  saluteCount?: number;
 }
 
 export interface LevelRewardOptions {
@@ -258,6 +259,9 @@ export function scoreLevelRun(input: ScoreRunInput): LevelScoreBreakdown {
   const weakestCategory = ratios[0][0];
   const callumTip = buildCallumTip(weakestCategory, input);
 
+  const saluteCount = Math.max(0, Math.floor(input.saluteCount ?? 0));
+  const saluteBonusRep = !input.failed ? saluteCount * 5 : 0;
+
   return {
     levelId: input.level.id,
     completed: !input.failed,
@@ -284,12 +288,14 @@ export function scoreLevelRun(input: ScoreRunInput): LevelScoreBreakdown {
     overfireCount: input.overfireCount,
     weakestCategory,
     callumTip,
-    repDelta,
+    repDelta: repDelta + saluteBonusRep,
     poundsAwarded,
     blowOffSec,
     masteryTier: input.masteryTier ?? 'none',
     masteryBonusPounds,
     repeatMultiplier,
+    saluteCount,
+    saluteBonusRep,
   };
 }
 

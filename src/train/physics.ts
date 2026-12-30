@@ -101,6 +101,24 @@ export interface SteamPhysicsState {
   overfireCount: number;
   timeSinceShovelSec: number;
   overfirePenaltySec: number;
+
+  // Positive mastery telemetry (Phase 19.2)
+  primeFireSec: number;
+  primeFireCount: number;
+  inCutoffSweetSpot: boolean;
+}
+
+/**
+ * Pure helper: returns true when Driver cutoff sits within ±10% of the speed-matched expansion curve.
+ */
+export function isInCutoffSweetSpot(
+  absSpeedMPH: number,
+  effRegulator: number,
+  effReverser: number,
+): boolean {
+  if (absSpeedMPH < 15 || effRegulator < 0.15) return false;
+  const ideal = lerp(0.58, 0.28, clamp((absSpeedMPH - 15) / 35, 0, 1));
+  return Math.abs(Math.abs(effReverser) - ideal) <= 0.10;
 }
 
 const ROTATIONAL_FACTOR = 1.08;       // Rotating wheels, rods, and bogie inertia
@@ -188,19 +206,26 @@ export class SteamPhysics {
       overfireCount: 0,
       timeSinceShovelSec: 12,
       overfirePenaltySec: 0,
+
+      primeFireSec: 0,
+      primeFireCount: 0,
+      inCutoffSweetSpot: false,
     };
   }
 
   /**
    * Shovel coal into the firebox. Well-timed firing (coal < 82% and >= 6 s since last shovel)
    * gives a light -10°F dip; overfiring smothers the bright fire (-48°F + brief heatGen penalty).
+   * Shoveling inside the glowing sweet spot (46%..72%, >= 7 s) ignites an 8 s Prime Fire surge.
    * Returns true if the shovel triggered overfiring.
    */
   public shovelCoal(amount = 18): boolean {
     const st = this.state;
+    const prevCoal = st.coalBed;
+    const prevSince = st.timeSinceShovelSec;
     const overfireThreshold = 82 - this.mods.fireboxLvl * 3;
-    const isOverfire = st.coalBed >= overfireThreshold || st.timeSinceShovelSec < 6;
-    st.coalBed = clamp(st.coalBed + amount, 0, 100);
+    const isOverfire = prevCoal >= overfireThreshold || prevSince < 6;
+    st.coalBed = clamp(prevCoal + amount, 0, 100);
     st.shovelCount += 1;
     st.timeSinceShovelSec = 0;
     if (isOverfire) {
@@ -210,6 +235,10 @@ export class SteamPhysics {
       st.overfirePenaltySec = 8.0;
     } else {
       st.fireboxTempF = Math.max(260, st.fireboxTempF - 10);
+      if (prevCoal >= 46 && prevCoal <= 72 && prevSince >= 7) {
+        st.primeFireSec = 8.0;
+        st.primeFireCount += 1;
+      }
     }
     return isOverfire;
   }
@@ -334,6 +363,8 @@ export class SteamPhysics {
     // Coal burn rate rises with damper and steam draft (tuned so ~5 min run needs <=14 timed shovels)
     st.timeSinceShovelSec += dt;
     st.overfirePenaltySec = Math.max(0, st.overfirePenaltySec - dt);
+    st.primeFireSec = Math.max(0, st.primeFireSec - dt);
+    st.inCutoffSweetSpot = isInCutoffSweetSpot(absMPH, st.effRegulator, st.effReverser);
     const fireboxMul = Math.max(0.55, 1 - this.mods.fireboxLvl * 0.14) / Math.max(0.75, this.mods.locoEffMul);
     const burnRate = (0.22 + draftBoost * 0.39) * (st.coalBed > 2 ? 1 : 0.15) * fireboxMul;
     st.coalBed = clamp(st.coalBed - burnRate * dt, 0, 100);
@@ -376,13 +407,14 @@ export class SteamPhysics {
     // Steam pressure generation minus consumption & safety valve blow-off (Larger Boiler raises threshold!)
     const safetyPsi = SAFETY_VALVE_PSI + this.mods.boilerLvl * 10;
     const overfireMul = st.overfirePenaltySec > 0 ? 0.78 : 1.0;
+    const primeFireMul = st.primeFireSec > 0 ? 1.06 : 1.0;
     if (st.fusiblePlugBlown) {
       st.coalBed = 0;
       st.fireboxTempF = lerp(st.fireboxTempF, 260, Math.min(1, dt * 1.8));
       st.boilerPSI -= 14 * dt;
       st.safetyValveActive = false;
     } else {
-      const heatGen = Math.max(0, (st.fireboxTempF - 380) / 560) * 4.2 * (1 + this.mods.boilerLvl * 0.12) * overfireMul;
+      const heatGen = Math.max(0, (st.fireboxTempF - 380) / 560) * 4.2 * (1 + this.mods.boilerLvl * 0.12) * overfireMul * primeFireMul;
       const dryPenalty = st.criticalWater ? 0.22 : st.lowWaterWarn ? 0.72 : 1.0;
       const injCool = st.effInjector ? 1.1 : 0;
       const pressureCons = steamDraw * 4.9 + injCool;
