@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { collectWorldTextures, type WorldTextures } from '../world/textures';
+import { collectWorldTextures, createContactShadowMaterial, type WorldTextures } from '../world/textures';
 import { createRouteSample, type RouteData } from '../world/routeData';
 import { wrapMod } from '../world/noise';
 import { StaticMeshBatcher, mergeNormalizedGeometries, disposeObject3D, type MergeEntry } from '../world/geometryMerge';
@@ -269,6 +269,7 @@ export function buildArticulatedConsist(textures: WorldTextures): ArticulatedCon
   const vehicles: ConsistVehicle[] = [];
   const tenderAxleSlots: AxleSlot[] = [];
   const coachAxleSlots: AxleSlot[] = [];
+  const contactShadowMat = createContactShadowMaterial(textures, 0.62);
 
   // ------------------------------------------------------------------
   // 1. Hero 6-Wheel Coal Tender (coupled directly behind cab)
@@ -398,6 +399,14 @@ export function buildArticulatedConsist(textures: WorldTextures): ArticulatedCon
 
   for (const tz of [-1.95, 0, 1.95]) {
     tenderAxleSlots.push({ vehicleIdx: 0, localY: 0.54, localZ: tz, wheelRadius: 0.54 });
+  }
+  if (contactShadowMat) {
+    const tCsGeo = new THREE.PlaneGeometry(2.85, tLen + 0.5);
+    tCsGeo.rotateX(-Math.PI / 2);
+    const tCsMesh = new THREE.Mesh(tCsGeo, contactShadowMat);
+    tCsMesh.position.set(0, 0.04, 0);
+    tCsMesh.renderOrder = 2;
+    tenderG.add(tCsMesh);
   }
   root.add(tenderG);
   vehicles.push({
@@ -637,6 +646,15 @@ export function buildArticulatedConsist(textures: WorldTextures): ArticulatedCon
       const tl = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 10), new THREE.MeshBasicMaterial({ color: 0xff3b30 }));
       tl.position.set(0, 1.66, len * 0.5 + 0.20);
       cg.add(tlHousing, tl);
+    }
+
+    if (contactShadowMat) {
+      const cCsGeo = new THREE.PlaneGeometry(2.90, len + 0.5);
+      cCsGeo.rotateX(-Math.PI / 2);
+      const cCsMesh = new THREE.Mesh(cCsGeo, contactShadowMat);
+      cCsMesh.position.set(0, 0.04, 0);
+      cCsMesh.renderOrder = 2;
+      cg.add(cCsMesh);
     }
 
     root.add(cg);

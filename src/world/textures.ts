@@ -32,6 +32,7 @@ export interface WorldTextures {
   coalPile: PBRSet;
   softSprite: THREE.CanvasTexture;
   smokeSprite: THREE.CanvasTexture;
+  contactShadow?: THREE.CanvasTexture;
 }
 
 const loader = new THREE.TextureLoader();
@@ -120,6 +121,60 @@ function makeSmokeSprite(): THREE.CanvasTexture {
   return t;
 }
 
+function makeContactShadowTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  const img = ctx.createImageData(size, size);
+  const data = img.data;
+  const smooth = (a: number, b: number, x: number) => {
+    const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+    return t * t * (3 - 2 * t);
+  };
+  for (let y = 0; y < size; y++) {
+    const v = (y + 0.5) / size;
+    const fy = smooth(0.0, 0.22, v) * smooth(1.0, 0.78, v);
+    const dy = (v - 0.5) * 2.0;
+    for (let x = 0; x < size; x++) {
+      const u = (x + 0.5) / size;
+      const fx = smooth(0.0, 0.26, u) * smooth(1.0, 0.74, u);
+      const dx = (u - 0.5) * 2.0;
+      const r = Math.hypot(dx * 0.92, dy * 0.85);
+      const cornerSoft = 1.0 - smooth(0.76, 1.18, r);
+      const alpha = Math.max(0, Math.min(1, fx * fy * cornerSoft * 0.94));
+      const i = (y * size + x) * 4;
+      data[i] = 16;
+      data[i + 1] = 11;
+      data[i + 2] = 8;
+      data[i + 3] = Math.round(alpha * 255);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = THREE.ClampToEdgeWrapping;
+  t.wrapT = THREE.ClampToEdgeWrapping;
+  return t;
+}
+
+export function createContactShadowMaterial(
+  textures: WorldTextures,
+  opacity = 0.62
+): THREE.MeshBasicMaterial | null {
+  if (!textures.contactShadow) return null;
+  return new THREE.MeshBasicMaterial({
+    map: textures.contactShadow,
+    transparent: true,
+    opacity,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -2,
+  });
+}
+
 async function loadAlbedoOnly(baseName: string, fallbackHex: string, maxAniso: number): Promise<AlbedoOnlySet> {
   const base = `${import.meta.env.BASE_URL}assets/textures/${baseName}`;
   const map = await loadTex(`${base}_albedo.png`, true, fallbackHex, maxAniso);
@@ -174,6 +229,7 @@ export async function loadWorldTextures(renderer: THREE.WebGLRenderer): Promise<
     coalPile,
     softSprite: makeSoftSprite(),
     smokeSprite: makeSmokeSprite(),
+    contactShadow: makeContactShadowTexture(),
   };
 }
 
@@ -200,6 +256,7 @@ export function collectWorldTextures(textures: WorldTextures): Set<THREE.Texture
   addSet(textures.coalPile);
   out.add(textures.softSprite);
   out.add(textures.smokeSprite);
+  if (textures.contactShadow) out.add(textures.contactShadow);
   return out;
 }
 

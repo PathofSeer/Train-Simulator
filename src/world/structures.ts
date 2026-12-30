@@ -6,7 +6,7 @@ import {
   type RouteSample,
 } from './routeData';
 import { sampleTerrainHeight } from './terrainMath';
-import { collectWorldTextures, type WorldTextures } from './textures';
+import { collectWorldTextures, createContactShadowMaterial, type WorldTextures } from './textures';
 import { StaticMeshBatcher, disposeObject3D } from './geometryMerge';
 
 export const VIADUCT_APPROACH_LEN_M = 44;
@@ -484,6 +484,8 @@ export function buildStructures(route: RouteData, textures: WorldTextures): Stru
   const caskColor = new THREE.Color().setHex(0x6e4220);
   const sackColor = new THREE.Color().setHex(0xa89268);
 
+  const contactShadowMat = createContactShadowMaterial(textures, 0.54);
+
   for (const st of route.stations) {
     const sp = route.sampleAtS(st.s);
     const sg = new THREE.Group();
@@ -785,8 +787,37 @@ export function buildStructures(route: RouteData, textures: WorldTextures): Stru
       sBatch.addMesh(sPost);
     }
 
+    if (contactShadowMat) {
+      const addAO = (w: number, d: number, x: number, y: number, z: number) => {
+        const g = new THREE.PlaneGeometry(w, d);
+        g.rotateX(-Math.PI / 2);
+        const m = new THREE.Mesh(g, contactShadowMat);
+        m.position.set(x, y, z);
+        sBatch.addMesh(m);
+      };
+      // Platform front skirt AO along track edge + rear embankment edge
+      addAO(1.8, len + 1.2, -2.15, 0.04, 0);
+      addAO(4.1, 23.0, -6.1, 1.00, 0);
+      addAO(1.9, 23.2, -7.9, 0.04, 0);
+      if (st.isWaterStop) {
+        addAO(5.2, 5.2, st.sidingSide * 6.8, 0.04, -4.0);
+      } else {
+        addAO(7.6, 15.6, st.sidingSide * 9.8, 0.04, 0);
+      }
+      if (st.id === 'glenmore_bridge' || st.id === 'pinecrest' || st.id === 'kestrel_falls') {
+        addAO(4.8, 6.6, st.sidingSide * 8.8, 0.04, 20.5);
+      }
+    }
+
     const sMeshes = sBatch.flushInto(sg, `station_${st.id}`);
-    for (const sm of sMeshes) sm.receiveShadow = true;
+    for (const sm of sMeshes) {
+      if (contactShadowMat && sm.material === contactShadowMat) {
+        sm.receiveShadow = false;
+        sm.renderOrder = 2;
+      } else {
+        sm.receiveShadow = true;
+      }
+    }
 
     const sign = new THREE.Mesh(
       new THREE.PlaneGeometry(6.2, 1.75),

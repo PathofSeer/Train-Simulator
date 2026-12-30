@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { collectWorldTextures, type WorldTextures } from '../world/textures';
+import { collectWorldTextures, createContactShadowMaterial, type WorldTextures } from '../world/textures';
 import { StaticMeshBatcher, mergeNormalizedGeometries, disposeObject3D, type MergeEntry } from '../world/geometryMerge';
 
 export interface ValveGearSide {
@@ -867,6 +867,18 @@ export function buildLocomotive(textures: WorldTextures): LocomotiveRig {
       m.castShadow = true;
       m.receiveShadow = true;
     }
+  }
+
+  // Ground-hugging contact-AO shadow for universal grounding across all quality tiers
+  const contactShadowMat = createContactShadowMaterial(textures, 0.62);
+  if (contactShadowMat) {
+    const csGeo = new THREE.PlaneGeometry(2.95, 12.2);
+    csGeo.rotateX(-Math.PI / 2);
+    const csMesh = new THREE.Mesh(csGeo, contactShadowMat);
+    csMesh.name = 'loco_contact_shadow';
+    csMesh.position.set(0, 0.04, -3.25);
+    csMesh.renderOrder = 2;
+    g.add(csMesh);
   }
 
   // ------------------------------------------------------------------
