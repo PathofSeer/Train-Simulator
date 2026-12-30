@@ -30,12 +30,28 @@ declare module 'node:fs' {
   export function readdirSync(p: string): string[];
   export function readFileSync(p: string): Uint8Array;
   export function readFileSync(p: string, encoding: 'utf8'): string;
+  export function mkdtempSync(prefix: string): string;
+  export function writeFileSync(p: string, data: string | Uint8Array): void;
+  export function rmSync(p: string, opts?: { recursive?: boolean; force?: boolean }): void;
   const fs: {
     existsSync: typeof existsSync;
     readdirSync: typeof readdirSync;
     readFileSync: typeof readFileSync;
+    mkdtempSync: typeof mkdtempSync;
+    writeFileSync: typeof writeFileSync;
+    rmSync: typeof rmSync;
   };
   export default fs;
+}
+
+declare module 'node:os' {
+  export function tmpdir(): string;
+  const os: { tmpdir: typeof tmpdir };
+  export default os;
+}
+
+declare module 'node:child_process' {
+  export function execFileSync(file: string, args?: string[], opts?: { cwd?: string; encoding?: 'utf8' }): string | Uint8Array;
 }
 
 declare module 'node:path' {
@@ -96,5 +112,6 @@ declare module '*server.mjs' {
 
 declare const process: {
   argv: string[];
+  execPath: string;
   cwd(): string;
 };

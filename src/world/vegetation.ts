@@ -71,17 +71,20 @@ export function isGroundCoverAllowed(
   if (!near.sample) {
     return { ok: false, y: groundY ?? 0, slope: slopeOverride ?? 0, biome: null, nearWater: false };
   }
-  const s = near.sample.s;
+  const ns = near.sample;
+  const s = ns.s;
   const total = route.totalLength;
+  const trackDist = Math.abs((wx - ns.pos.x) * ns.flatRight.x + (wz - ns.pos.z) * ns.flatRight.z);
   if (
-    near.sample.inTunnel ||
-    near.sample.onBridge ||
-    near.sample.bridgeDepth > 0.2 ||
-    near.sample.isStation ||
-    near.dist < GROUND_COVER_MIN_DIST_M ||
-    near.dist > GROUND_COVER_MAX_DIST_M
+    ns.inTunnel ||
+    ns.onBridge ||
+    ns.bridgeDepth > 0.2 ||
+    ns.isStation ||
+    near.dist > GROUND_COVER_MAX_DIST_M + 6.0 ||
+    trackDist < GROUND_COVER_MIN_DIST_M ||
+    trackDist > GROUND_COVER_MAX_DIST_M
   ) {
-    return { ok: false, y: groundY ?? 0, slope: slopeOverride ?? 0, biome: near.sample.biome, nearWater: false };
+    return { ok: false, y: groundY ?? 0, slope: slopeOverride ?? 0, biome: ns.biome, nearWater: false };
   }
   if (
     circularDistS(s, route.tunnel.lowerPortalS, total) < 28 ||

@@ -1,8 +1,8 @@
 # Highland Steam 1936 — Progress Log
 
 ## Current Status
-- **Active phase:** Phase 16 — Broadcast-Grade Web Audio & Mechanical Foley (**complete**)
-- **Next phase:** Phase 17 — Career Mastery, 2D UI Craft, Accessibility & Delivery Hardening
+- **Active phase:** Phase 18 — Painterly 1936 Atmosphere, Post-Processing, Grounded Shadows & World Dressing (**complete**)
+- **Next phase:** User visual/hardware-GPU review & optional follow-up polish (dry-stone wall coping continuity, hillside boulder grounding on `low`/`mobile`, goods shed masonry UV repeat)
 
 ## Phase History
 
@@ -387,6 +387,45 @@
 - **Real-device FPS, physical mobile touch (`44 px` buttons & pinch zoom), and physical gamepad** matching the new `Controls & Gamepad` Settings tab
 - **Live `v1 → v2` browser save migration check** if playing with existing `localStorage` data
 - **Redeploy note:** Live Cloud Run (`https://highland-steam-express.cloud.run/`) still serves Phase 13 (`00002-7gr`) until user requests redeploy.
+
+### Phase 18: Painterly 1936 Atmosphere, Post-Processing, Grounded Shadows & World Dressing
+- **HDR Post-Processing Pipeline (`bc4fc85`):** Zero new runtime npm deps — used Three.js built-in addons (`EffectComposer`, `RenderPass`, `UnrealBloomPass`, `ShaderPass`, `OutputPass`) routed into the existing `three` vendor chunk. Enabled on `high` & `medium` tiers ONLY (`low`/`mobile` stay direct `renderer.render()`). Added HDR `WebGLRenderTarget` (`HalfFloatType`, `samples: quality.antialias && isWebGL2 ? 4 : 0` with graceful fallback to `0`), selective bloom (`threshold: 0.86`, `strength: 0.34 → 0.44` at dusk/night/tunnel, `radius: 0.42`), `OutputPass` (single ACESFilmic + sRGB pass — confirmed `#include <tonemapping_fragment>` / `#include <colorspace_fragment>` are automatic no-ops on linear offscreen targets in `three@^0.188.0`), and single-pass `FilmGradeShader` (warm espresso vignette `0.16`, cool-slate/warm-cream split-toning `0.08`, film grain `0.018` disabled when `reducedMotion` is enabled). Added `onResize` hook in `src/app/inputBinder.ts`, wired resize/quality/context-recovery/teardown and `PhotoModeOverlay.renderFrame` → `this.render()` in `src/main.ts`, and pushed lit headlamp (`src/train/locomotive.ts`), station/lighthouse/cottage lamps (`src/world/structures.ts`), and active signal lenses (`src/world/operations.ts`) into linear HDR.
+- **Valley Height Fog, Terrain PCF Shadows & Shoreline Water Foam (`e05bc15`):** Exported pure math helpers matching GLSL in `src/world/terrainMath.ts` (`computeHeightFogFactor`, `computeShadowFrustumFade` returning `1.0` in `[0.06..0.94]` and exact `0.0` at `< 0.02` / `> 0.98`, `computeWaterShoreline`). Added per-keyframe height-fog params modulated by `mistAmount` and suppressed inside tunnel (`src/world/atmosphere.ts`). Extended `src/world/terrain.ts` with `setHeightFog`, `setShadow`, WebGL2 `sampler2DShadow` 4-tap PCF lookup (matching `three@^0.188.0` native `DepthTexture` `LessEqualCompare` format) affecting direct sun only so slate hemisphere shadows persist, and upgraded `createReflectiveWaterMesh` to `64×48` with baked static `aWaterDepth`, depth absorption (`< 1.6 m` shingle/peat vs `> 4.5 m` deep teal), animated shoreline foam (`0 < depth < 0.85`), `depthWrite: false`, and matching valley height fog. Synced `sun.shadow.updateMatrices(sun)` in `src/main.ts`.
+- **Universal Contact-AO Shadows (`41a8314`):** Added optional `contactShadow?: THREE.CanvasTexture` (`128×128` radial-box soft espresso-black canvas texture), `collectWorldTextures` protection, and `createContactShadowMaterial()` in `src/world/textures.ts` (preserving `tests/phase15.test.ts` stub compatibility). Attached ground-hugging contact-AO planes (`y = 0.04`, `depthWrite: false`, `polygonOffset`, `opacity: 0.62`) beneath the 4-6-0 loco (`2.95×12.2`), tender (`2.85×6.7`), and all 5 carriages (`2.90×(len+0.5)`). Merged station platform, building plinth, water tower/goods shed, and signal box contact-AO planes (`opacity: 0.54`) into each station's `StaticMeshBatcher` (`src/world/structures.ts`).
+- **Trackside Ground Cover & Scottish Dry-Stone Field Walls (`5fd96e9` + lateral ballast-clearance fix):** Added `GROUND_COVER_*`, `isGroundCoverAllowed()` (fixed during Task 18.6 after `tests/phase18.test.ts` caught coarse stride-2 hash distance letting cards slip within `2.4 m` of ballast — now checks perpendicular tangent distance `trackDist`), `document`-guarded `256×256` 2×2 botanical sprite sheet (purple bell heather, golden-rust bracken fern, olive sedge, damp lochside reeds), crossed-quad `InstancedMesh`es (`alphaTest: 0.42`, `DoubleSide`, GPU wind sway `'highland_groundcover_wind_v1'`, seasonal tinting) in `900 m` sectors culled at `750 m` (`high: 2800`, `medium: 1800`, `low/mobile: 800`) inside `src/world/vegetation.ts`. Added battered dry-stone field walls with coping caps (`~1.15 m` tall, terrain-conforming segments merged into station `StaticMeshBatcher` for `+0 DC`) around `braehead`, `glenmore_bridge`, and `cairn_moor` in `src/world/structures.ts` with temp geometry disposal after `flushInto`.
+- **Procedural PBR Texture Overhaul & Custom CC0 Override Support (`ee4b937`):** Upgraded `scripts/generate-pbr-textures.mjs` with periodic `warpUV`, `highFreqGrain`, and crevice AO across all 14 sets (coursed irregular 9-row Scottish ashlar/rubble masonry w/ moss drips, double-frequency `36+64` Voronoi ballast w/ feathered oil/soot/rust, domed circular rivets w/ dark halo grime on `loco_green`/`coach_crimson`/`coach_cream`, domain-warped `cab_mahogany` pores, crisp terrain micro-detail). Added `--preserve-custom`, `--out-dir=<path>`, and `--only=<list>` honoring `custom-manifest.json` and `<filename>.keep` sidecars; preserved OpenGL `+Y` normals (`const ny = dy;`), 8-bit grayscale roughness PNGs, and exact 35-PNG inventory (`12M`). Updated `ASSETS.md`.
+- **Tests & Verification:** Added `tests/phase18.test.ts` (5 unit tests covering height fog, shoreline depth/foam, shadow edge fade, ground-cover rules including perpendicular ballast clearance, and `--preserve-custom` manifest/`.keep` + PNG IHDR validation) + minimal `node:os` / `node:child_process` / `fs` write shims in `tests/node-shims.d.ts`.
+
+#### Before → After Metrics
+| Metric | Before Phase 18 (`adf63e2`) | After Phase 18 | Delta |
+| --- | ---: | ---: | --- |
+| Automated tests (`npm test`) | `87/87` | **`92/92`** (`0` failed/skipped) | **+5 tests** |
+| App JS bundle (`dist/assets/index-*.js`) | `394.81 kB` (`118.68 kB` gzip) | **`412.19 kB` (`123.85 kB` gzip)** | `+17.38 kB` (`+5.17 kB` gzip) |
+| Vendor JS chunk (`dist/assets/three-*.js`) | `595.09 kB` (`149.52 kB` gzip) | **`615.23 kB` (`154.04 kB` gzip)** | `+20.14 kB` (`+4.52 kB` gzip) |
+| Production CSS (`dist/assets/index-*.css`) | `28.43 kB` (`6.90 kB` gzip) | **`28.43 kB` (`6.90 kB` gzip)** | Unchanged |
+| `public/assets/textures` (`35` PNGs) | `8.7M` | **`12M`** | `+3.3M` (high-freq micro-grain) |
+| `npm run sim` Full-Power Easy Lap | `840.7 s`, `20440.8 m`, `54.4 / 87.5 MPH`, `0.0%` blow-off | **`840.7 s`, `20440.8 m`, `54.4 / 87.5 MPH`, `0.0%` blow-off** | Identical |
+| Autopilots (`phase4` & `phase6`) | `93 / 95 / 94 / 94 / 93 / 93 Gold`, `0` SPADs | **`93 / 95 / 94 / 94 / 93 / 93 Gold`, `0` SPADs** | Identical |
+
+#### Browser Verification (`http://localhost:4173`, `0` non-audio / WebGL / shader errors)
+- **Console / WebGL / GLSL Shaders:** **0 JS page errors and 0 WebGL/GLSL shader compile/link errors** across `quality=high`, `quality=medium` (all 3 views: Braehead `s=1640`, Glenmore `s=4157`, Harbour `s=19572`), `quality=low`, and `quality=mobile` (only the 6 expected sandbox HTTP `403` responses on `/assets/audio/*.wav`).
+- **Sandbox constraints recorded honestly:**
+  - `capturePage` timed out under SwiftShader software WebGL when `EffectComposer` was active (`quality=high`/`medium` at `1280×720` and `640×360`), whereas `quality=low`/`mobile` captured cleanly.
+  - `#debug-stats` stayed empty inside the isolated browser worker environment, so live draw-call counts from `EffectComposer` could not be read automatically. (Expected overhead on `high`/`medium`: ~10–14 fullscreen post-processing passes; `low`/`mobile` keep direct `renderer.render()`.)
+- **Host-verified screenshots (`BROWSER_HOST_FACTS`):**
+  - `final_step_26.png` — Mobile `390×844` (`quality=mobile`, Dawn Mist Braehead): crisp double-frequency Voronoi ballast w/ oil stain, domed rivets & brass bands on locomotive/tender, coursed Scottish masonry on chimney & goods shed, ground-hugging contact-AO shadow under locomotive/wheels/platform, creamy dawn mist on hillside, clean HUD (`29...` minor truncation on `390 px` collapsed strip).
+  - `final_step_50.png` — `640×360` (`quality=low`, Dawn Mist Braehead): rich atmospheric valley mist filling the distant right loch & hills, crisp foreground train/station separation, contact-AO grounding.
+- **Visual follow-up notes spotted in screenshots (optional polish):**
+  1. Dark hillside boulder above Braehead canopy appears starkly ungrounded on `low`/`mobile` (no cast shadow).
+  2. `jY` jitter (`±0.06 m`) on adjacent dry-stone wall segments produces a slight visible step in the coping line.
+  3. Goods shed walls use pre-existing `1×1` UVs on `stone_masonry`, making masonry blocks larger than on the dry-stone wall & chimney.
+
+## Manual Checks Still Needed (User — Phase 18)
+- **Hardware-GPU visual check on `high` / `medium`:** inspect `EffectComposer` + `UnrealBloomPass` selective bloom (headlamp, firebox, dusk coach windows, station/lighthouse lamps, signals, aurora), `FilmGradeShader` vignette/split-tone/film grain (`reducedMotion` toggle disables grain), `4-tap PCF` terrain directional shadows & frustum edge fade, and `64×48` shoreline water depth absorption & lapping foam across **Dawn Mist Braehead**, **Glenmore Viaduct**, and **Dusk Harbour** (`?dev=1&quality=high`).
+- **1936 Postcard PNG export (`P` → Save Postcard):** confirm saved PNG captures the live bloom and film grade.
+- **Real-device frame rate & draw-call counts** (`?dev=1` Inspect badge) on desktop `1280×720` (`high`/`medium`) and mobile `390×844` (`mobile`).
+- **Audio, driving feel, physical touch controls, and gamepad** across desktop and mobile.
+
 
 
 
