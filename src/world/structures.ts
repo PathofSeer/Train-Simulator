@@ -787,6 +787,7 @@ export function buildStructures(route: RouteData, textures: WorldTextures): Stru
       sBatch.addMesh(sPost);
     }
 
+    const tempStationGeos: THREE.BufferGeometry[] = [];
     if (contactShadowMat) {
       const addAO = (w: number, d: number, x: number, y: number, z: number) => {
         const g = new THREE.PlaneGeometry(w, d);
@@ -794,6 +795,7 @@ export function buildStructures(route: RouteData, textures: WorldTextures): Stru
         const m = new THREE.Mesh(g, contactShadowMat);
         m.position.set(x, y, z);
         sBatch.addMesh(m);
+        tempStationGeos.push(g);
       };
       // Platform front skirt AO along track edge + rear embankment edge
       addAO(1.8, len + 1.2, -2.15, 0.04, 0);
@@ -809,7 +811,67 @@ export function buildStructures(route: RouteData, textures: WorldTextures): Stru
       }
     }
 
+    // Scottish battered dry-stone field walls bordering pasture approaches (+0 draw calls!)
+    if (st.id === 'braehead' || st.id === 'glenmore_bridge' || st.id === 'cairn_moor') {
+      const segLen = 6.5;
+      const wallH = 1.15;
+      const embedD = 0.35;
+      const wallShape = new THREE.Shape();
+      wallShape.moveTo(-0.39, -embedD);
+      wallShape.lineTo(0.39, -embedD);
+      wallShape.lineTo(0.25, wallH);
+      wallShape.lineTo(-0.25, wallH);
+      wallShape.closePath();
+      const wallSegGeo = new THREE.ExtrudeGeometry(wallShape, { depth: segLen + 0.16, bevelEnabled: false });
+      wallSegGeo.translate(0, 0, -(segLen + 0.16) * 0.5);
+      const capGeo = new THREE.BoxGeometry(0.56, 0.18, segLen + 0.18);
+
+      const sgInvPos = sp.pos;
+      const rightV = sp.flatRight;
+      const fwdV = sp.tan;
+      const segSeed = (idx: number) => Math.sin(idx * 12.9898 + st.s * 0.0713) * 43758.5453;
+      const wallJitter = (idx: number) => (segSeed(idx) - Math.floor(segSeed(idx))) - 0.5;
+
+      let wi = 0;
+      const addWallSeg = (lx: number, lz: number, yawOffset: number, lenScale = 1.0) => {
+        const wx = sgInvPos.x + rightV.x * lx - fwdV.x * lz;
+        const wz = sgInvPos.z + rightV.z * lx - fwdV.z * lz;
+        const gY = sampleTerrainHeight(route, wx, wz);
+        const relY = gY - sgInvPos.y;
+        const jY = wallJitter(wi++) * 0.12;
+        const jYaw = wallJitter(wi++) * 0.07;
+
+        const wMesh = new THREE.Mesh(wallSegGeo, stoneMat);
+        wMesh.position.set(lx, relY + jY, lz);
+        wMesh.rotation.y = yawOffset + jYaw;
+        wMesh.scale.set(1, 1, lenScale);
+        sBatch.addMesh(wMesh);
+
+        const cMesh = new THREE.Mesh(capGeo, stoneCapMat);
+        cMesh.position.set(lx, relY + wallH + 0.08 + jY, lz);
+        cMesh.rotation.y = yawOffset + jYaw;
+        cMesh.scale.set(1, 1, lenScale);
+        sBatch.addMesh(cMesh);
+      };
+
+      const startZ = len * 0.5 + 11.5;
+      for (const endSign of [-1, 1]) {
+        for (const sideX of [-13.8, 16.2]) {
+          for (let k = 0; k < 10; k++) {
+            const lz = endSign * (startZ + k * segLen + segLen * 0.5);
+            const lx = sideX + wallJitter(wi++) * 0.32;
+            addWallSeg(lx, lz, 0, 1.0);
+          }
+          // Short transverse pasture return arm
+          const retZ = endSign * (startZ + 0.6);
+          addWallSeg(sideX + Math.sign(sideX) * 3.4, retZ, Math.PI * 0.5, 0.92);
+        }
+      }
+      tempStationGeos.push(wallSegGeo, capGeo);
+    }
+
     const sMeshes = sBatch.flushInto(sg, `station_${st.id}`);
+    for (const tg of tempStationGeos) tg.dispose();
     for (const sm of sMeshes) {
       if (contactShadowMat && sm.material === contactShadowMat) {
         sm.receiveShadow = false;
