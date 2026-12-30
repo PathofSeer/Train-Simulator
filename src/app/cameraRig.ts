@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import { createRouteSample, type RouteData, type RouteSample } from '../world/routeData';
 import type { SteamPhysicsState } from '../train/physics';
 import type { CameraMode } from '../ui/hud';
-import { clamp, expLerpFactor, wrapMod } from '../world/noise';
+import { clamp, expLerpFactor, lerp, wrapMod } from '../world/noise';
 import { sampleTerrainHeight } from '../world/terrainMath';
+import { RAIL_JOINT_LEN_M } from '../audio/layers';
 
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
 export const CAM_ORDER: CameraMode[] = ['cab', 'chase', 'trackside', 'drone', 'passenger'];
@@ -29,6 +30,19 @@ export class CameraRig {
   private chaseLookAhead = 2.2;
   private chaseTunnelBlend = 0;
   private chaseInitialized = false;
+
+  // Kinetic footplate feel state (pre-allocated scalars; zero GC)
+  private inertiaPitch = 0;
+  private jointJoltPos = 0;
+  private jointJoltVel = 0;
+  private lastJointIdx = 0;
+  private jointInitialized = false;
+  private shudderPhase = 0;
+  private shudderX = 0;
+  private shudderY = 0;
+  private smoothedFov = 58;
+  private lastTargetFov = 58;
+  private fovInitialized = false;
 
   // Scratch math objects reused every frame
   private readonly tmpVecA = new THREE.Vector3();
@@ -59,6 +73,31 @@ export class CameraRig {
 
   public resetChaseSmoothing(): void {
     this.chaseInitialized = false;
+  }
+
+  public resetKinesthetics(wheelTravelM = 0): void {
+    this.inertiaPitch = 0;
+    this.jointJoltPos = 0;
+    this.jointJoltVel = 0;
+    this.shudderPhase = 0;
+    this.shudderX = 0;
+    this.shudderY = 0;
+    this.lastJointIdx = Math.floor(wheelTravelM / RAIL_JOINT_LEN_M);
+    this.jointInitialized = true;
+  }
+
+  public getKinestheticDebug(): {
+    inertiaPitch: number;
+    jointJoltPos: number;
+    shudderY: number;
+    targetFov: number;
+  } {
+    return {
+      inertiaPitch: this.inertiaPitch,
+      jointJoltPos: this.jointJoltPos,
+      shudderY: this.shudderY,
+      targetFov: this.lastTargetFov,
+    };
   }
 
   public setMode(mode: CameraMode, currentS: number): void {
@@ -116,6 +155,76 @@ export class CameraRig {
     }
   }
 
+  private stepKinesthetics(dt: number, sp: RouteSample, phys: SteamPhysicsState, reducedMotion: boolean, camera: THREE.PerspectiveCamera): void {
+    const motionScale = reducedMotion ? 0.15 : 1.0;
+    const safeDt = Math.max(0, dt);
+
+    // Dynamic speed FOV (58 deg at rest -> 64 deg at 55+ MPH, 55 deg in Ben Kestrel Tunnel)
+    if (!this.fovInitialized) {
+      this.smoothedFov = camera.fov;
+      this.fovInitialized = true;
+    }
+    if (this.mode !== 'drone') {
+      const speedFrac = clamp(phys.absSpeedMPH / 55, 0, 1);
+      const rawTargetFov = sp.inTunnel ? 55 : lerp(58, 64, speedFrac);
+      const targetFov = lerp(58, rawTargetFov, reducedMotion ? 0.25 : 1.0);
+      this.lastTargetFov = targetFov;
+      const prevFov = camera.fov;
+      this.smoothedFov = lerp(this.smoothedFov, targetFov, expLerpFactor(3.8, safeDt));
+      if (Math.abs(this.smoothedFov - prevFov) > 0.02) {
+        camera.fov = this.smoothedFov;
+        camera.updateProjectionMatrix();
+      }
+    }
+
+    // Longitudinal inertia pitch kick (nose lifts on hard departure, dips under Westinghouse braking)
+    const targetInertia = clamp(phys.accelMs2 * 0.032, -0.024, 0.018) * motionScale;
+    this.inertiaPitch = lerp(this.inertiaPitch, targetInertia, expLerpFactor(6.5, safeDt));
+
+    // 60-ft rail-joint micro-jolt synced with layers.ts RAIL_JOINT_LEN_M
+    const jIdx = Math.floor(phys.wheelTravelM / RAIL_JOINT_LEN_M);
+    if (!this.jointInitialized) {
+      this.lastJointIdx = jIdx;
+      this.jointInitialized = true;
+    } else if (safeDt > 0 && jIdx !== this.lastJointIdx) {
+      this.lastJointIdx = jIdx;
+      if (phys.absSpeedMPH > 2.0) {
+        this.jointJoltVel -= 0.65 * clamp(phys.absSpeedMPH / 45, 0.2, 1.35) * motionScale;
+      }
+    }
+    if (safeDt > 0) {
+      const steps = Math.max(1, Math.ceil(safeDt / 0.016));
+      const h = Math.min(safeDt, 0.05) / steps;
+      for (let i = 0; i < steps; i++) {
+        const acc = -484 * this.jointJoltPos - 24.2 * this.jointJoltVel;
+        this.jointJoltVel += acc * h;
+        this.jointJoltPos = clamp(this.jointJoltPos + this.jointJoltVel * h, -0.035, 0.035);
+      }
+    }
+
+    // Viaduct and heavy-brake structural micro-shudder
+    const bridgeAmp = sp.onBridge && phys.absSpeedMPH > 6
+      ? 0.008 * clamp(phys.absSpeedMPH / 35, 0.3, 1.2)
+      : 0;
+    const brakeAmp = phys.brakeCylinderPSI > 52 && phys.absSpeedMPH > 10
+      ? 0.011 * clamp((phys.brakeCylinderPSI - 52) / 20, 0.2, 1.0)
+      : 0;
+    const shudderAmp = Math.max(bridgeAmp, brakeAmp) * motionScale;
+    if (shudderAmp > 0 && safeDt > 0) {
+      this.shudderPhase += safeDt;
+      const waveY = Math.sin(this.shudderPhase * 43) * 0.55
+        + Math.sin(this.shudderPhase * 71) * 0.30
+        + Math.sin(this.shudderPhase * 107) * 0.15;
+      const waveX = Math.sin(this.shudderPhase * 37 + 1.3) * 0.50
+        + Math.cos(this.shudderPhase * 67) * 0.35;
+      this.shudderY = waveY * shudderAmp;
+      this.shudderX = waveX * shudderAmp * 0.7;
+    } else if (shudderAmp === 0) {
+      this.shudderY = 0;
+      this.shudderX = 0;
+    }
+  }
+
   public update(
     dt: number,
     camera: THREE.PerspectiveCamera,
@@ -126,6 +235,7 @@ export class CameraRig {
     reducedMotion: boolean,
     cabSwayPhaseOverride?: number
   ): void {
+    this.stepKinesthetics(dt, sp, phys, reducedMotion, camera);
     const swayPhase = cabSwayPhaseOverride ?? phys.cabSwayPhase;
     if (this.mode === 'cab') {
       const motionScale = reducedMotion ? 0.12 : 1.0;
@@ -140,8 +250,8 @@ export class CameraRig {
       } else {
         this.slipPhase = 0;
       }
-      const swayX = Math.sin(swayPhase * 0.7) * swayAmt + slipShake;
-      const swayY = Math.abs(Math.sin(swayPhase * 1.4)) * swayAmt * 0.6;
+      const swayX = Math.sin(swayPhase * 0.7) * swayAmt + slipShake + this.shudderX;
+      const swayY = Math.abs(Math.sin(swayPhase * 1.4)) * swayAmt * 0.6 + this.jointJoltPos + this.shudderY;
 
       // Smoothly blend between leaning out the right cab window (1) and inside cab interior (0)
       const targetLean = this.cabLeanOut ? 1 : 0;
@@ -168,7 +278,7 @@ export class CameraRig {
         .addScaledVector(sp.tan, eyeTan);
       camera.position.copy(this.tmpVecA);
       this.tmpQuatA.setFromRotationMatrix(basisMat);
-      this.tmpEuler.set(this.lookPitch + pitchBase, this.lookYaw + yawBase, 0, 'YXZ');
+      this.tmpEuler.set(this.lookPitch + pitchBase + this.inertiaPitch, this.lookYaw + yawBase, 0, 'YXZ');
       this.tmpQuatB.setFromEuler(this.tmpEuler);
       camera.quaternion.copy(this.tmpQuatA).multiply(this.tmpQuatB);
       return;
@@ -240,15 +350,16 @@ export class CameraRig {
     }
 
     if (this.mode === 'passenger') {
-      const swayP = Math.sin(phys.cabSwayPhase * 0.55) * Math.min(0.035, phys.absSpeedMPH * 0.0007);
-      this.tmpVecA.set(1.92, 2.98 + swayP, -0.5);
+      const motionScale = reducedMotion ? 0.15 : 1.0;
+      const swayP = Math.sin(phys.cabSwayPhase * 0.55) * Math.min(0.035, phys.absSpeedMPH * 0.0007) * motionScale;
+      this.tmpVecA.set(1.92, 2.98 + swayP + this.jointJoltPos + this.shudderY * 0.7, -0.5);
       passengerCoachObj.localToWorld(this.tmpVecA);
       camera.position.copy(this.tmpVecA);
       this.tmpVecB.set(1.8, 2.55, -26.0);
       passengerCoachObj.localToWorld(this.tmpVecB);
       camera.lookAt(this.tmpVecB);
-      if (Math.abs(this.lookYaw) > 0.001 || Math.abs(this.lookPitch) > 0.001) {
-        this.tmpEuler.set(this.lookPitch * 0.7, this.lookYaw * 0.9, 0, 'YXZ');
+      if (Math.abs(this.lookYaw) > 0.001 || Math.abs(this.lookPitch) > 0.001 || Math.abs(this.inertiaPitch) > 0.0001) {
+        this.tmpEuler.set(this.lookPitch * 0.7 + this.inertiaPitch * 0.85, this.lookYaw * 0.9, 0, 'YXZ');
         this.tmpQuatB.setFromEuler(this.tmpEuler);
         camera.quaternion.multiply(this.tmpQuatB);
       }

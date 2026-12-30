@@ -1011,6 +1011,7 @@ class HighlandSteamApp implements GameLifecycle {
     this.audio?.reset(this.physics.state);
     this.physicsAccum = 0;
     this.syncPrevRenderPose();
+    this.cameraRig.resetKinesthetics(this.physics.state.wheelTravelM);
     this.controls.easyLever = 0;
     this.controls.easySetBack = false;
     this.controls.regulator = 0;
@@ -1057,6 +1058,7 @@ class HighlandSteamApp implements GameLifecycle {
     this.audio?.reset(this.physics.state);
     this.physicsAccum = 0;
     this.syncPrevRenderPose();
+    this.cameraRig.resetKinesthetics(this.physics.state.wheelTravelM);
     this.controls.easyLever = 0;
     this.controls.easySetBack = false;
     this.controls.regulator = 0;

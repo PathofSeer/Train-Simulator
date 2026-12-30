@@ -17,7 +17,7 @@ export interface LayerMeters {
   fireboxAux: number;
 }
 
-const RAIL_JOINT_LEN_M = 18.29; // Classic British 60-ft rail section!
+export const RAIL_JOINT_LEN_M = 18.29; // Classic British 60-ft rail section!
 const BOGIE_OFFSETS_M = [0, 3.8, 12.2, 24.4, 38.8, 53.2]; // Staggered multi-axle "ba-dum"
 
 function makeSeededRand(seed: number): () => number {
