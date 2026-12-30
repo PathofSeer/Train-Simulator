@@ -44,6 +44,13 @@ export class CameraRig {
   private lastTargetFov = 58;
   private fovInitialized = false;
 
+  // 1936 Title Curtain live orbit & glide-to-cab transition
+  public titleOrbitActive = false;
+  private titleOrbitPhase = 0;
+  private titleGlideBlend = 1;
+  private readonly titleLastPos = new THREE.Vector3();
+  private readonly titleLastQuat = new THREE.Quaternion();
+
   // Scratch math objects reused every frame
   private readonly tmpVecA = new THREE.Vector3();
   private readonly tmpVecB = new THREE.Vector3();
@@ -225,6 +232,17 @@ export class CameraRig {
     }
   }
 
+  public startTitleOrbit(): void {
+    this.titleOrbitActive = true;
+    this.titleOrbitPhase = 0;
+    this.titleGlideBlend = 1;
+  }
+
+  public dismissTitleOrbit(reducedMotion: boolean): void {
+    this.titleOrbitActive = false;
+    this.titleGlideBlend = reducedMotion ? 1 : 0;
+  }
+
   public update(
     dt: number,
     camera: THREE.PerspectiveCamera,
@@ -235,6 +253,27 @@ export class CameraRig {
     reducedMotion: boolean,
     cabSwayPhaseOverride?: number
   ): void {
+    if (this.titleOrbitActive) {
+      this.titleOrbitPhase += Math.max(0, dt) * (reducedMotion ? 0.04 : 0.14);
+      const yaw = 0.68 + Math.sin(this.titleOrbitPhase) * 0.28;
+      const dist = 15.5;
+      const upOff = 4.2;
+      this.tmpVecA.copy(sp.pos)
+        .addScaledVector(sp.tan, 1.5)
+        .addScaledVector(WORLD_UP, 2.1);
+      this.tmpVecB.copy(sp.pos)
+        .addScaledVector(sp.tan, Math.cos(yaw) * dist)
+        .addScaledVector(sp.flatRight, Math.sin(yaw) * dist)
+        .addScaledVector(WORLD_UP, upOff);
+      const minY = sampleTerrainHeight(this.route, this.tmpVecB.x, this.tmpVecB.z) + 1.8;
+      if (this.tmpVecB.y < minY) this.tmpVecB.y = minY;
+      camera.position.copy(this.tmpVecB);
+      camera.lookAt(this.tmpVecA);
+      this.titleLastPos.copy(camera.position);
+      this.titleLastQuat.copy(camera.quaternion);
+      return;
+    }
+
     this.stepKinesthetics(dt, sp, phys, reducedMotion, camera);
     const swayPhase = cabSwayPhaseOverride ?? phys.cabSwayPhase;
     if (this.mode === 'cab') {
@@ -281,6 +320,14 @@ export class CameraRig {
       this.tmpEuler.set(this.lookPitch + pitchBase + this.inertiaPitch, this.lookYaw + yawBase, 0, 'YXZ');
       this.tmpQuatB.setFromEuler(this.tmpEuler);
       camera.quaternion.copy(this.tmpQuatA).multiply(this.tmpQuatB);
+
+      if (this.titleGlideBlend < 1) {
+        this.titleGlideBlend = Math.min(1, this.titleGlideBlend + Math.max(0, dt) / 1.05);
+        const t = this.titleGlideBlend;
+        const ease = t * t * (3 - 2 * t);
+        camera.position.lerpVectors(this.titleLastPos, camera.position, ease);
+        camera.quaternion.slerpQuaternions(this.titleLastQuat, camera.quaternion, ease);
+      }
       return;
     }
 

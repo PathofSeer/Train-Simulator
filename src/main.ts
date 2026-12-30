@@ -193,6 +193,10 @@ class HighlandSteamApp implements GameLifecycle {
   private rafId: number | null = null;
   private destroyed = false;
   private loaderTimer: number | null = null;
+  private titleCurtainOpen = false;
+  private titleCurtainEl: HTMLElement | null = null;
+  private titleCurtainTimer: number | null = null;
+  private onTitleKeyDown: ((e: KeyboardEvent) => void) | null = null;
 
   private readonly clock = new THREE.Clock();
   private readonly basisMat = new THREE.Matrix4();
@@ -331,11 +335,19 @@ class HighlandSteamApp implements GameLifecycle {
     const initParams = new URLSearchParams(window.location.search);
     const initialLevelId = initParams.get('level');
     const forceFreeRoam = initParams.get('freeroam') === '1';
+    const hasBypassParam = initParams.get('dev') === '1'
+      || initParams.has('s')
+      || initParams.has('cam')
+      || initParams.has('level')
+      || forceFreeRoam;
     const initialLevel = initialLevelId
       ? getFullLevelById(initialLevelId)
       : (!this.devMode && !forceFreeRoam ? getFullLevelById('glenmore_stopper') : undefined);
     if (initialLevel) {
-      this.startLevel(initialLevel);
+      this.startLevel(initialLevel, { silent: !hasBypassParam });
+      if (!hasBypassParam) {
+        this.openTitleCurtain(initialLevel);
+      }
     } else {
       this.moments.configureForNormalPlay(
         this.atmosphere.state.season,
@@ -531,6 +543,7 @@ class HighlandSteamApp implements GameLifecycle {
 
   private syncPausedState(): void {
     this.isPaused = this.contextLost
+      || this.titleCurtainOpen
       || this.photoMode.isOpen
       || this.logbook.isOpen
       || this.depot.isOpen
@@ -539,6 +552,78 @@ class HighlandSteamApp implements GameLifecycle {
       || this.accessibility.isOpen;
     this.controls?.setPaused(this.isPaused);
     this.audio?.setPaused(this.isPaused);
+  }
+
+  private openTitleCurtain(level: LevelDef): void {
+    this.titleCurtainOpen = true;
+    document.body.classList.add('title-curtain-active');
+    this.cameraRig.startTitleOrbit();
+    this.syncPausedState();
+
+    const el = document.createElement('div');
+    el.id = 'title-curtain';
+    el.innerHTML = `
+      <div class="tc-lockup">
+        <div class="tc-eyebrow">1936 • Caledonian Highland Division</div>
+        <h1 class="tc-title">HIGHLAND STEAM <span>1936</span></h1>
+        <p class="tc-tagline">Read the line. Nurse the engine. Land the stop.</p>
+        <div class="tc-actions">
+          <button id="btn-title-start" class="brass-btn tc-primary" type="button">All Aboard — ${level.title}</button>
+          <button id="btn-title-freeroam" class="tc-secondary" type="button">Free Roam</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(el);
+    this.titleCurtainEl = el;
+
+    el.querySelector('#btn-title-start')?.addEventListener('click', () => {
+      this.dismissTitleCurtain('start', level);
+    });
+    el.querySelector('#btn-title-freeroam')?.addEventListener('click', () => {
+      this.dismissTitleCurtain('freeroam', level);
+    });
+
+    const onKey = (e: KeyboardEvent) => {
+      if (!this.titleCurtainOpen || e.repeat) return;
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        this.dismissTitleCurtain('start', level);
+      }
+    };
+    this.onTitleKeyDown = onKey;
+    window.addEventListener('keydown', onKey);
+  }
+
+  private dismissTitleCurtain(action: 'start' | 'freeroam', level: LevelDef): void {
+    if (!this.titleCurtainOpen) return;
+    this.titleCurtainOpen = false;
+    document.body.classList.remove('title-curtain-active');
+    if (this.onTitleKeyDown) {
+      window.removeEventListener('keydown', this.onTitleKeyDown);
+      this.onTitleKeyDown = null;
+    }
+    const el = this.titleCurtainEl;
+    if (el) {
+      el.classList.add('dismissed');
+      this.titleCurtainTimer = window.setTimeout(() => {
+        el.remove();
+        if (this.titleCurtainEl === el) this.titleCurtainEl = null;
+        this.titleCurtainTimer = null;
+      }, this.reducedMotion ? 10 : 520);
+    }
+
+    // Unpause BEFORE unlocking Web Audio so AudioContext resumes immediately on this user gesture
+    this.syncPausedState();
+    this.audio.unlock();
+    this.cameraRig.dismissTitleOrbit(this.reducedMotion);
+
+    if (action === 'start') {
+      this.operations.showToast(`${level.title} — Booked ${formatMMSS(level.bookedTimeSec)}`, 'good', 4.0);
+      this.sayCallum(level.briefCallout ?? `Morning, driver! ${level.title} — ${level.subtitle}. Mind the speed boards and land a smooth stop!`);
+    } else {
+      this.exitLevelToFreeRoam();
+      this.operations.showToast('Free Roam — 20.4 km Highland loop open.', 'info', 3.0);
+    }
   }
 
   private initUiModals(): void {
@@ -1067,7 +1152,7 @@ class HighlandSteamApp implements GameLifecycle {
     this.structures.update(focus);
   }
 
-  private startLevel(level: LevelDef): void {
+  private startLevel(level: LevelDef, opts?: { silent?: boolean }): void {
     this.pendingNextLevel = null;
     const runner = this.session.beginLevel(level);
     this.resultsModal.setOpen(false);
@@ -1111,8 +1196,10 @@ class HighlandSteamApp implements GameLifecycle {
     this.track.update(sp.pos);
     this.vegetation.update(sp.pos);
     this.structures.update(sp.pos);
-    this.operations.showToast(`${level.title} — Booked ${formatMMSS(level.bookedTimeSec)}`, 'good', 4.0);
-    this.sayCallum(level.briefCallout ?? `Morning, driver! ${level.title} — ${level.subtitle}. Mind the speed boards and land a smooth stop!`);
+    if (!opts?.silent) {
+      this.operations.showToast(`${level.title} — Booked ${formatMMSS(level.bookedTimeSec)}`, 'good', 4.0);
+      this.sayCallum(level.briefCallout ?? `Morning, driver! ${level.title} — ${level.subtitle}. Mind the speed boards and land a smooth stop!`);
+    }
     this.stepActiveLevelRunner(0);
     this.syncPausedState();
   }
@@ -1389,10 +1476,11 @@ class HighlandSteamApp implements GameLifecycle {
       wx.rainAmount,
       this.cameraRig.mode === 'cab',
     );
-    this.steam.update(this.isPaused ? 0 : dt, this.loco, this.physics.state, ctrl.whistle, renderSp.inTunnel, renderSp.pos.y, this.locoVelWorld);
+    const visualDt = (this.titleCurtainOpen && !this.contextLost) ? dt : (this.isPaused ? 0 : dt);
+    this.steam.update(visualDt, this.loco, this.physics.state, ctrl.whistle, renderSp.inTunnel, renderSp.pos.y, this.locoVelWorld);
 
     this.cameraRig.update(
-      this.isPaused ? 0 : dt,
+      visualDt,
       this.camera,
       renderSp,
       this.basisMat,
@@ -1559,6 +1647,17 @@ class HighlandSteamApp implements GameLifecycle {
       window.clearTimeout(this.loaderTimer);
       this.loaderTimer = null;
     }
+    if (this.titleCurtainTimer !== null) {
+      window.clearTimeout(this.titleCurtainTimer);
+      this.titleCurtainTimer = null;
+    }
+    if (this.onTitleKeyDown) {
+      window.removeEventListener('keydown', this.onTitleKeyDown);
+      this.onTitleKeyDown = null;
+    }
+    this.titleCurtainEl?.remove();
+    this.titleCurtainEl = null;
+    document.body.classList.remove('title-curtain-active');
     this.canvas.removeEventListener('webglcontextlost', this.onContextLost);
     this.canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
     this.devTools?.dispose();
