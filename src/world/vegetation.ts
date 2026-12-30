@@ -548,15 +548,22 @@ export function buildVegetationAndLineFurniture(route: RouteData, quality: Quali
     const x = smp.pos.x + smp.flatRight.x * side * dist;
     const z = smp.pos.z + smp.flatRight.z * side * dist;
     const near = route.getNearestNonTunnel(x, z);
-    if (near.sample && near.dist < 11) continue;
+    if (near.sample && (near.dist < 11 || (near.sample.isStation && near.dist < 55))) continue;
     const y = sampleTerrainHeight(route, x, z);
     if (y < SEA_WATER_Y + 0.5) continue;
 
     const slope = computeTerrainSlope(route, x, z);
-    if (slope > TREE_MAX_SLOPE) continue;
-    dummy.position.set(x, y - 0.35 - slope * 1.1, z);
+    if (slope > 0.48) continue;
+    const sx = rng.range(0.7, 3.0);
+    const yMin = Math.min(
+      y,
+      sampleTerrainHeight(route, x + 4, z),
+      sampleTerrainHeight(route, x - 4, z),
+      sampleTerrainHeight(route, x, z + 4),
+      sampleTerrainHeight(route, x, z - 4),
+    );
+    dummy.position.set(x, Math.min(y - slope * 1.2, yMin) - sx * 0.45, z);
     dummy.rotation.set(rng.range(0, 3), rng.range(0, 3), rng.range(0, 3));
-    const sx = rng.range(0.7, 3.2);
     dummy.scale.set(sx, sx * rng.range(0.45, 0.9), sx * rng.range(0.7, 1.3));
     dummy.updateMatrix();
     boulders.setMatrixAt(placed++, dummy.matrix);

@@ -485,6 +485,27 @@ export function buildStructures(route: RouteData, textures: WorldTextures): Stru
   const sackColor = new THREE.Color().setHex(0xa89268);
 
   const contactShadowMat = createContactShadowMaterial(textures, 0.54);
+  const makeStoneBoxGeo = (w: number, h: number, d: number, tileM = 4.2): THREE.BoxGeometry => {
+    const geo = new THREE.BoxGeometry(w, h, d);
+    const uv = geo.attributes.uv as THREE.BufferAttribute;
+    const faceScales: Array<[number, number]> = [
+      [d / tileM, h / tileM], // +X
+      [d / tileM, h / tileM], // -X
+      [w / tileM, d / tileM], // +Y
+      [w / tileM, d / tileM], // -Y
+      [w / tileM, h / tileM], // +Z
+      [w / tileM, h / tileM], // -Z
+    ];
+    for (let f = 0; f < 6; f++) {
+      const [su, sv] = faceScales[f];
+      for (let v = 0; v < 4; v++) {
+        const idx = f * 4 + v;
+        uv.setXY(idx, uv.getX(idx) * su, uv.getY(idx) * sv);
+      }
+    }
+    uv.needsUpdate = true;
+    return geo;
+  };
 
   for (const st of route.stations) {
     const sp = route.sampleAtS(st.s);
@@ -492,6 +513,7 @@ export function buildStructures(route: RouteData, textures: WorldTextures): Stru
     sg.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(sp.flatRight, WORLD_UP, sp.tan.clone().negate()));
     sg.position.copy(sp.pos);
     const sBatch = new StaticMeshBatcher();
+    const tempStationGeos: THREE.BufferGeometry[] = [];
     const len = st.platformLen;
 
     const base = new THREE.Mesh(new THREE.BoxGeometry(4.8, 1.15, len), brickMat);
@@ -504,7 +526,9 @@ export function buildStructures(route: RouteData, textures: WorldTextures): Stru
     sBatch.addMesh(cap);
     sBatch.addMesh(safetyLine);
 
-    const building = new THREE.Mesh(new THREE.BoxGeometry(3.2, 3.6, 22), stoneMat);
+    const bldgGeo = makeStoneBoxGeo(3.2, 3.6, 22);
+    tempStationGeos.push(bldgGeo);
+    const building = new THREE.Mesh(bldgGeo, stoneMat);
     building.position.set(-6.1, 2.75, 0);
     const canopyMat = new THREE.MeshStandardMaterial({ color: st.roofColor, roughness: 0.72 });
     canopyMats.push({ mat: canopyMat, base: new THREE.Color(st.roofColor) });
@@ -601,7 +625,9 @@ export function buildStructures(route: RouteData, textures: WorldTextures): Stru
     sBatch.addMesh(bRoof);
     bRoofGeo.dispose();
     for (const cz of [-7.6, 7.6]) {
-      const chim = new THREE.Mesh(new THREE.BoxGeometry(0.92, 1.9, 1.1), stoneMat);
+      const chimGeo = makeStoneBoxGeo(0.92, 1.9, 1.1);
+      tempStationGeos.push(chimGeo);
+      const chim = new THREE.Mesh(chimGeo, stoneMat);
       chim.position.set(-6.45, 6.05, cz);
       const capC = new THREE.Mesh(new THREE.BoxGeometry(1.08, 0.18, 1.26), stoneCapMat);
       capC.position.set(-6.45, 7.04, cz);
@@ -683,7 +709,9 @@ export function buildStructures(route: RouteData, textures: WorldTextures): Stru
 
     if (st.isWaterStop) {
       const tx = st.sidingSide * 6.8;
-      const towerBase = new THREE.Mesh(new THREE.BoxGeometry(3.8, 4.4, 3.8), stoneMat);
+      const towerBaseGeo = makeStoneBoxGeo(3.8, 4.4, 3.8);
+      tempStationGeos.push(towerBaseGeo);
+      const towerBase = new THREE.Mesh(towerBaseGeo, stoneMat);
       towerBase.position.set(tx, 2.0, -4.0);
       const tank = new THREE.Mesh(new THREE.BoxGeometry(4.3, 2.7, 4.3), ironMat);
       tank.position.set(tx, 5.55, -4.0);
@@ -702,7 +730,9 @@ export function buildStructures(route: RouteData, textures: WorldTextures): Stru
       sBatch.addMesh(craneArm);
       sBatch.addMesh(spout);
     } else {
-      const shed = new THREE.Mesh(new THREE.BoxGeometry(6.2, 4.4, 14), stoneMat);
+      const shedGeo = makeStoneBoxGeo(6.2, 4.4, 14);
+      tempStationGeos.push(shedGeo);
+      const shed = new THREE.Mesh(shedGeo, stoneMat);
       shed.position.set(st.sidingSide * 9.8, 2.0, 0);
       const roofShape = new THREE.Shape();
       roofShape.moveTo(-3.55, 0);
@@ -735,7 +765,9 @@ export function buildStructures(route: RouteData, textures: WorldTextures): Stru
     if (st.id === 'glenmore_bridge' || st.id === 'pinecrest' || st.id === 'kestrel_falls') {
       const sbx = st.sidingSide * 8.8;
       const sbz = 20.5;
-      const sbBase = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.8, 5.2), stoneMat);
+      const sbBaseGeo = makeStoneBoxGeo(3.4, 2.8, 5.2);
+      tempStationGeos.push(sbBaseGeo);
+      const sbBase = new THREE.Mesh(sbBaseGeo, stoneMat);
       sbBase.position.set(sbx, 1.1, sbz);
       const sbBelt = new THREE.Mesh(new THREE.BoxGeometry(3.65, 0.24, 5.45), stoneCapMat);
       sbBelt.position.set(sbx, 2.6, sbz);
@@ -763,7 +795,9 @@ export function buildStructures(route: RouteData, textures: WorldTextures): Stru
       const sbRoof = new THREE.Mesh(hipGeo, slateRoofMat);
       sbRoof.scale.set(1.12, 1.0, 1.68);
       sbRoof.position.set(sbx, 5.72, sbz);
-      const sbChim = new THREE.Mesh(new THREE.BoxGeometry(0.65, 1.45, 0.65), stoneMat);
+      const sbChimGeo = makeStoneBoxGeo(0.65, 1.45, 0.65);
+      tempStationGeos.push(sbChimGeo);
+      const sbChim = new THREE.Mesh(sbChimGeo, stoneMat);
       sbChim.position.set(sbx + st.sidingSide * 0.9, 6.15, sbz - 1.4);
       const sbPot = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.14, 0.42, 6), potMat);
       sbPot.position.set(sbx + st.sidingSide * 0.9, 7.05, sbz - 1.4);
@@ -787,7 +821,6 @@ export function buildStructures(route: RouteData, textures: WorldTextures): Stru
       sBatch.addMesh(sPost);
     }
 
-    const tempStationGeos: THREE.BufferGeometry[] = [];
     if (contactShadowMat) {
       const addAO = (w: number, d: number, x: number, y: number, z: number) => {
         const g = new THREE.PlaneGeometry(w, d);
@@ -815,7 +848,7 @@ export function buildStructures(route: RouteData, textures: WorldTextures): Stru
     if (st.id === 'braehead' || st.id === 'glenmore_bridge' || st.id === 'cairn_moor') {
       const segLen = 6.5;
       const wallH = 1.15;
-      const embedD = 0.35;
+      const embedD = 0.65;
       const wallShape = new THREE.Shape();
       wallShape.moveTo(-0.39, -embedD);
       wallShape.lineTo(0.39, -embedD);
@@ -834,22 +867,30 @@ export function buildStructures(route: RouteData, textures: WorldTextures): Stru
 
       let wi = 0;
       const addWallSeg = (lx: number, lz: number, yawOffset: number, lenScale = 1.0) => {
-        const wx = sgInvPos.x + rightV.x * lx - fwdV.x * lz;
-        const wz = sgInvPos.z + rightV.z * lx - fwdV.z * lz;
-        const gY = sampleTerrainHeight(route, wx, wz);
-        const relY = gY - sgInvPos.y;
-        const jY = wallJitter(wi++) * 0.12;
+        const halfL = segLen * lenScale * 0.5;
+        const dx = Math.sin(yawOffset) * halfL;
+        const dz = Math.cos(yawOffset) * halfL;
+        const wx0 = sgInvPos.x + rightV.x * (lx - dx) - fwdV.x * (lz - dz);
+        const wz0 = sgInvPos.z + rightV.z * (lx - dx) - fwdV.z * (lz - dz);
+        const wx1 = sgInvPos.x + rightV.x * (lx + dx) - fwdV.x * (lz + dz);
+        const wz1 = sgInvPos.z + rightV.z * (lx + dx) - fwdV.z * (lz + dz);
+        const gY0 = sampleTerrainHeight(route, wx0, wz0);
+        const gY1 = sampleTerrainHeight(route, wx1, wz1);
+        const relY = (gY0 + gY1) * 0.5 - sgInvPos.y;
+        const pitchX = Math.atan2(gY0 - gY1, segLen * lenScale);
         const jYaw = wallJitter(wi++) * 0.07;
 
         const wMesh = new THREE.Mesh(wallSegGeo, stoneMat);
-        wMesh.position.set(lx, relY + jY, lz);
-        wMesh.rotation.y = yawOffset + jYaw;
+        wMesh.position.set(lx, relY, lz);
+        wMesh.rotation.order = 'YXZ';
+        wMesh.rotation.set(pitchX, yawOffset + jYaw, 0);
         wMesh.scale.set(1, 1, lenScale);
         sBatch.addMesh(wMesh);
 
         const cMesh = new THREE.Mesh(capGeo, stoneCapMat);
-        cMesh.position.set(lx, relY + wallH + 0.08 + jY, lz);
-        cMesh.rotation.y = yawOffset + jYaw;
+        cMesh.position.set(lx, relY + wallH + 0.08, lz);
+        cMesh.rotation.order = 'YXZ';
+        cMesh.rotation.set(pitchX, yawOffset + jYaw, 0);
         cMesh.scale.set(1, 1, lenScale);
         sBatch.addMesh(cMesh);
       };
