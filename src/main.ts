@@ -42,6 +42,61 @@ import { CAM_ORDER, CameraRig } from './app/cameraRig';
 import { InputBinder } from './app/inputBinder';
 import { GameSession } from './app/session';
 import { DevTools } from './app/devTools';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+const FilmGradeShader = {
+  uniforms: {
+    tDiffuse: { value: null },
+    uTime: { value: 0 },
+    uVignette: { value: 0.16 },
+    uSplitTone: { value: 0.08 },
+    uGrain: { value: 0.018 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float uTime;
+    uniform float uVignette;
+    uniform float uSplitTone;
+    uniform float uGrain;
+    varying vec2 vUv;
+
+    void main() {
+      vec4 tex = texture2D(tDiffuse, vUv);
+      vec3 col = tex.rgb;
+      float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+
+      // Subtle 1936 travel-poster split-toning (cool slate shadows + warm cream highlights)
+      vec3 shadowTint = vec3(0.86, 0.90, 1.06);
+      vec3 hiTint = vec3(1.05, 1.01, 0.92);
+      float toneMix = smoothstep(0.2, 0.75, luma);
+      col = mix(col, col * mix(shadowTint, hiTint, toneMix), uSplitTone);
+
+      // Subtle warm dark espresso vignette
+      vec2 d = (vUv - 0.5) * vec2(1.15, 1.0);
+      float vig = smoothstep(0.32, 0.88, dot(d, d) * 1.85);
+      col = mix(col, col * vec3(0.28, 0.19, 0.14), vig * uVignette);
+
+      // Ultra-fine animated monochrome film grain (zeroed when reducedMotion is enabled)
+      if (uGrain > 0.0001) {
+        float grain = fract(sin(dot(vUv * vec2(1280.0, 720.0) + fract(uTime * 17.3) * 137.0, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+        col += grain * uGrain;
+      }
+
+      gl_FragColor = vec4(clamp(col, 0.0, 1.0), tex.a);
+    }
+  `,
+};
 
 const FIXED_DT = 1 / 60;
 const MAX_PHYSICS_SUBSTEPS = 6;
@@ -74,6 +129,11 @@ class HighlandSteamApp implements GameLifecycle {
   private quality: (typeof QUALITY_PRESETS)[QualityTierId];
 
   private renderer!: THREE.WebGLRenderer;
+  private composer: EffectComposer | null = null;
+  private composerRT: THREE.WebGLRenderTarget | null = null;
+  private bloomPass: UnrealBloomPass | null = null;
+  private filmGradePass: ShaderPass | null = null;
+  private postTime = 0;
   private scene!: THREE.Scene;
   private fogColor = new THREE.Color(0xd6c4ba);
   private camera!: THREE.PerspectiveCamera;
@@ -185,6 +245,7 @@ class HighlandSteamApp implements GameLifecycle {
     this.scene.environmentIntensity = 0.72;
 
     this.camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.18, this.quality.cameraFar);
+    this.setupComposer();
 
     setLoading('Loading verified local PBR textures…', 16);
     const textures = await loadWorldTextures(this.renderer);
@@ -331,6 +392,7 @@ class HighlandSteamApp implements GameLifecycle {
       onHoverControl: (id) => this.cab.setHoveredControl(id),
       isPaused: () => this.isPaused,
       isLookAllowedWhenPaused: () => this.photoMode.isOpen,
+      onResize: (w, h) => this.resizeComposer(w, h),
     });
 
     this.devTools = new DevTools({
@@ -523,7 +585,7 @@ class HighlandSteamApp implements GameLifecycle {
         }
       },
       renderFrame: () => {
-        this.renderer.render(this.scene, this.camera);
+        this.render();
         return this.canvas;
       },
     });
@@ -817,6 +879,70 @@ class HighlandSteamApp implements GameLifecycle {
     this.showCabLeanToast(leaning);
   }
 
+  private disposeComposer(): void {
+    this.bloomPass?.dispose();
+    this.filmGradePass?.dispose();
+    this.composer?.dispose();
+    this.composerRT?.dispose();
+    this.bloomPass = null;
+    this.filmGradePass = null;
+    this.composer = null;
+    this.composerRT = null;
+  }
+
+  private setupComposer(): void {
+    this.disposeComposer();
+    if (this.qualityId !== 'high' && this.qualityId !== 'medium') return;
+    if (!this.renderer || !this.scene || !this.camera) return;
+
+    const w = Math.max(1, window.innerWidth);
+    const h = Math.max(1, window.innerHeight);
+    const pr = this.renderer.getPixelRatio();
+    const rw = Math.max(1, Math.floor(w * pr));
+    const rh = Math.max(1, Math.floor(h * pr));
+    const wantSamples = this.quality.antialias && this.renderer.capabilities.isWebGL2 ? 4 : 0;
+
+    let rt: THREE.WebGLRenderTarget;
+    try {
+      rt = new THREE.WebGLRenderTarget(rw, rh, {
+        type: THREE.HalfFloatType,
+        samples: wantSamples,
+      });
+    } catch {
+      rt = new THREE.WebGLRenderTarget(rw, rh, {
+        type: THREE.HalfFloatType,
+        samples: 0,
+      });
+    }
+
+    const composer = new EffectComposer(this.renderer, rt);
+    composer.setPixelRatio(pr);
+    composer.setSize(w, h);
+    composer.addPass(new RenderPass(this.scene, this.camera));
+
+    const bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.34, 0.42, 0.86);
+    composer.addPass(bloomPass);
+    composer.addPass(new OutputPass());
+
+    const filmGradePass = new ShaderPass(FilmGradeShader);
+    composer.addPass(filmGradePass);
+
+    this.composerRT = rt;
+    this.composer = composer;
+    this.bloomPass = bloomPass;
+    this.filmGradePass = filmGradePass;
+  }
+
+  private resizeComposer(width: number, height: number): void {
+    if (!this.composer) return;
+    const w = Math.max(1, width);
+    const h = Math.max(1, height);
+    const pr = this.renderer.getPixelRatio();
+    this.composer.setPixelRatio(pr);
+    this.composer.setSize(w, h);
+    this.bloomPass?.setSize(w, h);
+  }
+
   private applyQuality(id: QualityTierId): void {
     this.qualityId = id;
     this.quality = QUALITY_PRESETS[id];
@@ -837,6 +963,7 @@ class HighlandSteamApp implements GameLifecycle {
     this.terrain.setFog(this.fogColor, this.quality.fogDensity);
     this.steam.setQuality(id);
     this.weather.setQuality(id);
+    this.setupComposer();
   }
 
   private syncPrevRenderPose(): void {
@@ -1197,6 +1324,16 @@ class HighlandSteamApp implements GameLifecycle {
     this.fill.intensity = atm.fillIntensity * (1 - this.tunnelLightBlend * 0.92);
     this.renderer.toneMappingExposure = atm.exposure;
 
+    this.postTime += this.isPaused ? 0 : dt;
+    if (this.bloomPass) {
+      const targetBloom = 0.34 + 0.10 * Math.max(atm.lampFactor, this.tunnelLightBlend);
+      this.bloomPass.strength = THREE.MathUtils.lerp(this.bloomPass.strength, targetBloom, expLerpFactor(3.5, dt));
+    }
+    if (this.filmGradePass) {
+      this.filmGradePass.uniforms.uTime.value = this.postTime;
+      this.filmGradePass.uniforms.uGrain.value = this.reducedMotion ? 0.0 : 0.018;
+    }
+
     this.loco.setHeadlamp(atm.headlampFactor);
     this.consist.setNightAndSnow(atm.lampFactor, wx.snowCover);
     this.structures.setAtmosphere(atm.lampFactor, wx.snowCover);
@@ -1352,7 +1489,11 @@ class HighlandSteamApp implements GameLifecycle {
 
   public render(): void {
     if (this.contextLost) return;
-    this.renderer.render(this.scene, this.camera);
+    if (this.composer) {
+      this.composer.render();
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
   }
 
   public reset(): void {
@@ -1399,6 +1540,7 @@ class HighlandSteamApp implements GameLifecycle {
     this.weather?.dispose();
     this.moments?.dispose();
     this.atmosphere?.dispose();
+    this.disposeComposer();
     if (this.textures) {
       disposeWorldTextures(this.textures);
       this.textures = null;

@@ -552,13 +552,13 @@ export class RailwayOperations {
   private applySignalVisual(sig: SemaphoreSignal): void {
     if (sig.aspect === 'green') {
       sig.armGroup.rotation.z = -Math.PI * 0.26; // Raised clear
-      sig.lampMat.color.setHex(0x4dff7e);
+      sig.lampMat.color.setHex(0x4dff7e).multiplyScalar(1.35);
     } else if (sig.aspect === 'yellow') {
       sig.armGroup.rotation.z = -Math.PI * 0.11; // Caution half-raised
-      sig.lampMat.color.setHex(0xffc93d);
+      sig.lampMat.color.setHex(0xffc93d).multiplyScalar(1.35);
     } else {
       sig.armGroup.rotation.z = 0; // Horizontal DANGER STOP
-      sig.lampMat.color.setHex(0xff3b30);
+      sig.lampMat.color.setHex(0xff3b30).multiplyScalar(1.35);
     }
   }
 

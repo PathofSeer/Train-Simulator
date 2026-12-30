@@ -1091,7 +1091,11 @@ export function buildLocomotive(textures: WorldTextures): LocomotiveRig {
     headlampSpot.intensity = f * 18.0;
     beamMat.uniforms.uOpacity.value = f * 0.28;
     headlampBeam.visible = f > 0.08;
-    lampGlow.color.setHex(f > 0.25 ? 0xfff0b8 : 0xe6d29a);
+    if (f > 0.25) {
+      lampGlow.color.setHex(0xfff0b8).multiplyScalar(1.0 + f * 1.1);
+    } else {
+      lampGlow.color.setHex(0xe6d29a);
+    }
   }
 
   function setLivery(boilerHex: number): void {

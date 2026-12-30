@@ -27,6 +27,7 @@ export interface InputBinderDeps {
   onHoverControl?(id: CabControlId | null): void;
   isPaused?(): boolean;
   isLookAllowedWhenPaused?(): boolean;
+  onResize?(width: number, height: number): void;
 }
 
 /**
@@ -196,6 +197,7 @@ export class InputBinder implements Disposable {
     this.deps.camera.aspect = window.innerWidth / window.innerHeight;
     this.deps.camera.updateProjectionMatrix();
     this.deps.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.deps.onResize?.(window.innerWidth, window.innerHeight);
   };
 
   public dispose(): void {

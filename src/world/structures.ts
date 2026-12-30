@@ -1008,8 +1008,8 @@ export function buildStructures(route: RouteData, textures: WorldTextures): Stru
     setAtmosphere(lampFactor: number, snowCover: number) {
       const lf = Math.max(0, Math.min(1, lampFactor));
       const sc = Math.max(0, Math.min(1, snowCover));
-      lampGlowMat.color.copy(lampDim).lerp(lampBright, 0.35 + lf * 0.65);
-      winGlassMat.emissiveIntensity = 0.08 + lf * 0.95;
+      lampGlowMat.color.copy(lampDim).lerp(lampBright, 0.35 + lf * 0.65).multiplyScalar(1.0 + lf * 0.85);
+      winGlassMat.emissiveIntensity = 0.08 + lf * 1.25;
       for (const c of canopyMats) {
         c.mat.color.copy(c.base).lerp(snowCol, sc * 0.85);
         c.mat.emissive.setHex(0xd4e2f0).multiplyScalar(sc * 0.25);
