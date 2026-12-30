@@ -1,8 +1,8 @@
 # Highland Steam 1936 — Progress Log
 
 ## Current Status
-- **Active phase:** Phase 18 — Painterly 1936 Atmosphere, Post-Processing, Grounded Shadows & World Dressing (**complete**)
-- **Next phase:** User visual/hardware-GPU review & optional follow-up polish (dry-stone wall coping continuity, hillside boulder grounding on `low`/`mobile`, goods shed masonry UV repeat)
+- **Active phase:** Phase 19 — Kinetic Game Feel, Positive Mastery Loop, PB Ghost & "One More Run" Payoff + Phase 18 Screenshot Polish (**complete**)
+- **Next phase:** User hardware-GPU / audio / driving-feel / touch / gamepad review (and optional push/Cloud Run redeploy when requested)
 
 ## Phase History
 
@@ -425,6 +425,37 @@
 - **1936 Postcard PNG export (`P` → Save Postcard):** confirm saved PNG captures the live bloom and film grade.
 - **Real-device frame rate & draw-call counts** (`?dev=1` Inspect badge) on desktop `1280×720` (`high`/`medium`) and mobile `390×844` (`mobile`).
 - **Audio, driving feel, physical touch controls, and gamepad** across desktop and mobile.
+
+### Phase 19: Kinetic Game Feel, Positive Mastery Loop, PB Ghost & "One More Run" Payoff (+ Phase 18 Polish)
+- **Phase 18 Screenshot Polish (`1b8ca55`):** Fixed 3 visual defects spotted in Phase 18 screenshots: grounded hillside boulders using 5-point `yMin` sampling (`±4 m`), tighter `slope <= 0.48`, and `55 m` station clearance (`src/world/vegetation.ts`); added proportional world-meter `BoxGeometry` UVs (`tileM = 4.2`) for station buildings, chimneys, water tower bases, goods sheds, and signal boxes (`src/world/structures.ts`); removed dry-stone wall vertical step jitter (`jY`), pitched segments to endpoint terrain slope (`YXZ` order), and deepened `embedD` to `0.65 m`.
+- **Kinetic Camera Physics (`5beb8bf`):** Exported `RAIL_JOINT_LEN_M = 18.29` from `src/audio/layers.ts` so visual jolts match audio rail clacks. Added zero-allocation `reducedMotion`-scaled (`0.15×`) kinesthetics to `CameraRig` (`src/app/cameraRig.ts`): longitudinal inertia pitch kick (`+0.018 rad` departure / `-0.024 rad` braking) in `cab` & `passenger`, damped vertical spring micro-jolt on `18.29 m` `wheelTravelM` crossings, dynamic speed/tunnel FOV (`58° → 64°`, `55°` in Ben Kestrel Tunnel, updating projection matrix only on `|Δfov| > 0.02`), and deterministic multi-sine shudder on viaducts and heavy braking. Reset cleanly on `jumpToS()` and `startLevel()` (`src/main.ts`).
+- **Positive Mastery Mechanics (`4503b79`):** Added `Prime Fire` surge (`coalBed ∈ [46, 72]`, `>= 7 s` -> `8 s` `+6%` `heatGen`, `+28%` firebox glow/firelight in `src/train/cab.ts`, warm draft swell in `src/audio/layers.ts`, `"PRIME FIRE! +Steam"` toast, shimmering `#pill-fire.prime-fire`), pure `isInCutoffSweetSpot()` telemetry with warm-gold `GROOVE` tag on Driver Cutoff readout and brighter chuff LP punch (`+380 Hz`), and optional Highland Whistle Salutes (`+5 Rep` per landmark once per run, zero penalty if skipped) across `src/train/physics.ts`, `src/game/runner.ts`, `src/game/scoring.ts`, `src/ui/hud.ts`, `src/styles.css`, and `src/main.ts`.
+- **1936 Trackside TPO Mail-Pouch Catchers (`75d879b`):** Added optional `mailCatchers?: MailCatcherDef[]` to `LevelDef` (`src/game/levelTypes.ts`) and 1 open-straightaway catcher on each of the 5 legs (`glenmoreStopper` `s=3250`, `peatMoorRun` `s=7950`, `spiralAscent` `s=13650`, `summitDescent` `s=17450`, `harbourLoop` `s=480`). Built 3D timber & iron gallows gantries (arm oriented `-X` inward toward track in `+flatRight` basis) with hanging leather Royal Mail pouches and yellow `"MAIL CATCH 250m"` advance boards in `src/world/operations.ts`; added `playMailCatch()` metallic clang + leather whoosh foley (`src/audio/layers.ts`, `src/audio/index.ts`); awarded `+£25` & `+10 Rep` with zero miss penalty (Easy: speed window; Driver/Manual: speed window or whistle within `180 m` for flair).
+- **PB Ghost Pace, Platform Precision Pips & Arrival Payoff (`3b1baa7`):** Added backwards-compatible `pbTraces: Record<string, number[]>` (sanitized, `<= 150` finite non-negative numbers/key) in `src/career/runs.ts`, `GameSession` persistence returning `{ isNewPb, hadPriorBest }` (`src/app/session.ts`), `PB_TRACE_STEP_SEC = 5.0` recording & pure `evaluatePbGhostPace()` interpolation (`src/game/runner.ts`), glowing cyan-gold Ghost Locomotive Pip on `#grad-strip-svg` (`src/ui/hudGauges.ts`) + compact `PB -4s`/`PB +3s` readout (`src/ui/hud.ts`). Added `50m`/`25m`/`10m` platform countdown marker posts (`STOP_BOARD_LOCAL_Z + d`, facing `+Z` toward oncoming driver) and gold/white bullseye coping chevron (`src/world/operations.ts`). Added `playStationArrivalFanfare(isPinpoint)` (`src/audio/layers.ts`, `src/audio/index.ts`), `triggerArrivalSteamBurst(1.2)` (`src/train/steam.ts`), and 1936 Ink Stamp slam animation + `PINPOINT STOP! <2m` / `SILK STOP! ≥95%` / `NEW PERSONAL BEST!` / `ROYAL MAIL` badges + `Retry to Beat PB` CTA (`src/ui/resultsModal.ts`, `src/styles.css`).
+- **1936 Title Curtain Opening Hook (`664177f`):** Added `#title-curtain` on clean `/` boots (bypassing automatically for `?dev=1`, `?s=`, `?cam=`, `?level=`, `?freeroam=1`) with live orbiting Highland No. 42 & simmering chimney wisps while physics/timetable stay paused at `0:00` (`body.title-curtain-active` hides HUD). Clicking **`All Aboard — The Glenmore Stopper`** (or `Enter`/`Space`) or **`Free Roam`** unpauses prior to unlocking Web Audio on that first gesture and smoothly glides into the cab (`src/app/cameraRig.ts`, `src/main.ts`, `src/styles.css`). *(Note: `src/styles.css` Title Curtain styles landed in commit `3b1baa7` alongside the Task 19.4 CSS edit.)*
+- **Tests (`tests/phase19.test.ts`):** Added 5 unit test blocks covering `CameraRig` kinesthetics, Prime Fire & `isInCutoffSweetSpot()`, TPO Mail Catchers & Highland Whistle Salutes, `pbTraces` save sanitization / trace recording / PB ghost interpolation, and mock-`AudioContext` `playMailCatch()` + `playStationArrivalFanfare(true/false)`.
+
+#### Before → After Metrics
+| Metric | Before Phase 19 (`b8b3e35`) | After Phase 19 | Delta |
+| --- | ---: | ---: | --- |
+| Automated tests (`npm test`) | `92/92` | **`97/97`** (`0` failed/skipped) | **+5 tests** |
+| App JS bundle (`dist/assets/index-*.js`) | `412.19 kB` (`123.85 kB` gzip) | **`434.83 kB` (`130.40 kB` gzip)** | `+22.64 kB` (`+6.55 kB` gzip) |
+| Vendor JS chunk (`dist/assets/three-*.js`) | `615.23 kB` (`154.04 kB` gzip) | **`615.23 kB` (`154.04 kB` gzip)** | Unchanged |
+| Production CSS (`dist/assets/index-*.css`) | `28.43 kB` (`6.90 kB` gzip) | **`32.61 kB` (`7.90 kB` gzip)** | `+4.18 kB` (`+1.00 kB` gzip) |
+| `npm run sim` Full-Power Easy Lap | `840.7 s`, `20440.8 m`, `54.4 / 87.5 MPH`, `0.0%` blow-off | **`840.7 s`, `20440.8 m`, `54.4 / 87.5 MPH`, `0.0%` blow-off** | Identical |
+| Autopilots (`phase4` & `phase6`) | `93 / 95 / 94 / 94 / 93 / 93 Gold`, `0` SPADs | **`93 / 95 / 94 / 93 / 93 / 93 Gold`, `0` SPADs** | `-1 pt` on `spiral_ascent` (still Gold) |
+
+#### Browser Verification (`http://localhost:4173`, `BROWSER_HOST_FACTS`: `visited_origins: http://localhost:4173`, `blocked_origins: none`, `latest_screenshot: none`)
+- **Console / WebGL / GLSL Shaders:** Verifier reported **0 non-audio console errors, 0 JS exceptions, and 0 WebGL/GLSL shader errors** across clean `/` (`640×360` fallback & `390×844` mobile), `?dev=1&quality=low&s=1640`, `?dev=1&quality=low&level=glenmore_stopper&s=3215`, and `?dev=1&quality=high&s=1640` at `1280×720` (only the 6 expected sandbox HTTP `403` responses on `/assets/audio/*.wav`).
+- **DOM & Layout Checks Reported:** Title Curtain appeared with `body.title-curtain-active` and hidden `#hud-root`, dismissed cleanly on `#btn-title-start` revealing Leg 1 HUD at both `640×360` fallback and `390×844` mobile portrait (zero overlap/clipping on `390×844`; minor truncation on collapsed `#timetable-card` bottom row as in Phase 17/18).
+- **Host-verified screenshots:** None returned in `BROWSER_HOST_FACTS` (`latest_screenshot: none`), and SwiftShader timed out `capturePage` at `1280×720` on `quality=high` (`EffectComposer`) as expected.
+
+## Manual Checks Still Needed (User — Phase 19)
+- **Visual inspection on hardware GPU (`1280×720` & `390×844`):** confirm Braehead boulder grounding, continuous dry-stone wall coping, proportional station/goods-shed masonry UVs, `50m`/`25m`/`10m` platform precision pips & bullseye chevron stripe, TPO Mail Exchange gantry inward overhang at `s=3250`, PB ghost pip on `#grad-strip-svg`, 1936 Ink Stamp slam animation (and `reducedMotion` suppression), and Title Curtain orbiting Highland No. 42 → smooth glide into cab.
+- **Audio feel & mix:** verify `Prime Fire` firebox draft swell, `Cutoff Groove` chuff brightness punch, `playMailCatch()` clang/whoosh, `playStationArrivalFanfare()` station bell + pea-whistle trill + steam release hiss, and Web Audio unlock on first click of `All Aboard`.
+- **Kinetic driving feel:** verify inertia pitch kick on departure/braking, `60-ft` rail-joint micro-jolt feel synced to clacks, dynamic speed/tunnel FOV transitions, viaduct/heavy-brake shudder, and `reducedMotion` damping.
+- **Real-device FPS, physical touch controls, and gamepad**, plus checking live `v2` `localStorage` PB ghost trace persistence across repeat runs.
+
 
 
 
