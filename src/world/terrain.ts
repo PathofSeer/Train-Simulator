@@ -24,6 +24,8 @@ export interface TerrainSystem {
   group: THREE.Group;
   update(focusPos: THREE.Vector3, dt: number, quality: QualityPreset): void;
   setFog(color: THREE.Color, density: number): void;
+  setHeightFog(baseY: number, falloff: number, density: number, color: THREE.Color): void;
+  setShadow(shadowMap: THREE.Texture | null, shadowMatrix: THREE.Matrix4, enabled: boolean, texelSize: number): void;
   setAtmosphere(
     sunDir: THREE.Vector3,
     sunColor: THREE.Color,
@@ -63,6 +65,14 @@ function createTerrainBiomeMaterial(
       uHemiIntensity: { value: 1.32 },
       uFogColor: { value: new THREE.Color(0xc9d2d9) },
       uFogDensity: { value: 0.00048 },
+      uHeightFogBaseY: { value: 16.0 },
+      uHeightFogFalloff: { value: 0.028 },
+      uHeightFogDensity: { value: 0.78 },
+      uHeightFogColor: { value: new THREE.Color(0xe6d6c8) },
+      uShadowMap: { value: null },
+      uShadowMatrix: { value: new THREE.Matrix4() },
+      uShadowEnabled: { value: 0.0 },
+      uShadowTexelSize: { value: 1 / 1024 },
       uLochCenter: { value: LOCH_CENTER.clone() },
       uSeaCenter: { value: SEA_CENTER.clone() },
       uSeasonGrassTint: { value: new THREE.Color(0xffffff) },
@@ -92,6 +102,10 @@ function createTerrainBiomeMaterial(
       uniform sampler2D uRock;
       uniform sampler2D uRockNormal;
       uniform sampler2D uSnow;
+      uniform sampler2DShadow uShadowMap;
+      uniform mat4 uShadowMatrix;
+      uniform float uShadowEnabled;
+      uniform float uShadowTexelSize;
       uniform vec3 uSunDir;
       uniform vec3 uSunColor;
       uniform float uSunIntensity;
@@ -100,6 +114,10 @@ function createTerrainBiomeMaterial(
       uniform float uHemiIntensity;
       uniform vec3 uFogColor;
       uniform float uFogDensity;
+      uniform float uHeightFogBaseY;
+      uniform float uHeightFogFalloff;
+      uniform float uHeightFogDensity;
+      uniform vec3 uHeightFogColor;
       uniform vec2 uLochCenter;
       uniform vec2 uSeaCenter;
       uniform vec3 uSeasonGrassTint;
@@ -212,9 +230,37 @@ function createTerrainBiomeMaterial(
         albedo = mix(albedo, rockCol * cavity, rockMask);
         albedo = mix(albedo, snowCol, snowMask);
 
+        // 4-tap PCF directional shadow lookup using WebGL2 sampler2DShadow with smooth [0.02..0.06..0.94..0.98] edge fade
+        float shadowFactor = 1.0;
+        if (uShadowEnabled > 0.5) {
+          vec4 sc = uShadowMatrix * vec4(vWorldPos + litN * 0.08, 1.0);
+          sc.xyz /= max(sc.w, 1e-5);
+          sc.z -= 0.0006;
+          float fadeX = smoothstep(0.02, 0.06, sc.x) * smoothstep(0.98, 0.94, sc.x);
+          float fadeY = smoothstep(0.02, 0.06, sc.y) * smoothstep(0.98, 0.94, sc.y);
+          float edgeFade = fadeX * fadeY * step(0.0, sc.z) * step(sc.z, 1.0);
+          if (edgeFade > 0.001) {
+            vec2 ts = vec2(uShadowTexelSize * 1.35);
+            float s0 = texture(uShadowMap, vec3(sc.xy + vec2(-ts.x, -ts.y * 0.5), sc.z));
+            float s1 = texture(uShadowMap, vec3(sc.xy + vec2( ts.x,  ts.y * 0.5), sc.z));
+            float s2 = texture(uShadowMap, vec3(sc.xy + vec2(-ts.x * 0.5,  ts.y), sc.z));
+            float s3 = texture(uShadowMap, vec3(sc.xy + vec2( ts.x * 0.5, -ts.y), sc.z));
+            float pcf = (s0 + s1 + s2 + s3) * 0.25;
+            shadowFactor = mix(1.0, pcf, edgeFade);
+          }
+        }
+
         float ndl = max(dot(litN, normalize(uSunDir)), 0.0);
         vec3 hemi = mix(uHemiGround, uHemiSky, litN.y * 0.5 + 0.5);
-        vec3 lit = albedo * (hemi * uHemiIntensity * 0.54 + uSunColor * ndl * uSunIntensity * 0.72);
+        vec3 lit = albedo * (hemi * uHemiIntensity * 0.54 + uSunColor * ndl * uSunIntensity * 0.72 * shadowFactor);
+
+        // Height-based valley mist pooling in lochs & gorges while peaks stay crisp
+        if (uHeightFogDensity > 0.001) {
+          float hTerm = exp(-max(0.0, vWorldPos.y - uHeightFogBaseY) * uHeightFogFalloff);
+          float dTerm = 1.0 - exp(-vFogDepth * uHeightFogDensity * 0.0028);
+          float hFog = clamp(hTerm * dTerm * clamp(uHeightFogDensity, 0.0, 1.5), 0.0, 0.92);
+          lit = mix(lit, uHeightFogColor, hFog);
+        }
 
         // Exponential aerial perspective fog matching scene.fog identically in linear space
         float fogFactor = clamp(1.0 - exp(-uFogDensity * uFogDensity * vFogDepth * vFogDepth), 0.0, 1.0);
@@ -229,6 +275,10 @@ function createTerrainBiomeMaterial(
 }
 
 function createReflectiveWaterMesh(
+  route: RouteData,
+  centerX: number,
+  centerZ: number,
+  waterY: number,
   width: number,
   depth: number,
   sunDir: THREE.Vector3,
@@ -236,10 +286,18 @@ function createReflectiveWaterMesh(
   fogDensity: number,
   tintHex: number
 ): { mesh: THREE.Mesh; mat: THREE.ShaderMaterial } {
-  const geo = new THREE.PlaneGeometry(width, depth, 1, 1);
+  const geo = new THREE.PlaneGeometry(width, depth, 64, 48);
   geo.rotateX(-Math.PI / 2);
+  const pos = geo.attributes.position;
+  const depths = new Float32Array(pos.count);
+  for (let i = 0; i < pos.count; i++) {
+    depths[i] = waterY - sampleTerrainHeight(route, centerX + pos.getX(i), centerZ + pos.getZ(i));
+  }
+  geo.setAttribute('aWaterDepth', new THREE.BufferAttribute(depths, 1));
+
   const mat = new THREE.ShaderMaterial({
     transparent: true,
+    depthWrite: false,
     uniforms: {
       uTime: { value: 0 },
       uSunDir: { value: sunDir.clone().normalize() },
@@ -248,13 +306,20 @@ function createReflectiveWaterMesh(
       uSunColor: { value: new THREE.Color(0xffe6b2) },
       uFogColor: { value: fogColor.clone() },
       uFogDensity: { value: fogDensity },
+      uHeightFogBaseY: { value: 16.0 },
+      uHeightFogFalloff: { value: 0.028 },
+      uHeightFogDensity: { value: 0.78 },
+      uHeightFogColor: { value: new THREE.Color(0xe6d6c8) },
     },
     vertexShader: /* glsl */ `
+      attribute float aWaterDepth;
       varying vec3 vWorldPos;
       varying float vFogDepth;
+      varying float vWaterDepth;
       void main() {
         vec4 wp = modelMatrix * vec4(position, 1.0);
         vWorldPos = wp.xyz;
+        vWaterDepth = aWaterDepth;
         vec4 mv = viewMatrix * wp;
         vFogDepth = -mv.z;
         gl_Position = projectionMatrix * mv;
@@ -268,10 +333,16 @@ function createReflectiveWaterMesh(
       uniform vec3 uSunColor;
       uniform vec3 uFogColor;
       uniform float uFogDensity;
+      uniform float uHeightFogBaseY;
+      uniform float uHeightFogFalloff;
+      uniform float uHeightFogDensity;
+      uniform vec3 uHeightFogColor;
       varying vec3 vWorldPos;
       varying float vFogDepth;
+      varying float vWaterDepth;
 
       void main() {
+        if (vWaterDepth <= 0.0) discard;
         vec2 p = vWorldPos.xz;
         float w1 = sin(dot(p, vec2(0.032, 0.021)) + uTime * 0.75);
         float w2 = sin(dot(p, vec2(-0.047, 0.036)) - uTime * 0.95) * 0.6;
@@ -279,14 +350,34 @@ function createReflectiveWaterMesh(
         vec3 n = normalize(vec3((w1 + w2) * 0.022, 1.0, (w2 - w3) * 0.022));
         vec3 v = normalize(cameraPosition - vWorldPos);
         float fresnel = pow(1.0 - max(dot(n, v), 0.0), 3.0);
-        vec3 col = mix(uDeepColor, uSkyColor, clamp(0.20 + fresnel * 0.78, 0.0, 1.0));
+
+        float depthFactor = clamp((vWaterDepth - 0.6) / 3.9, 0.0, 1.0);
+        vec3 shallowCol = mix(uDeepColor * vec3(1.25, 1.35, 1.05), vec3(0.24, 0.22, 0.14), 0.48);
+        vec3 waterBase = mix(shallowCol, uDeepColor, depthFactor);
+        vec3 col = mix(waterBase, uSkyColor, clamp(0.16 + fresnel * 0.78, 0.0, 1.0));
         vec3 h = normalize(normalize(uSunDir) + v);
         float spec = pow(max(dot(n, h), 0.0), 96.0);
         col += uSunColor * spec * 0.95;
 
+        // Animated lapping shoreline foam along 0.0 < depth < 0.85 m
+        float foamBand = smoothstep(0.0, 0.14, vWaterDepth) * (1.0 - smoothstep(0.28, 0.85, vWaterDepth));
+        float foamRipple = 0.5 + 0.5 * sin(vWaterDepth * 14.0 - uTime * 2.2 + sin(p.x * 0.11 + p.y * 0.09) * 2.4);
+        float foam = clamp(foamBand * (0.45 + 0.55 * foamRipple), 0.0, 1.0);
+        vec3 foamCol = mix(vec3(0.84, 0.88, 0.90), uSkyColor * 1.15, 0.35);
+        col = mix(col, foamCol, foam * 0.72);
+
+        if (uHeightFogDensity > 0.001) {
+          float hTerm = exp(-max(0.0, vWorldPos.y - uHeightFogBaseY) * uHeightFogFalloff);
+          float dTerm = 1.0 - exp(-vFogDepth * uHeightFogDensity * 0.0028);
+          float hFog = clamp(hTerm * dTerm * clamp(uHeightFogDensity, 0.0, 1.5), 0.0, 0.92);
+          col = mix(col, uHeightFogColor, hFog);
+        }
+
         float fogFactor = clamp(1.0 - exp(-uFogDensity * uFogDensity * vFogDepth * vFogDepth), 0.0, 1.0);
         col = mix(col, uFogColor, fogFactor);
-        gl_FragColor = vec4(col, 0.93);
+        float alpha = smoothstep(0.0, 0.40, vWaterDepth) * 0.94;
+        alpha = max(alpha, foam * 0.82 * smoothstep(0.0, 0.08, vWaterDepth));
+        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.96));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }
@@ -378,11 +469,11 @@ export function createTerrainSystem(
 
   // Reflective Highland Loch & Sea Loch / Coastal Harbour water planes
   const fogCol = new THREE.Color(0xc9d2d9);
-  const lochWater = createReflectiveWaterMesh(2700, 1750, sunDir, fogCol, initialQuality.fogDensity, 0x1b4254);
+  const lochWater = createReflectiveWaterMesh(route, LOCH_CENTER.x, LOCH_CENTER.y, LOCH_WATER_Y, 2700, 1750, sunDir, fogCol, initialQuality.fogDensity, 0x1b4254);
   lochWater.mesh.position.set(LOCH_CENTER.x, LOCH_WATER_Y, LOCH_CENTER.y);
   group.add(lochWater.mesh);
 
-  const seaWater = createReflectiveWaterMesh(3600, 2300, sunDir, fogCol, initialQuality.fogDensity, 0x183c4e);
+  const seaWater = createReflectiveWaterMesh(route, SEA_CENTER.x, SEA_CENTER.y, SEA_WATER_Y, 3600, 2300, sunDir, fogCol, initialQuality.fogDensity, 0x183c4e);
   seaWater.mesh.position.set(SEA_CENTER.x, SEA_WATER_Y, SEA_CENTER.y);
   group.add(seaWater.mesh);
 
@@ -495,6 +586,26 @@ export function createTerrainSystem(
       lochWater.mat.uniforms.uFogDensity.value = density;
       seaWater.mat.uniforms.uFogColor.value.copy(color);
       seaWater.mat.uniforms.uFogDensity.value = density;
+    },
+    setHeightFog(baseY, falloff, density, color) {
+      terrainMat.uniforms.uHeightFogBaseY.value = baseY;
+      terrainMat.uniforms.uHeightFogFalloff.value = falloff;
+      terrainMat.uniforms.uHeightFogDensity.value = density;
+      terrainMat.uniforms.uHeightFogColor.value.copy(color);
+      lochWater.mat.uniforms.uHeightFogBaseY.value = baseY;
+      lochWater.mat.uniforms.uHeightFogFalloff.value = falloff;
+      lochWater.mat.uniforms.uHeightFogDensity.value = density;
+      lochWater.mat.uniforms.uHeightFogColor.value.copy(color);
+      seaWater.mat.uniforms.uHeightFogBaseY.value = baseY;
+      seaWater.mat.uniforms.uHeightFogFalloff.value = falloff;
+      seaWater.mat.uniforms.uHeightFogDensity.value = density;
+      seaWater.mat.uniforms.uHeightFogColor.value.copy(color);
+    },
+    setShadow(shadowMap, shadowMatrix, enabled, texelSize) {
+      terrainMat.uniforms.uShadowMap.value = shadowMap;
+      terrainMat.uniforms.uShadowMatrix.value.copy(shadowMatrix);
+      terrainMat.uniforms.uShadowEnabled.value = enabled ? 1.0 : 0.0;
+      terrainMat.uniforms.uShadowTexelSize.value = texelSize;
     },
     setAtmosphere(sunDirV, sunColor, hemiSky, hemiGround, waterDeep, waterSky, waterSun, grassTint, peatTint, snowCover, sunIntensity = 1.48, hemiIntensity = 1.32) {
       terrainMat.uniforms.uSunDir.value.copy(sunDirV);

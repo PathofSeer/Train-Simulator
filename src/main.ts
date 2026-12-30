@@ -1313,6 +1313,18 @@ class HighlandSteamApp implements GameLifecycle {
     this.sun.intensity = atm.sunIntensity * (1 - this.tunnelLightBlend * 0.96);
     this.sun.position.copy(shadowTarget).addScaledVector(atm.sunDir, 180);
     this.sun.target.position.copy(shadowTarget);
+    this.sun.updateMatrixWorld();
+    this.sun.target.updateMatrixWorld();
+    this.sun.shadow.updateMatrices(this.sun);
+    const shadowTex = this.renderer.shadowMap.enabled && this.sun.shadow.map?.depthTexture
+      ? this.sun.shadow.map.depthTexture
+      : null;
+    this.terrain.setShadow(
+      shadowTex,
+      this.sun.shadow.matrix,
+      shadowTex !== null && this.tunnelLightBlend < 0.85,
+      1 / this.sun.shadow.mapSize.x,
+    );
     const envTex = this.atmosphere.bakeEnvironment(this.renderer);
     if (envTex && this.scene.environment !== envTex) {
       this.scene.environment = envTex;
@@ -1405,6 +1417,12 @@ class HighlandSteamApp implements GameLifecycle {
     this.fogColor.lerp(this.tmpFogColor, fogK);
     this.scene.background = this.fogColor;
     this.terrain.setFog(this.fogColor, fog.density);
+    this.terrain.setHeightFog(
+      atm.heightFogBaseY,
+      atm.heightFogFalloff,
+      renderSp.inTunnel && this.cameraRig.mode !== 'drone' ? 0 : atm.heightFogDensity,
+      atm.heightFogColor,
+    );
     this.terrain.setAtmosphere(
       atm.sunDir,
       atm.sunColor,

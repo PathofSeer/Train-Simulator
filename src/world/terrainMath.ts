@@ -193,3 +193,47 @@ export function sampleTerrainColor(wx: number, wz: number, y: number, slopeY: nu
 
   return [r, g, b];
 }
+
+/**
+ * Pure height-based valley mist factor matching terrain.ts and water GLSL shaders.
+ * Pools mist at low loch/harbour/gorge elevations while high ridges pierce cleanly above.
+ */
+export function computeHeightFogFactor(
+  worldY: number,
+  viewDist: number,
+  baseY: number,
+  falloff: number,
+  density: number
+): number {
+  if (density <= 0 || viewDist <= 0) return 0;
+  const heightTerm = Math.exp(-Math.max(0, worldY - baseY) * Math.max(0, falloff));
+  const distTerm = 1 - Math.exp(-viewDist * density * 0.0028);
+  return clamp(heightTerm * distTerm * clamp(density, 0, 1.5), 0, 0.92);
+}
+
+/**
+ * Pure directional shadow-frustum edge fade matching terrain.ts GLSL.
+ * Returns 1.0 in [0.06..0.94], exact 0.0 for borders < 0.02 or > 0.98 (or z outside [0..1]).
+ */
+export function computeShadowFrustumFade(u: number, v: number, z: number): number {
+  if (z < 0 || z > 1) return 0;
+  const fx = smoothstep(0.02, 0.06, u) * smoothstep(0.98, 0.94, u);
+  const fy = smoothstep(0.02, 0.06, v) * smoothstep(0.98, 0.94, v);
+  return clamp(fx * fy, 0, 1);
+}
+
+/**
+ * Pure water shoreline absorption, foam band, and soft edge alpha matching water GLSL.
+ */
+export function computeWaterShoreline(
+  depth: number,
+  wavePhase = 0
+): { alpha: number; foam: number; depthFactor: number } {
+  if (depth <= 0) return { alpha: 0, foam: 0, depthFactor: 0 };
+  const alpha = smoothstep(0.0, 0.40, depth) * 0.94;
+  const depthFactor = clamp((depth - 0.6) / 3.9, 0, 1);
+  const foamBand = smoothstep(0.0, 0.14, depth) * (1 - smoothstep(0.28, 0.85, depth));
+  const waveMod = 0.62 + 0.38 * Math.sin(wavePhase);
+  const foam = clamp(foamBand * waveMod, 0, 1);
+  return { alpha, foam, depthFactor };
+}

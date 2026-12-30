@@ -18,6 +18,10 @@ export interface AtmosphereState {
   fillIntensity: number;
   fogColor: THREE.Color;
   fogDensityBase: number;
+  heightFogBaseY: number;
+  heightFogFalloff: number;
+  heightFogDensity: number;
+  heightFogColor: THREE.Color;
   waterDeep: THREE.Color;
   waterSky: THREE.Color;
   waterSun: THREE.Color;
@@ -48,6 +52,10 @@ interface LightingKeyframe {
   fillInt: number;
   fog: number;
   fogMul: number;
+  hFogBaseY: number;
+  hFogFalloff: number;
+  hFogDensity: number;
+  hFogColor: number;
   waterDeep: number;
   waterSky: number;
   lamp: number;
@@ -62,7 +70,9 @@ const KEYFRAMES: LightingKeyframe[] = [
     hour: 0.0, top: 0x050b18, mid: 0x0d1b30, horizon: 0x1a2840,
     sun: 0x8fb4e8, sunInt: 0.34, sunElev: 0.55, sunAz: -1.1,
     hemiSky: 0x223859, hemiGnd: 0x12151a, hemiInt: 0.42, fillInt: 0.22,
-    fog: 0x121d2e, fogMul: 1.05, waterDeep: 0x06121d, waterSky: 0x1b2d47,
+    fog: 0x121d2e, fogMul: 1.05,
+    hFogBaseY: 14, hFogFalloff: 0.032, hFogDensity: 0.42, hFogColor: 0x1b283d,
+    waterDeep: 0x06121d, waterSky: 0x1b2d47,
     lamp: 1.0, exposure: 1.02, shafts: 0.0, stars: 1.0,
   },
   // Dawn Mist (1936 default!)
@@ -70,7 +80,9 @@ const KEYFRAMES: LightingKeyframe[] = [
     hour: 6.45, top: 0x355c8b, mid: 0x989fb6, horizon: 0xe8c4aa,
     sun: 0xffd5a6, sunInt: 1.48, sunElev: 0.24, sunAz: -0.78,
     hemiSky: 0xbad0e8, hemiGnd: 0x7d7664, hemiInt: 1.32, fillInt: 0.72,
-    fog: 0xd6c7be, fogMul: 1.28, waterDeep: 0x224659, waterSky: 0xdebda8,
+    fog: 0xd6c7be, fogMul: 1.28,
+    hFogBaseY: 16, hFogFalloff: 0.028, hFogDensity: 0.78, hFogColor: 0xe6d6c8,
+    waterDeep: 0x224659, waterSky: 0xdebda8,
     lamp: 0.48, exposure: 0.95, shafts: 0.36, stars: 0.06,
   },
   // Midday / Bright Highland morning
@@ -78,7 +90,9 @@ const KEYFRAMES: LightingKeyframe[] = [
     hour: 12.0, top: 0x2f6397, mid: 0x7ea7c9, horizon: 0xcad6df,
     sun: 0xfff0d6, sunInt: 1.68, sunElev: 0.72, sunAz: -0.45,
     hemiSky: 0xbddcf2, hemiGnd: 0x827864, hemiInt: 1.30, fillInt: 0.80,
-    fog: 0xc9d4dc, fogMul: 0.90, waterDeep: 0x1e4c61, waterSky: 0x99bdd6,
+    fog: 0xc9d4dc, fogMul: 0.90,
+    hFogBaseY: 10, hFogFalloff: 0.040, hFogDensity: 0.22, hFogColor: 0xd0dce4,
+    waterDeep: 0x1e4c61, waterSky: 0x99bdd6,
     lamp: 0.0, exposure: 0.96, shafts: 0.06, stars: 0.0,
   },
   // Golden Hour
@@ -86,7 +100,9 @@ const KEYFRAMES: LightingKeyframe[] = [
     hour: 17.6, top: 0x30527f, mid: 0xa48c7e, horizon: 0xf0bc86,
     sun: 0xffc988, sunInt: 1.65, sunElev: 0.22, sunAz: 0.72,
     hemiSky: 0xc9b4a4, hemiGnd: 0x7a6652, hemiInt: 1.24, fillInt: 0.68,
-    fog: 0xdabca0, fogMul: 1.12, waterDeep: 0x234052, waterSky: 0xe3b58c,
+    fog: 0xdabca0, fogMul: 1.12,
+    hFogBaseY: 12, hFogFalloff: 0.036, hFogDensity: 0.34, hFogColor: 0xe5c7a6,
+    waterDeep: 0x234052, waterSky: 0xe3b58c,
     lamp: 0.28, exposure: 0.94, shafts: 0.38, stars: 0.0,
   },
   // Dusk (deep violet-amber twilight)
@@ -94,7 +110,9 @@ const KEYFRAMES: LightingKeyframe[] = [
     hour: 19.8, top: 0x192042, mid: 0x4b3b66, horizon: 0xc77b64,
     sun: 0xff9266, sunInt: 0.78, sunElev: 0.08, sunAz: 1.05,
     hemiSky: 0x565282, hemiGnd: 0x43353e, hemiInt: 0.82, fillInt: 0.42,
-    fog: 0x433954, fogMul: 1.18, waterDeep: 0x122336, waterSky: 0x624869,
+    fog: 0x433954, fogMul: 1.18,
+    hFogBaseY: 18, hFogFalloff: 0.026, hFogDensity: 0.72, hFogColor: 0x5c5373,
+    waterDeep: 0x122336, waterSky: 0x624869,
     lamp: 0.92, exposure: 0.98, shafts: 0.10, stars: 0.65,
   },
   // Wrap to Starry Night
@@ -102,7 +120,9 @@ const KEYFRAMES: LightingKeyframe[] = [
     hour: 24.0, top: 0x050b18, mid: 0x0d1b30, horizon: 0x1a2840,
     sun: 0x8fb4e8, sunInt: 0.34, sunElev: 0.55, sunAz: -1.1,
     hemiSky: 0x223859, hemiGnd: 0x12151a, hemiInt: 0.42, fillInt: 0.22,
-    fog: 0x121d2e, fogMul: 1.05, waterDeep: 0x06121d, waterSky: 0x1b2d47,
+    fog: 0x121d2e, fogMul: 1.05,
+    hFogBaseY: 14, hFogFalloff: 0.032, hFogDensity: 0.42, hFogColor: 0x1b283d,
+    waterDeep: 0x06121d, waterSky: 0x1b2d47,
     lamp: 1.0, exposure: 1.02, shafts: 0.0, stars: 1.0,
   },
 ];
@@ -328,6 +348,10 @@ export function createAtmosphereSystem(
     fillIntensity: 0.72,
     fogColor: new THREE.Color(0xd6c7be),
     fogDensityBase: 0.00052,
+    heightFogBaseY: 16,
+    heightFogFalloff: 0.028,
+    heightFogDensity: 0.78,
+    heightFogColor: new THREE.Color(0xe6d6c8),
     waterDeep: new THREE.Color(0x224659),
     waterSky: new THREE.Color(0xdebda8),
     waterSun: new THREE.Color(0xffd5a6),
@@ -512,6 +536,10 @@ export function createAtmosphereSystem(
     state.fillIntensity = lerp(k0.fillInt, k1.fillInt, t);
     state.fogColor.copy(cA.setHex(k0.fog)).lerp(cB.setHex(k1.fog), t).lerp(cB.setHex(0x8c96a0), rainAmount * 0.52);
     state.fogDensityBase = baseFogDensity * lerp(k0.fogMul, k1.fogMul, t);
+    state.heightFogBaseY = lerp(k0.hFogBaseY, k1.hFogBaseY, t);
+    state.heightFogFalloff = lerp(k0.hFogFalloff, k1.hFogFalloff, t);
+    state.heightFogDensity = lerp(k0.hFogDensity, k1.hFogDensity, t) * (0.72 + mistAmount * 0.75) * (inTunnel ? 0 : 1);
+    state.heightFogColor.copy(cA.setHex(k0.hFogColor)).lerp(cB.setHex(k1.hFogColor), t).lerp(cB.setHex(0xb8c0c8), rainAmount * 0.35);
     state.waterDeep.copy(cA.setHex(k0.waterDeep)).lerp(cB.setHex(k1.waterDeep), t);
     state.waterSky.copy(cA.setHex(k0.waterSky)).lerp(cB.setHex(k1.waterSky), t);
     state.waterSun.copy(state.sunColor);
