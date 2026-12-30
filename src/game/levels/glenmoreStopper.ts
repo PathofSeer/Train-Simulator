@@ -40,6 +40,9 @@ export const GLENMORE_STOPPER: LevelDef = {
     { id: 'limit', text: 'Watch the 35 MPH viaduct limit ahead' },
     { id: 'brake', text: '400 m to Glenmore — begin braking smoothly' },
   ],
+  mailCatchers: [
+    { id: 'mail_lochside', label: 'Lochside Mail Exchange', s: 3250, minMPH: 24, maxMPH: 38 },
+  ],
   medals: {
     bronze: 60,
     silver: 75,

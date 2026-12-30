@@ -39,6 +39,9 @@ export const SUMMIT_DESCENT: LevelDef = {
     { id: 'limit', text: 'Hold 40 MPH max down the steep coastal bank' },
     { id: 'brake', text: '400 m to Kestrel Falls — ease off gently before stopping' },
   ],
+  mailCatchers: [
+    { id: 'mail_summit_pass', label: 'Summit Pass Mail Exchange', s: 17450, minMPH: 22, maxMPH: 34 },
+  ],
   medals: {
     bronze: 60,
     silver: 75,

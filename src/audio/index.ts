@@ -250,6 +250,10 @@ export class SteamAudioEngine {
     this.layers?.playLeverClank(pitch);
   }
 
+  public playMailCatch(): void {
+    this.layers?.playMailCatch();
+  }
+
   private bagpipes = new HighlandBagpipes();
   public playBagpipes(): void {
     this.unlock();

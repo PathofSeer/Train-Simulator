@@ -760,6 +760,13 @@ export class DrivingHud implements Disposable {
       if (lvl.activePrompt && !lvl.finished) {
         this.promptBanner.classList.remove('hidden');
         setText(this.promptBanner, lvl.activePrompt.text);
+      } else if (lvl.mailApproach && !lvl.finished) {
+        const ma = lvl.mailApproach;
+        this.promptBanner.classList.remove('hidden');
+        setText(
+          this.promptBanner,
+          `Mail Exchange (${Math.round(ma.distM)} m) — hold ${ma.minMPH}–${ma.maxMPH} MPH${ma.whistleTip ? ' & Whistle (H)' : ''}`,
+        );
       } else {
         this.promptBanner.classList.add('hidden');
       }

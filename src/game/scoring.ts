@@ -78,6 +78,7 @@ export interface ScoreRunInput {
   priorCompletions?: number;
   prevMedal?: MedalId;
   saluteCount?: number;
+  mailCaught?: number;
 }
 
 export interface LevelRewardOptions {
@@ -261,6 +262,9 @@ export function scoreLevelRun(input: ScoreRunInput): LevelScoreBreakdown {
 
   const saluteCount = Math.max(0, Math.floor(input.saluteCount ?? 0));
   const saluteBonusRep = !input.failed ? saluteCount * 5 : 0;
+  const mailCaught = Math.max(0, Math.floor(input.mailCaught ?? 0));
+  const mailBonusPounds = !input.failed ? mailCaught * 25 : 0;
+  const mailBonusRep = !input.failed ? mailCaught * 10 : 0;
 
   return {
     levelId: input.level.id,
@@ -288,14 +292,17 @@ export function scoreLevelRun(input: ScoreRunInput): LevelScoreBreakdown {
     overfireCount: input.overfireCount,
     weakestCategory,
     callumTip,
-    repDelta: repDelta + saluteBonusRep,
-    poundsAwarded,
+    repDelta: repDelta + saluteBonusRep + mailBonusRep,
+    poundsAwarded: poundsAwarded + mailBonusPounds,
     blowOffSec,
     masteryTier: input.masteryTier ?? 'none',
     masteryBonusPounds,
     repeatMultiplier,
     saluteCount,
     saluteBonusRep,
+    mailCaught,
+    mailBonusPounds,
+    mailBonusRep,
   };
 }
 

@@ -35,6 +35,9 @@ export const HARBOUR_LOOP: LevelDef = {
     { id: 'limit', text: 'Hold 40 MPH around the Fishing Harbour curves' },
     { id: 'brake', text: '400 m to Braehead Halt — feather brakes smoothly' },
   ],
+  mailCatchers: [
+    { id: 'mail_harbour_ret', label: 'Lochside Return Mail Exchange', s: 480, minMPH: 25, maxMPH: 38 },
+  ],
   medals: {
     bronze: 60,
     silver: 75,

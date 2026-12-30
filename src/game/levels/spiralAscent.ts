@@ -37,6 +37,9 @@ export const SPIRAL_ASCENT: LevelDef = {
     { id: 'limit', text: '35 MPH limit through Ben Kestrel Spiral Tunnel ahead' },
     { id: 'brake', text: '400 m to Pinecrest — begin braking smoothly' },
   ],
+  mailCatchers: [
+    { id: 'mail_kestrel_bank', label: 'Kestrel Bank Mail Exchange', s: 13650, minMPH: 22, maxMPH: 36 },
+  ],
   medals: {
     bronze: 60,
     silver: 75,

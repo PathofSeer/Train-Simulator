@@ -5,6 +5,7 @@ import { computeSignedStationOffset, resolveSpeedLimitAtS } from '../world/opera
 import type {
   LevelDef,
   LevelScoreBreakdown,
+  MailCatcherDef,
   ResolvedSignal,
   ResolvedSpeedZone,
 } from './levelTypes';
@@ -27,6 +28,7 @@ export interface LevelHudSnapshot {
   signedDistToFinishM: number;
   showApproachCountdown: boolean;
   activePrompt: { id: string; text: string } | null;
+  mailApproach: { id: string; label: string; distM: number; minMPH: number; maxMPH: number; whistleTip: boolean } | null;
   shovelsUsed: number;
   overfireCount: number;
   finished: boolean;
@@ -39,6 +41,7 @@ export interface LevelRunnerCallbacks {
   onFinish(result: LevelScoreBreakdown): void;
   onSignalAspect?(signalId: string, aspect: ResolvedSignal['aspect']): void;
   onWhistleSalute?(landmarkName: string): void;
+  onMailCatch?(catcher: MailCatcherDef, withWhistleFlair: boolean): void;
 }
 
 export interface LevelModeContext {
@@ -76,6 +79,7 @@ export class LevelRunner {
   public deerCleared = false;
   public ghostDiscovered = false;
   public saluteCount = 0;
+  public mailCaught = 0;
 
   private stopHoldSec = 0;
   private lastComfortRef = 100;
@@ -84,6 +88,8 @@ export class LevelRunner {
   private spadSignalIds = new Set<string>();
   private calloutsDone = new Set<string>();
   private salutedLandmarks = new Set<string>();
+  private caughtMailIds = new Set<string>();
+  private whistledMailIds = new Set<string>();
   private readonly saluteLandmarks: Array<{ id: string; name: string; s: number }>;
   private seenPrompts: Set<string>;
   private activePrompt: { id: string; text: string } | null = null;
@@ -152,6 +158,7 @@ export class LevelRunner {
     this.deerCleared = false;
     this.ghostDiscovered = false;
     this.saluteCount = 0;
+    this.mailCaught = 0;
     this.stopHoldSec = 0;
     this.lastComfortRef = 100;
     this.comfortPulseTimer = 0;
@@ -161,6 +168,8 @@ export class LevelRunner {
     this.usedAssistingFireman = false;
     this.spadSignalIds.clear();
     this.salutedLandmarks.clear();
+    this.caughtMailIds.clear();
+    this.whistledMailIds.clear();
     const fresh = resolveLevelSignals(this.level, this.route);
     for (let i = 0; i < this.signals.length && i < fresh.length; i++) {
       this.signals[i].aspect = fresh[i].aspect;
@@ -336,6 +345,43 @@ export class LevelRunner {
         }
       }
 
+      // 1936 Royal Mail TPO Catchers (optional positive mid-leg hook; zero miss penalty)
+      let mailApproach: LevelHudSnapshot['mailApproach'] = null;
+      const catchers = this.level.mailCatchers;
+      if (catchers && catchers.length > 0) {
+        let bestDist = Infinity;
+        for (const c of catchers) {
+          if (this.caughtMailIds.has(c.id)) continue;
+          const distM = computeSignedStationOffset(phys.s, c.s, total);
+          const prevDist = computeSignedStationOffset(prevS, c.s, total);
+          if (distM > 0 && distM <= 180 && modeCtx?.whistleHeld) {
+            this.whistledMailIds.add(c.id);
+          }
+          if (distM > 0 && distM <= 280 && distM < bestDist) {
+            bestDist = distM;
+            mailApproach = {
+              id: c.id,
+              label: c.label,
+              distM,
+              minMPH: c.minMPH,
+              maxMPH: c.maxMPH,
+              whistleTip: modeCtx?.controlMode === 'driver',
+            };
+          }
+          if (this.started && prevDist > 0 && distM <= 0 && (prevDist - distM) < 80 && phys.speedMs > 0.2) {
+            const inWindow = phys.absSpeedMPH >= c.minMPH && phys.absSpeedMPH <= c.maxMPH;
+            const whistled = this.whistledMailIds.has(c.id);
+            const isDriver = modeCtx?.controlMode === 'driver';
+            const caught = isDriver ? (inWindow || (whistled && phys.absSpeedMPH >= 8)) : inWindow;
+            if (caught) {
+              this.caughtMailIds.add(c.id);
+              this.mailCaught += 1;
+              cb.onMailCatch?.(c, whistled);
+            }
+          }
+        }
+      }
+
       // Fusible plug fail condition (crown sheet ran dry with hot fire)
       const timeAllowanceSec = this.getTimeAllowanceSec();
       const masteryTier = this.resolveMasteryTier();
@@ -359,6 +405,7 @@ export class LevelRunner {
           prevMedal: this.prevMedal,
           timeAllowanceSec,
           saluteCount: this.saluteCount,
+          mailCaught: this.mailCaught,
         });
         cb.onCallumSay(this.result.callumTip);
         cb.onFinish(this.result);
@@ -382,6 +429,7 @@ export class LevelRunner {
           prevMedal: this.prevMedal,
           timeAllowanceSec,
           saluteCount: this.saluteCount,
+          mailCaught: this.mailCaught,
         });
         cb.onCallumSay(this.result.callumTip);
         cb.onFinish(this.result);
@@ -411,6 +459,7 @@ export class LevelRunner {
             prevMedal: this.prevMedal,
             timeAllowanceSec,
             saluteCount: this.saluteCount,
+            mailCaught: this.mailCaught,
           });
           cb.onCallumSay(this.result.callumTip);
           cb.onFinish(this.result);
@@ -418,6 +467,30 @@ export class LevelRunner {
       } else {
         this.stopHoldSec = Math.max(0, this.stopHoldSec - dt);
       }
+
+      const allowance = this.getTimeAllowanceSec();
+      const progress = Math.max(0, Math.min(1, (this.legLengthM - signedDist) / Math.max(1, this.legLengthM)));
+      const paceDeltaSec = this.started && this.elapsedSec >= 8
+        ? this.elapsedSec - (this.level.bookedTimeSec + allowance) * progress
+        : null;
+
+      return {
+        levelId: this.level.id,
+        title: this.level.title,
+        elapsedSec: this.elapsedSec,
+        bookedTimeSec: this.level.bookedTimeSec,
+        paceDeltaSec,
+        comfortPct: Math.round(this.comfort.scorePct),
+        comfortDropPulse: this.comfortPulseTimer > 0,
+        signedDistToFinishM: signedDist,
+        showApproachCountdown: this.started && signedDist <= 500,
+        activePrompt: this.activePrompt,
+        mailApproach,
+        shovelsUsed: phys.shovelCount,
+        overfireCount: phys.overfireCount,
+        finished: this.finished,
+        result: this.result,
+      };
     }
 
     const allowance = this.getTimeAllowanceSec();
@@ -437,6 +510,7 @@ export class LevelRunner {
       signedDistToFinishM: signedDist,
       showApproachCountdown: this.started && signedDist <= 500,
       activePrompt: this.activePrompt,
+      mailApproach: null,
       shovelsUsed: phys.shovelCount,
       overfireCount: phys.overfireCount,
       finished: this.finished,

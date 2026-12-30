@@ -614,6 +614,52 @@ export class SteamLayers {
     this.meters.fireboxAux = 1.0;
   }
 
+  /** Metallic iron-hook CLANG + leather pouch WHOOSH for catching a Royal Mail TPO pouch. */
+  public playMailCatch(): void {
+    const t0 = this.ctx.currentTime;
+    const freqs = [920, 1480];
+    for (let i = 0; i < freqs.length; i++) {
+      const osc = this.ctx.createOscillator();
+      osc.type = i === 0 ? 'triangle' : 'square';
+      osc.frequency.setValueAtTime(freqs[i], t0);
+      osc.frequency.exponentialRampToValueAtTime(freqs[i] * 0.94, t0 + 0.24);
+      const og = this.ctx.createGain();
+      og.gain.setValueAtTime(i === 0 ? 0.22 : 0.11, t0);
+      og.gain.exponentialRampToValueAtTime(0.001, t0 + 0.28);
+      osc.connect(og);
+      og.connect(this.envBus);
+      osc.onended = () => {
+        osc.disconnect();
+        og.disconnect();
+      };
+      osc.start(t0);
+      osc.stop(t0 + 0.30);
+    }
+
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = 1.6;
+    bp.frequency.setValueAtTime(420, t0);
+    bp.frequency.exponentialRampToValueAtTime(1600, t0 + 0.08);
+    bp.frequency.exponentialRampToValueAtTime(280, t0 + 0.24);
+    const ng = this.ctx.createGain();
+    ng.gain.setValueAtTime(0.001, t0);
+    ng.gain.linearRampToValueAtTime(0.26, t0 + 0.04);
+    ng.gain.exponentialRampToValueAtTime(0.001, t0 + 0.25);
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    src.connect(bp);
+    bp.connect(ng);
+    ng.connect(this.envBus);
+    src.onended = () => {
+      src.disconnect();
+      bp.disconnect();
+      ng.disconnect();
+    };
+    src.start(t0);
+    src.stop(t0 + 0.27);
+  }
+
   public update(
     dt: number,
     phys: SteamPhysicsState,

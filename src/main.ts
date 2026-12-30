@@ -987,6 +987,16 @@ class HighlandSteamApp implements GameLifecycle {
         this.operations.showToast(`+5 Rep • Highland Salute (${landmark})!`, 'good', 2.8);
         this.sayCallum(`Grand whistle salute for ${landmark}, driver!`);
       },
+      onMailCatch: (catcher, withWhistleFlair) => {
+        this.operations.markMailCatcherCaught(catcher.id);
+        this.audio.playMailCatch();
+        this.operations.showToast(
+          withWhistleFlair ? 'ROYAL MAIL CAUGHT! +£25 (Whistle Flair!)' : 'ROYAL MAIL CAUGHT! +£25',
+          'good',
+          3.4,
+        );
+        this.sayCallum(`Clean snag at ${catcher.label}! Royal Mail pouch aboard!`);
+      },
       onFinish: (res) => {
         this.session.persistLevelResult(
           res,
@@ -1087,6 +1097,7 @@ class HighlandSteamApp implements GameLifecycle {
       runner.startS,
       level.defaultLimitMPH,
     );
+    this.operations.buildMailCatchers(level.mailCatchers ?? []);
     this.moments.configureForLevel(level.events.map((e) => ({ id: e.id, s: e.s })));
     this.setCameraMode('cab');
     const sp = this.route.sampleAtS(runner.startS);

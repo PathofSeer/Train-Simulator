@@ -39,6 +39,9 @@ export const PEAT_MOOR_RUN: LevelDef = {
     { id: 'limit', text: 'Watch the 40 MPH Peat Moor Box board ahead' },
     { id: 'brake', text: '400 m to Cairn Moor — begin braking smoothly' },
   ],
+  mailCatchers: [
+    { id: 'mail_rannoch', label: 'Rannoch Moor Mail Exchange', s: 7950, minMPH: 26, maxMPH: 42 },
+  ],
   medals: {
     bronze: 60,
     silver: 75,

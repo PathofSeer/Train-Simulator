@@ -10,6 +10,7 @@ import {
   isMissedStation,
   resolveSpeedLimitAtS,
 } from './operationsLogic';
+import type { MailCatcherDef } from '../game/levelTypes';
 import { ComfortTracker } from '../game/scoring';
 import { disposeObject3D } from './geometryMerge';
 
@@ -139,6 +140,32 @@ function makeBrakingBoardTexture(distM: number): THREE.CanvasTexture {
   return t;
 }
 
+function makeMailBoardTexture(minMPH: number, maxMPH: number): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 192;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#f6c844';
+  ctx.fillRect(0, 0, 256, 192);
+  ctx.strokeStyle = '#24170c';
+  ctx.lineWidth = 14;
+  ctx.strokeRect(10, 10, 236, 172);
+  ctx.fillStyle = '#1b140d';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 34px Georgia, serif';
+  ctx.fillText('MAIL CATCH', 128, 56);
+  ctx.fillStyle = '#8b1f14';
+  ctx.font = 'bold 42px Georgia, serif';
+  ctx.fillText('250m', 128, 106);
+  ctx.fillStyle = '#1b140d';
+  ctx.font = 'bold 26px Georgia, serif';
+  ctx.fillText(`${minMPH}-${maxMPH} MPH`, 128, 152);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 function disposeGroupChildren(group: THREE.Group): void {
   const geometries = new Set<THREE.BufferGeometry>();
   const materials = new Set<THREE.Material>();
@@ -193,6 +220,8 @@ export class RailwayOperations {
   private baseSignalAspects = new Map<string, SignalAspect>();
   private speedBoardsGroup = new THREE.Group();
   private brakingBoardsGroup = new THREE.Group();
+  private mailCatchersGroup = new THREE.Group();
+  private mailPouchRefs = new Map<string, THREE.Object3D>();
   private comfort = new ComfortTracker();
   private saveBridge?: { load(): SaveData; save(d: SaveData): void };
 
@@ -203,6 +232,8 @@ export class RailwayOperations {
     this.group.name = 'railway_operations';
     this.speedBoardsGroup.name = 'speed_limit_boards';
     this.group.add(this.speedBoardsGroup);
+    this.mailCatchersGroup.name = 'mail_exchange_gantries';
+    this.group.add(this.mailCatchersGroup);
     this.loadSave();
 
     this.buildSpeedZonesAndBoards();
@@ -220,6 +251,85 @@ export class RailwayOperations {
 
   public setSpeedBonusMPH(bonus: number): void {
     this.speedBonusMPH = Math.max(0, bonus);
+  }
+
+  public buildMailCatchers(catchers: MailCatcherDef[]): void {
+    disposeGroupChildren(this.mailCatchersGroup);
+    this.mailPouchRefs.clear();
+    if (catchers.length === 0) return;
+
+    const timberMat = new THREE.MeshStandardMaterial({ color: 0x4b3320, roughness: 0.9 });
+    const ironMat = new THREE.MeshStandardMaterial({ color: 0x26282b, metalness: 0.65, roughness: 0.42 });
+    const leatherMat = new THREE.MeshStandardMaterial({ color: 0x5c2e16, roughness: 0.72 });
+    const crimsonMat = new THREE.MeshStandardMaterial({ color: 0x9e1f1c, roughness: 0.58 });
+    const brassMat = new THREE.MeshStandardMaterial({ color: 0xd9ab4c, metalness: 0.78, roughness: 0.28 });
+    const backMat = new THREE.MeshStandardMaterial({ color: 0x26201b, roughness: 0.8 });
+
+    for (const c of catchers) {
+      // 1. Timber & cast-iron Mail Exchange gallows gantry beside the line
+      const sp = this.route.sampleAtS(wrapMod(c.s, this.route.totalLength));
+      const g = new THREE.Group();
+      g.position.set(sp.pos.x + sp.flatRight.x * 3.45, sp.pos.y - 0.15, sp.pos.z + sp.flatRight.z * 3.45);
+      const faceDir = sp.tan.clone().negate();
+      const rightV = new THREE.Vector3().crossVectors(WORLD_UP, faceDir).normalize();
+      g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(rightV, WORLD_UP, faceDir));
+
+      const baseCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.30, 0.55, 8), ironMat);
+      baseCollar.position.y = 0.25;
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.22, 4.9, 0.22), timberMat);
+      post.position.y = 2.45;
+      const topArm = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.14, 0.14), ironMat);
+      topArm.position.set(-0.66, 4.62, 0);
+      const botArm = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.10, 0.10), ironMat);
+      botArm.position.set(-0.56, 2.35, 0);
+      const brace = new THREE.Mesh(new THREE.BoxGeometry(0.10, 1.55, 0.10), timberMat);
+      brace.position.set(-0.42, 4.08, 0);
+      brace.rotation.z = Math.PI * 0.28;
+      // UP x (-tan) = +flatRight, so -X points inward toward the track centerline (+3.45 - 1.18 = +2.27 m)
+      g.add(baseCollar, post, topArm, botArm, brace);
+
+      const pouchGroup = new THREE.Group();
+      pouchGroup.position.set(-1.18, 3.48, 0);
+      const topRing = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.025, 6, 12), brassMat);
+      topRing.position.y = 0.92;
+      const botRing = new THREE.Mesh(new THREE.TorusGeometry(0.10, 0.022, 6, 12), brassMat);
+      botRing.position.y = -0.92;
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 1.65, 10), leatherMat);
+      const strap = new THREE.Mesh(new THREE.CylinderGeometry(0.265, 0.265, 0.22, 10), crimsonMat);
+      strap.position.y = 0.15;
+      const cipher = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.26, 0.56), brassMat);
+      cipher.position.y = 0.15;
+      pouchGroup.add(topRing, botRing, body, strap, cipher);
+      g.add(pouchGroup);
+      this.mailPouchRefs.set(c.id, pouchGroup);
+      this.mailCatchersGroup.add(g);
+
+      // 2. Yellow advance "MAIL CATCH 250m" marker board
+      const advS = wrapMod(c.s - 250, this.route.totalLength);
+      const asp = this.route.sampleAtS(advS);
+      if (!asp.inTunnel) {
+        const bg = new THREE.Group();
+        bg.position.set(asp.pos.x + asp.flatRight.x * 3.85, asp.pos.y - 0.15, asp.pos.z + asp.flatRight.z * 3.85);
+        const aFaceDir = asp.tan.clone().negate();
+        const aRightV = new THREE.Vector3().crossVectors(WORLD_UP, aFaceDir).normalize();
+        bg.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(aRightV, WORLD_UP, aFaceDir));
+        const bPost = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 3.0, 6), timberMat);
+        bPost.position.y = 1.5;
+        const tex = makeMailBoardTexture(c.minMPH, c.maxMPH);
+        const face = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 1.3), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.48 }));
+        face.position.set(0, 2.95, 0.04);
+        const back = new THREE.Mesh(new THREE.PlaneGeometry(1.77, 1.32), backMat);
+        back.position.set(0, 2.95, -0.03);
+        back.rotation.y = Math.PI;
+        bg.add(bPost, face, back);
+        this.mailCatchersGroup.add(bg);
+      }
+    }
+  }
+
+  public markMailCatcherCaught(id: string): void {
+    const pouch = this.mailPouchRefs.get(id);
+    if (pouch) pouch.visible = false;
   }
 
   public buildBrakingBoards(targetS: number, offsetsM: number[]): void {
@@ -290,6 +400,8 @@ export class RailwayOperations {
     this.defaultLimitMPH = 55;
     this.speedZones = this.baseSpeedZones.map((z) => ({ ...z }));
     this.rebuildSpeedBoards(this.baseSpeedBoardSpecs);
+    disposeGroupChildren(this.mailCatchersGroup);
+    this.mailPouchRefs.clear();
     for (const sig of this.signals) {
       const a = this.baseSignalAspects.get(sig.id);
       if (a) sig.aspect = a;
@@ -856,5 +968,6 @@ export class RailwayOperations {
     disposeObject3D(this.group, { disposeTextures: true });
     this.signals.length = 0;
     this.stopZoneMeshes.length = 0;
+    this.mailPouchRefs.clear();
   }
 }
