@@ -199,6 +199,8 @@ export interface GradientStripHandle {
   svg: SVGSVGElement;
   rects: SVGRectElement[];
   cache: string[];
+  ghostPip: SVGGElement;
+  lastGhostX: string;
 }
 
 export function createGradientStrip(svg: SVGSVGElement, maxBars = 15): GradientStripHandle {
@@ -215,13 +217,27 @@ export function createGradientStrip(svg: SVGSVGElement, maxBars = 15): GradientS
     rects.push(r);
     cache.push('');
   }
-  return { svg, rects, cache };
+  const ghostPip = svgEl('g', { display: 'none', transform: 'translate(0, 0)' }) as SVGGElement;
+  ghostPip.appendChild(svgEl('line', {
+    x1: 0, y1: 1, x2: 0, y2: 27,
+    stroke: '#7ce8ff', 'stroke-width': 1.2, 'stroke-dasharray': '2,2', opacity: 0.85,
+  }));
+  ghostPip.appendChild(svgEl('polygon', {
+    points: '0,2 4,7 0,12 -4,7',
+    fill: '#7ce8ff', stroke: '#ffe799', 'stroke-width': 1.0,
+  }));
+  svg.appendChild(ghostPip);
+  return { svg, rects, cache, ghostPip, lastGhostX: 'hidden' };
 }
 
 /**
  * Updates cached SVG rect nodes in-place (zero innerHTML parsing or node churn per frame).
  */
-export function updateGradientStrip(handle: GradientStripHandle, bars: GradientStripSample[]): void {
+export function updateGradientStrip(
+  handle: GradientStripHandle,
+  bars: GradientStripSample[],
+  pbGhostDistAheadM?: number | null,
+): void {
   const count = bars.length;
   const bw = 150 / Math.max(1, count);
   for (let i = 0; i < handle.rects.length; i++) {
@@ -259,5 +275,23 @@ export function updateGradientStrip(handle: GradientStripHandle, bars: GradientS
       rect.setAttribute('height', h);
       rect.setAttribute('fill', fill);
     }
+  }
+
+  if (
+    pbGhostDistAheadM !== null
+    && pbGhostDistAheadM !== undefined
+    && Number.isFinite(pbGhostDistAheadM)
+    && pbGhostDistAheadM >= -150
+    && pbGhostDistAheadM <= 1500
+  ) {
+    const gx = Math.max(3, Math.min(147, (pbGhostDistAheadM / 1500) * 150)).toFixed(1);
+    if (gx !== handle.lastGhostX) {
+      handle.lastGhostX = gx;
+      handle.ghostPip.removeAttribute('display');
+      handle.ghostPip.setAttribute('transform', `translate(${gx}, 0)`);
+    }
+  } else if (handle.lastGhostX !== 'hidden') {
+    handle.lastGhostX = 'hidden';
+    handle.ghostPip.setAttribute('display', 'none');
   }
 }

@@ -660,6 +660,81 @@ export class SteamLayers {
     src.stop(t0 + 0.27);
   }
 
+  /** 1936 brass station bell DING-DING + guard's pea-whistle trill + cylinder steam release hiss. */
+  public playStationArrivalFanfare(isPinpoint: boolean): void {
+    const t0 = this.ctx.currentTime;
+    const bellHits = isPinpoint ? [0, 0.24] : [0, 0.28];
+    const partials = isPinpoint ? [880, 2340, 3520] : [880, 2340];
+
+    for (const offset of bellHits) {
+      const th = t0 + offset;
+      for (let i = 0; i < partials.length; i++) {
+        const osc = this.ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(partials[i], th);
+        const og = this.ctx.createGain();
+        const peak = i === 0 ? 0.20 : i === 1 ? 0.085 : 0.05;
+        const dur = i === 0 ? 0.72 : 0.42;
+        og.gain.setValueAtTime(0.001, th);
+        og.gain.linearRampToValueAtTime(peak, th + 0.008);
+        og.gain.exponentialRampToValueAtTime(0.001, th + dur);
+        osc.connect(og);
+        og.connect(this.envBus);
+        osc.onended = () => {
+          osc.disconnect();
+          og.disconnect();
+        };
+        osc.start(th);
+        osc.stop(th + dur + 0.03);
+      }
+    }
+
+    // Guard's pea-whistle warble trill
+    const tw = t0 + 0.42;
+    for (const freq of [2750, 2810]) {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, tw);
+      const og = this.ctx.createGain();
+      og.gain.setValueAtTime(0.001, tw);
+      og.gain.linearRampToValueAtTime(0.045, tw + 0.03);
+      og.gain.setValueAtTime(0.045, tw + 0.34);
+      og.gain.exponentialRampToValueAtTime(0.001, tw + 0.42);
+      osc.connect(og);
+      og.connect(this.envBus);
+      osc.onended = () => {
+        osc.disconnect();
+        og.disconnect();
+      };
+      osc.start(tw);
+      osc.stop(tw + 0.44);
+    }
+
+    // Warm cylinder steam release hiss
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = 0.8;
+    bp.frequency.setValueAtTime(1450, t0 + 0.08);
+    bp.frequency.exponentialRampToValueAtTime(620, t0 + 1.25);
+    const ng = this.ctx.createGain();
+    ng.gain.setValueAtTime(0.001, t0 + 0.08);
+    ng.gain.linearRampToValueAtTime(0.14, t0 + 0.16);
+    ng.gain.exponentialRampToValueAtTime(0.001, t0 + 1.25);
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    src.loop = true;
+    src.connect(bp);
+    bp.connect(ng);
+    ng.connect(this.steamBus);
+    src.onended = () => {
+      src.disconnect();
+      bp.disconnect();
+      ng.disconnect();
+    };
+    src.start(t0 + 0.08);
+    src.stop(t0 + 1.28);
+  }
+
   public update(
     dt: number,
     phys: SteamPhysicsState,

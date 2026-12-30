@@ -93,6 +93,7 @@ export class ResultsModal {
     r: LevelScoreBreakdown,
     bestScore: number,
     nextLevelTitle?: string | null,
+    opts?: { isNewPb?: boolean; hadPriorBest?: boolean },
   ): void {
     this.titleEl.textContent = title;
     const medalTxt = r.failed ? 'FAILED' : r.medal === 'none' ? 'NO MEDAL' : r.medal.toUpperCase();
@@ -103,8 +104,25 @@ export class ResultsModal {
     if (showNext) {
       this.btnNext.textContent = `Next: ${nextLevelTitle} →`;
     }
+    this.btnRetry.textContent = !r.failed && (opts?.hadPriorBest || opts?.isNewPb)
+      ? 'Retry to Beat PB'
+      : 'Retry Leg';
     this.btnNext.classList.toggle('active', showNext);
     this.btnRetry.classList.toggle('active', !showNext);
+
+    const stamps: string[] = [];
+    if (!r.failed) {
+      if (Math.abs(r.stopOffsetM) <= 2.0) stamps.push('<span class="stamp-pill pinpoint">PINPOINT STOP! &lt;2m</span>');
+      if (r.comfortPct >= 95) stamps.push('<span class="stamp-pill silk">SILK STOP! ≥95%</span>');
+      if (opts?.isNewPb) stamps.push('<span class="stamp-pill pb">NEW PERSONAL BEST!</span>');
+      if ((r.mailCaught ?? 0) > 0) stamps.push(`<span class="stamp-pill mail">ROYAL MAIL +£${r.mailBonusPounds ?? 25}</span>`);
+    }
+    const stampHtml = !r.failed
+      ? `<div class="res-ink-stamp">
+          <div class="ink-stamp-seal ${r.medal}">${medalTxt}</div>
+          ${stamps.length > 0 ? `<div class="stamp-pills-row">${stamps.join('')}</div>` : ''}
+        </div>`
+      : '';
 
     const partRow = (label: string, val: number, max: number, detail: string, isWeak: boolean) => {
       const pct = Math.max(0, Math.min(100, Math.round((val / max) * 100)));
@@ -148,6 +166,7 @@ export class ResultsModal {
 
     this.bodyEl.innerHTML = `
       ${failBanner}
+      ${stampHtml}
       <div class="res-summary">
         <div><span class="medal-tag ${r.medal}">${medalTxt}</span>${masteryBadge}</div>
         <span class="res-best">Best: ${bestScore}/100 • <span style="color:${repColor};font-weight:bold;">${repTxt}</span>${bonusTxt}${repeatNote}</span>

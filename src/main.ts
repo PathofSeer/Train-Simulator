@@ -998,11 +998,15 @@ class HighlandSteamApp implements GameLifecycle {
         this.sayCallum(`Clean snag at ${catcher.label}! Royal Mail pouch aboard!`);
       },
       onFinish: (res) => {
-        this.session.persistLevelResult(
+        const { isNewPb, hadPriorBest } = this.session.persistLevelResult(
           res,
           (amt) => this.operations.addPounds(amt),
           () => { this.physics.state.waterLevel = Math.max(this.physics.state.waterLevel, 96); },
         );
+        if (!res.failed) {
+          this.audio.playStationArrivalFanfare(Math.abs(res.stopOffsetM) <= 2.0);
+          this.steam.triggerArrivalSteamBurst(1.2);
+        }
         this.pendingNextLevel = !res.failed && !this.session.activeLevelDef?.careerRunId
           ? getNextFullLevel(res.levelId)
           : null;
@@ -1014,6 +1018,7 @@ class HighlandSteamApp implements GameLifecycle {
           res,
           best,
           this.pendingNextLevel?.title ?? null,
+          { isNewPb, hadPriorBest },
         );
       },
     }, {

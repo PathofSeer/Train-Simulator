@@ -49,6 +49,7 @@ export class SteamParticleSystem {
   private whistleTimer = 0;
   private safetyTimer = 0;
   private cylTimer = 0;
+  private arrivalBurstTimer = 0;
   private cursor = 0;
 
   private tmpWorld = new THREE.Vector3();
@@ -175,6 +176,10 @@ export class SteamParticleSystem {
     this.colorAlphaArr[o + 3] = opacity;
   }
 
+  public triggerArrivalSteamBurst(durationSec = 1.2): void {
+    this.arrivalBurstTimer = Math.max(this.arrivalBurstTimer, durationSec);
+  }
+
   public update(
     dt: number,
     loco: LocomotiveRig,
@@ -185,6 +190,7 @@ export class SteamParticleSystem {
     locoVelWorld: THREE.Vector3
   ): void {
     if (this.coalSootTimer > 0) this.coalSootTimer = Math.max(0, this.coalSootTimer - dt);
+    if (this.arrivalBurstTimer > 0) this.arrivalBurstTimer = Math.max(0, this.arrivalBurstTimer - dt);
 
     // 1. Wheel-quarter-revolution chimney chuffs (4 distinct exhaust beats per revolution!)
     const qIdx = Math.floor(phys.wheelAngleRad / (Math.PI * 0.5));
@@ -274,24 +280,26 @@ export class SteamParticleSystem {
       }
     }
 
-    // 4. Cylinder cocks low white steam wisps on low-speed departure
-    if (phys.absSpeedMPH < 12 && phys.effRegulator > 0.12) {
+    // 4. Cylinder cocks low white steam wisps on low-speed departure & arrival celebration burst
+    const arrivalBurst = this.arrivalBurstTimer > 0;
+    if ((phys.absSpeedMPH < 12 && phys.effRegulator > 0.12) || arrivalBurst) {
       this.cylTimer += dt;
-      if (this.cylTimer > 0.14) {
+      const interval = arrivalBurst ? 0.07 : 0.14;
+      if (this.cylTimer > interval) {
         this.cylTimer = 0;
         for (const [loc, sx] of [[loco.cylLeftLocal, -1], [loco.cylRightLocal, 1]] as const) {
           this.tmpWorld.copy(loc);
           loco.group.localToWorld(this.tmpWorld);
           this.spawn(
             this.tmpWorld,
-            sx * 2.2 + locoVelWorld.x * 0.2,
-            0.35,
+            sx * (arrivalBurst ? 3.2 : 2.2) + locoVelWorld.x * 0.2,
+            arrivalBurst ? 0.65 : 0.35,
             locoVelWorld.z * 0.2,
-            0.35,
-            2.2,
-            1.1,
-            0.38,
-            0xf2f4f7,
+            arrivalBurst ? 0.48 : 0.35,
+            arrivalBurst ? 3.0 : 2.2,
+            arrivalBurst ? 1.4 : 1.1,
+            arrivalBurst ? 0.54 : 0.38,
+            arrivalBurst ? 0xf8fbff : 0xf2f4f7,
             inTunnel
           );
         }

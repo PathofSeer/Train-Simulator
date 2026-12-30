@@ -106,6 +106,7 @@ export class DrivingHud implements Disposable {
   private ttDist: HTMLElement;
   private ttTime: HTMLElement;
   private ttPace: HTMLElement;
+  private ttPb: HTMLElement;
   private ttGrade: HTMLElement;
   private ttBiome: HTMLElement;
   private ttSigDot: HTMLElement;
@@ -225,7 +226,7 @@ export class DrivingHud implements Disposable {
             </div>
             <div id="tt-body">
               <div class="tt-kv"><span class="tt-k">Distance</span><span id="tt-dist" class="tt-v">4.14 km</span></div>
-              <div class="tt-kv"><span class="tt-k">Due In</span><span class="tt-v"><span id="tt-time">4:10</span><span id="tt-pace" class="pace-delta"></span></span></div>
+              <div class="tt-kv"><span class="tt-k">Due In</span><span class="tt-v"><span id="tt-time">4:10</span><span id="tt-pace" class="pace-delta"></span><span id="tt-pb" class="pb-delta"></span></span></div>
               <div class="tt-kv"><span class="tt-k">Grade</span><span id="tt-grade" class="tt-v">LEVEL</span></div>
               <div class="tt-kv"><span class="tt-k">Biome</span><span id="tt-biome" class="tt-v">Loch Shore</span></div>
               <div id="tt-signal-row"><span id="tt-sig-dot" class="sig-dot green"></span><span id="tt-sig-text">Signal Clear</span></div>
@@ -372,6 +373,7 @@ export class DrivingHud implements Disposable {
     this.ttDist = root.querySelector('#tt-dist')!;
     this.ttTime = root.querySelector('#tt-time')!;
     this.ttPace = root.querySelector('#tt-pace')!;
+    this.ttPb = root.querySelector('#tt-pb')!;
     this.ttGrade = root.querySelector('#tt-grade')!;
     this.ttBiome = root.querySelector('#tt-biome')!;
     this.ttSigDot = root.querySelector('#tt-sig-dot')!;
@@ -692,6 +694,15 @@ export class DrivingHud implements Disposable {
       setText(this.ttPace, '');
       setClassName(this.ttPace, 'pace-delta');
     }
+    if (d.level && d.level.pbDeltaSec !== null) {
+      const pbd = Math.round(d.level.pbDeltaSec);
+      const sign = pbd > 0 ? '+' : pbd < 0 ? '-' : '';
+      setText(this.ttPb, `PB ${sign}${pbd}s`);
+      setClassName(this.ttPb, `pb-delta ${pbd < 0 ? 'ahead' : pbd > 0 ? 'behind' : 'even'}`);
+    } else {
+      setText(this.ttPb, '');
+      setClassName(this.ttPb, 'pb-delta');
+    }
 
     if (Math.abs(d.gradePct) < 0.25) {
       setText(this.ttGrade, 'LEVEL');
@@ -743,7 +754,7 @@ export class DrivingHud implements Disposable {
       setWidthPct(this.comfortFill, lvl.comfortPct);
       this.comfortFill.classList.toggle('low', lvl.comfortPct < 60);
       this.comfortFill.classList.toggle('pulse', lvl.comfortDropPulse);
-      updateGradientStrip(this.gradStrip, d.gradientAhead);
+      updateGradientStrip(this.gradStrip, d.gradientAhead, lvl.pbGhostDistAheadM);
 
       if (lvl.showApproachCountdown && !lvl.finished) {
         const off = lvl.signedDistToFinishM;

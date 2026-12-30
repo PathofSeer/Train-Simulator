@@ -94,6 +94,7 @@ export class GameSession {
     this.activeLevelRunner = new LevelRunner(level, this.route, this.seenPrompts, {
       priorCompletions: this.careerSave.completionCounts[saveKey] ?? 0,
       prevMedal: this.careerSave.medals[saveKey] ?? 'none',
+      pbTrace: this.careerSave.pbTraces[saveKey],
     });
     this.lastLevelSnap = null;
     this.activeRunMassTons = level.massTons;
@@ -136,11 +137,19 @@ export class GameSession {
     res: LevelScoreBreakdown,
     addPounds: (amount: number) => void,
     onWaterRefill: () => void
-  ): void {
+  ): { isNewPb: boolean; hadPriorBest: boolean } {
     const saveKey = this.activeLevelDef?.careerRunId ?? res.levelId;
     const prevMedal = this.careerSave.medals[saveKey] ?? 'none';
     const prevBest = this.careerSave.bestScores[saveKey] ?? -1;
-    if (!res.failed && res.total > prevBest) this.careerSave.bestScores[saveKey] = res.total;
+    const hadPriorBest = prevBest >= 0;
+    const isNewPb = !res.failed && res.total > prevBest;
+    if (isNewPb) {
+      this.careerSave.bestScores[saveKey] = res.total;
+      const trace = this.activeLevelRunner?.getProgressTrace() ?? [];
+      if (trace.length >= 2) {
+        this.careerSave.pbTraces[saveKey] = trace.slice(0, 150);
+      }
+    }
     if (!res.failed && MEDAL_RANK[res.medal] > MEDAL_RANK[prevMedal]) {
       this.careerSave.medals[saveKey] = res.medal;
     }
@@ -178,6 +187,7 @@ export class GameSession {
       );
     }
     saveCareer(this.careerSave);
+    return { isNewPb, hadPriorBest };
   }
 
   public recordMomentDiscovery(id: MomentId, logEntry: string): void {

@@ -254,6 +254,10 @@ export class SteamAudioEngine {
     this.layers?.playMailCatch();
   }
 
+  public playStationArrivalFanfare(isPinpoint: boolean): void {
+    this.layers?.playStationArrivalFanfare(isPinpoint);
+  }
+
   private bagpipes = new HighlandBagpipes();
   public playBagpipes(): void {
     this.unlock();

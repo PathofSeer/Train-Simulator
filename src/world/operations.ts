@@ -166,6 +166,52 @@ function makeMailBoardTexture(minMPH: number, maxMPH: number): THREE.CanvasTextu
   return t;
 }
 
+function makePrecisionPipTexture(distM: number): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#f8f0dc';
+  ctx.fillRect(0, 0, 128, 128);
+  ctx.strokeStyle = '#9e261b';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(6, 6, 116, 116);
+  ctx.fillStyle = '#1b140d';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 46px Georgia, serif';
+  ctx.fillText(`${distM}m`, 64, 66);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+function makeBullseyeStripeTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#26211c';
+  ctx.fillRect(0, 0, 64, 256);
+  ctx.fillStyle = '#ffd257';
+  for (let y = 0; y < 256; y += 32) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(64, y);
+    ctx.lineTo(64, y + 16);
+    ctx.lineTo(0, y + 16);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(6, 112, 52, 32);
+  ctx.fillStyle = '#9e261b';
+  ctx.fillRect(14, 120, 36, 16);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 function disposeGroupChildren(group: THREE.Group): void {
   const geometries = new Set<THREE.BufferGeometry>();
   const materials = new Set<THREE.Material>();
@@ -221,6 +267,7 @@ export class RailwayOperations {
   private speedBoardsGroup = new THREE.Group();
   private brakingBoardsGroup = new THREE.Group();
   private mailCatchersGroup = new THREE.Group();
+  private platformPrecisionGroup = new THREE.Group();
   private mailPouchRefs = new Map<string, THREE.Object3D>();
   private comfort = new ComfortTracker();
   private saveBridge?: { load(): SaveData; save(d: SaveData): void };
@@ -234,6 +281,8 @@ export class RailwayOperations {
     this.group.add(this.speedBoardsGroup);
     this.mailCatchersGroup.name = 'mail_exchange_gantries';
     this.group.add(this.mailCatchersGroup);
+    this.platformPrecisionGroup.name = 'platform_precision_markers';
+    this.group.add(this.platformPrecisionGroup);
     this.loadSave();
 
     this.buildSpeedZonesAndBoards();
@@ -241,12 +290,47 @@ export class RailwayOperations {
     this.buildSemaphores();
     for (const sig of this.signals) this.baseSignalAspects.set(sig.id, sig.aspect);
     this.buildStationStopMarkers();
+    this.rebuildPlatformPrecisionMarkers(this.targetStationIdx);
     this.brakingBoardsGroup.name = 'braking_countdown_boards';
     this.group.add(this.brakingBoardsGroup);
     // Default 400/200/100m countdown boards on Glenmore Bridge approach (visible in all modes)
     this.buildBrakingBoards(route.stations[1].s, [400, 200, 100]);
     this.prevS = route.stations[0].s;
     this.resetCountdownForTarget();
+  }
+
+  private rebuildPlatformPrecisionMarkers(stationIdx: number): void {
+    disposeGroupChildren(this.platformPrecisionGroup);
+    const st = this.route.stations[stationIdx];
+    if (!st) return;
+    const sp = this.route.sampleAtS(st.s);
+    const mg = new THREE.Group();
+    mg.position.copy(sp.pos);
+    mg.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(sp.flatRight, WORLD_UP, sp.tan.clone().negate()));
+
+    // Gold & white bullseye chevron stripe on coping edge directly at the stop mark
+    const bullTex = makeBullseyeStripeTexture();
+    const bullMat = new THREE.MeshBasicMaterial({ map: bullTex });
+    const bull = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.03, 1.8), bullMat);
+    bull.position.set(-2.02, 1.02, STOP_BOARD_LOCAL_Z);
+    mg.add(bull);
+
+    // 50 m / 25 m / 10 m platform countdown marker posts (+Z faces oncoming train in -tan basis)
+    const postMat = new THREE.MeshStandardMaterial({ color: 0x26282c, roughness: 0.72 });
+    const postGeo = new THREE.CylinderGeometry(0.04, 0.055, 1.35, 6);
+    const plateGeo = new THREE.PlaneGeometry(0.68, 0.68);
+    for (const d of [50, 25, 10]) {
+      const zLocal = STOP_BOARD_LOCAL_Z + d;
+      if (Math.abs(zLocal) > st.platformLen * 0.5 + 14) continue;
+      const post = new THREE.Mesh(postGeo, postMat);
+      post.position.set(-2.48, 1.62, zLocal);
+      const tex = makePrecisionPipTexture(d);
+      const plate = new THREE.Mesh(plateGeo, new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide }));
+      plate.position.set(-2.48, 2.38, zLocal);
+      mg.add(post, plate);
+    }
+
+    this.platformPrecisionGroup.add(mg);
   }
 
   public setSpeedBonusMPH(bonus: number): void {
@@ -389,6 +473,7 @@ export class RailwayOperations {
     }
     this.buildBrakingBoards(endStationS, boardOffsetsM);
     this.targetStationIdx = targetStationIdx;
+    this.rebuildPlatformPrecisionMarkers(targetStationIdx);
     this.prevS = startS;
     this.resetCountdownForTarget(false);
     this.overspeedTimer = 0;
@@ -711,6 +796,7 @@ export class RailwayOperations {
 
   public setTargetStationByIndex(idx: number, currentS: number, fromTeleport = false): void {
     this.targetStationIdx = ((idx % this.route.stations.length) + this.route.stations.length) % this.route.stations.length;
+    this.rebuildPlatformPrecisionMarkers(this.targetStationIdx);
     this.prevS = currentS;
     this.comfort.reset();
     this.resetCountdownForTarget(fromTeleport);
@@ -933,6 +1019,7 @@ export class RailwayOperations {
         physics.resetSmoothStopTracker();
         this.comfort.reset();
         this.targetStationIdx = (this.targetStationIdx + 1) % this.route.stations.length;
+        this.rebuildPlatformPrecisionMarkers(this.targetStationIdx);
         this.prevS = s;
         this.resetCountdownForTarget(false);
         onStationComplete();

@@ -221,6 +221,7 @@ export interface CareerSave {
   bestScores: Record<string, number>;
   completionCounts: Record<string, number>;
   masteryBadges: Record<string, 'driver' | 'manual'>;
+  pbTraces: Record<string, number[]>;
   discoveredMoments: string[];
   logEntries: string[];
   upgrades: UpgradeLevels;
@@ -261,6 +262,7 @@ export function defaultCareerSave(): CareerSave {
     bestScores: {},
     completionCounts: {},
     masteryBadges: {},
+    pbTraces: {},
     discoveredMoments: [],
     logEntries: [DEFAULT_LOG_ENTRY],
     upgrades: { boiler: 0, brakes: 0, firebox: 0, superheater: 0 },
@@ -333,6 +335,22 @@ export function sanitizeCareerSave(
     for (const [k, v] of Object.entries(d.masteryBadges)) {
       if (v === 'driver' || v === 'manual') {
         base.masteryBadges[k] = v;
+      }
+    }
+  }
+
+  if (isRecord(d.pbTraces)) {
+    for (const [k, v] of Object.entries(d.pbTraces)) {
+      if (!Array.isArray(v)) continue;
+      const clean: number[] = [];
+      for (const item of v) {
+        if (typeof item === 'number' && Number.isFinite(item) && item >= 0) {
+          clean.push(Math.round(Math.min(30000, item) * 10) / 10);
+          if (clean.length >= 150) break;
+        }
+      }
+      if (clean.length >= 2) {
+        base.pbTraces[k] = clean;
       }
     }
   }

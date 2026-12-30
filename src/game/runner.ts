@@ -17,12 +17,52 @@ import {
   scoreLevelRun,
 } from './scoring';
 
+export const PB_TRACE_STEP_SEC = 5.0;
+
+/**
+ * Pure helper interpolating Personal Best ghost distance ahead (m) and time delta (s, negative = ahead of PB).
+ */
+export function evaluatePbGhostPace(
+  pbTrace: readonly number[] | undefined,
+  elapsedSec: number,
+  currentProgM: number,
+): { pbDeltaSec: number | null; pbGhostDistAheadM: number | null } {
+  if (!pbTrace || pbTrace.length < 2 || elapsedSec <= 0) {
+    return { pbDeltaSec: null, pbGhostDistAheadM: null };
+  }
+  const fIdx = elapsedSec / PB_TRACE_STEP_SEC;
+  const i0 = Math.min(pbTrace.length - 1, Math.floor(Math.max(0, fIdx)));
+  const i1 = Math.min(pbTrace.length - 1, i0 + 1);
+  const frac = i0 === i1 ? 0 : Math.max(0, Math.min(1, fIdx - i0));
+  const ghostProgM = pbTrace[i0] + (pbTrace[i1] - pbTrace[i0]) * frac;
+  const pbGhostDistAheadM = ghostProgM - currentProgM;
+
+  let pbTimeAtCur = (pbTrace.length - 1) * PB_TRACE_STEP_SEC;
+  if (currentProgM <= pbTrace[0]) {
+    pbTimeAtCur = 0;
+  } else {
+    for (let i = 0; i < pbTrace.length - 1; i++) {
+      const a = pbTrace[i];
+      const b = pbTrace[i + 1];
+      if (currentProgM <= b) {
+        const span = Math.max(0.001, b - a);
+        const t = Math.max(0, Math.min(1, (currentProgM - a) / span));
+        pbTimeAtCur = (i + t) * PB_TRACE_STEP_SEC;
+        break;
+      }
+    }
+  }
+  return { pbDeltaSec: elapsedSec - pbTimeAtCur, pbGhostDistAheadM };
+}
+
 export interface LevelHudSnapshot {
   levelId: string;
   title: string;
   elapsedSec: number;
   bookedTimeSec: number;
   paceDeltaSec: number | null;
+  pbDeltaSec: number | null;
+  pbGhostDistAheadM: number | null;
   comfortPct: number;
   comfortDropPulse: boolean;
   signedDistToFinishM: number;
@@ -53,6 +93,7 @@ export interface LevelModeContext {
 export interface LevelRewardContext {
   priorCompletions?: number;
   prevMedal?: MedalId;
+  pbTrace?: number[];
 }
 
 /**
@@ -90,6 +131,9 @@ export class LevelRunner {
   private salutedLandmarks = new Set<string>();
   private caughtMailIds = new Set<string>();
   private whistledMailIds = new Set<string>();
+  private readonly pbTrace?: readonly number[];
+  private pbSamples: number[] = [0];
+  private nextTraceSec = PB_TRACE_STEP_SEC;
   private readonly saluteLandmarks: Array<{ id: string; name: string; s: number }>;
   private seenPrompts: Set<string>;
   private activePrompt: { id: string; text: string } | null = null;
@@ -127,6 +171,7 @@ export class LevelRunner {
     this.seenPrompts = new Set(seenPrompts);
     this.priorCompletions = Math.max(0, Math.floor(rewardCtx?.priorCompletions ?? 0));
     this.prevMedal = rewardCtx?.prevMedal ?? 'none';
+    this.pbTrace = rewardCtx?.pbTrace;
     this.promptMap = new Map(level.prompts.map((p) => [p.id, p]));
     this.deerEvt = level.events.find((e) => e.id === 'deer');
     this.hasGhostEvt = level.events.some((e) => e.id === 'ghost');
@@ -136,6 +181,10 @@ export class LevelRunner {
       ...route.viaducts.map((v, i) => ({ id: `v_${i}`, name: v.name, s: v.sStart })),
       { id: 'harbour', name: 'Kestrel Harbour', s: route.landmarks.harbourS },
     ];
+  }
+
+  public getProgressTrace(): number[] {
+    return [...this.pbSamples];
   }
 
   public setSpeedBonusMPH(bonus: number): void {
@@ -170,6 +219,8 @@ export class LevelRunner {
     this.salutedLandmarks.clear();
     this.caughtMailIds.clear();
     this.whistledMailIds.clear();
+    this.pbSamples = [0];
+    this.nextTraceSec = PB_TRACE_STEP_SEC;
     const fresh = resolveLevelSignals(this.level, this.route);
     for (let i = 0; i < this.signals.length && i < fresh.length; i++) {
       this.signals[i].aspect = fresh[i].aspect;
@@ -240,6 +291,11 @@ export class LevelRunner {
       }
       if (this.started) {
         this.elapsedSec += dt;
+        const curProgForTrace = Math.max(0, Math.min(this.legLengthM, this.legLengthM - signedDist));
+        while (this.elapsedSec >= this.nextTraceSec && this.pbSamples.length < 150) {
+          this.pbSamples.push(Math.round(curProgForTrace * 10) / 10);
+          this.nextTraceSec += PB_TRACE_STEP_SEC;
+        }
         if (phys.safetyValveActive && phys.effDamper > 0.5) {
           this.blowOffSec += dt;
         }
@@ -442,6 +498,10 @@ export class LevelRunner {
         this.stopHoldSec += dt;
         if (this.stopHoldSec >= 1.5) {
           this.finished = true;
+          const finalProgM = Math.max(0, Math.min(this.legLengthM, this.legLengthM - signedDist));
+          if (this.pbSamples.length < 150) {
+            this.pbSamples.push(Math.round(finalProgM * 10) / 10);
+          }
           this.result = scoreLevelRun({
             level: this.level,
             failed: false,
@@ -469,10 +529,14 @@ export class LevelRunner {
       }
 
       const allowance = this.getTimeAllowanceSec();
-      const progress = Math.max(0, Math.min(1, (this.legLengthM - signedDist) / Math.max(1, this.legLengthM)));
+      const currentProgM = Math.max(0, Math.min(this.legLengthM, this.legLengthM - signedDist));
+      const progress = Math.max(0, Math.min(1, currentProgM / Math.max(1, this.legLengthM)));
       const paceDeltaSec = this.started && this.elapsedSec >= 8
         ? this.elapsedSec - (this.level.bookedTimeSec + allowance) * progress
         : null;
+      const pbPace = this.started
+        ? evaluatePbGhostPace(this.pbTrace, this.elapsedSec, currentProgM)
+        : { pbDeltaSec: null, pbGhostDistAheadM: null };
 
       return {
         levelId: this.level.id,
@@ -480,6 +544,8 @@ export class LevelRunner {
         elapsedSec: this.elapsedSec,
         bookedTimeSec: this.level.bookedTimeSec,
         paceDeltaSec,
+        pbDeltaSec: pbPace.pbDeltaSec,
+        pbGhostDistAheadM: pbPace.pbGhostDistAheadM,
         comfortPct: Math.round(this.comfort.scorePct),
         comfortDropPulse: this.comfortPulseTimer > 0,
         signedDistToFinishM: signedDist,
@@ -494,10 +560,14 @@ export class LevelRunner {
     }
 
     const allowance = this.getTimeAllowanceSec();
-    const progress = Math.max(0, Math.min(1, (this.legLengthM - signedDist) / Math.max(1, this.legLengthM)));
+    const currentProgM = Math.max(0, Math.min(this.legLengthM, this.legLengthM - signedDist));
+    const progress = Math.max(0, Math.min(1, currentProgM / Math.max(1, this.legLengthM)));
     const paceDeltaSec = this.started && this.elapsedSec >= 8
       ? this.elapsedSec - (this.level.bookedTimeSec + allowance) * progress
       : null;
+    const pbPace = this.started
+      ? evaluatePbGhostPace(this.pbTrace, this.elapsedSec, currentProgM)
+      : { pbDeltaSec: null, pbGhostDistAheadM: null };
 
     return {
       levelId: this.level.id,
@@ -505,6 +575,8 @@ export class LevelRunner {
       elapsedSec: this.elapsedSec,
       bookedTimeSec: this.level.bookedTimeSec,
       paceDeltaSec,
+      pbDeltaSec: pbPace.pbDeltaSec,
+      pbGhostDistAheadM: pbPace.pbGhostDistAheadM,
       comfortPct: Math.round(this.comfort.scorePct),
       comfortDropPulse: this.comfortPulseTimer > 0,
       signedDistToFinishM: signedDist,
