@@ -695,3 +695,110 @@ export function updateHorizonRibbon(
     handle.ghostPip.setAttribute('display', 'none');
   }
 }
+
+// ---------------------------------------------------------------------------
+// Prioritized Single Critical Alert Pill Resolver (pure, Node-safe)
+// ---------------------------------------------------------------------------
+
+export type PrimaryAlertKind = 'bad' | 'warn' | 'prompt' | 'info';
+
+export interface PrimaryAlertInput {
+  fusiblePlugBlown: boolean;
+  inScriptedLevel: boolean;
+  dryCrownSec: number;
+  slipActive: boolean;
+  sandersOn: boolean;
+  criticalWater: boolean;
+  waterGlassPct: number;
+  lowWaterWarn: boolean;
+  lowAirWarn: boolean;
+  activePromptText: string | null;
+  mailApproachText: string | null;
+  onboardingText: string | null;
+}
+
+export interface PrimaryAlertResult {
+  id:
+    | 'fusible_plug'
+    | 'dry_crown'
+    | 'wheelslip'
+    | 'crit_water'
+    | 'low_water'
+    | 'low_air'
+    | 'prompt'
+    | 'mail'
+    | 'onboarding';
+  kind: PrimaryAlertKind;
+  text: string;
+  isCritical: boolean;
+}
+
+/**
+ * Resolves at most ONE pill for `#alert-pill` directly beneath `#horizon-bar`.
+ * Priority: Fusible Plug > Dry Crown > Wheelslip > Critical/Low Water > Low Air > Prompt > Mail > Onboarding.
+ */
+export function selectPrimaryHudAlert(inp: PrimaryAlertInput): PrimaryAlertResult | null {
+  if (inp.fusiblePlugBlown) {
+    return {
+      id: 'fusible_plug',
+      kind: 'bad',
+      text: inp.inScriptedLevel
+        ? 'FUSIBLE PLUG BLOWN — Boiler crown sheet ran dry!'
+        : 'FUSIBLE PLUG BLOWN — Tap Repair to re-tube boiler',
+      isCritical: true,
+    };
+  }
+  if (inp.dryCrownSec > 0.25) {
+    return {
+      id: 'dry_crown',
+      kind: 'bad',
+      text: 'CROWN SHEET EXPOSED — Open Water Injector [I] NOW!',
+      isCritical: true,
+    };
+  }
+  if (inp.slipActive) {
+    return {
+      id: 'wheelslip',
+      kind: 'warn',
+      text: inp.sandersOn
+        ? 'SANDING RAILS — Easing wheelslip…'
+        : 'WHEELSLIP! Ease throttle or hold Sand [X]',
+      isCritical: true,
+    };
+  }
+  if (inp.criticalWater || inp.waterGlassPct < 10) {
+    return {
+      id: 'crit_water',
+      kind: 'bad',
+      text: 'CRITICAL LOW WATER — Open Injector [I] now!',
+      isCritical: true,
+    };
+  }
+  if (inp.lowWaterWarn || inp.waterGlassPct < 20) {
+    return {
+      id: 'low_water',
+      kind: 'warn',
+      text: 'Low water glass (<20%) — open Injector [I]',
+      isCritical: true,
+    };
+  }
+  if (inp.lowAirWarn) {
+    return {
+      id: 'low_air',
+      kind: 'warn',
+      text: 'LOW AIR (<75 PSI) — release brake to recharge',
+      isCritical: true,
+    };
+  }
+  if (inp.activePromptText) {
+    return { id: 'prompt', kind: 'prompt', text: inp.activePromptText, isCritical: false };
+  }
+  if (inp.mailApproachText) {
+    return { id: 'mail', kind: 'prompt', text: inp.mailApproachText, isCritical: false };
+  }
+  if (inp.onboardingText) {
+    return { id: 'onboarding', kind: 'info', text: inp.onboardingText, isCritical: false };
+  }
+  return null;
+}
+

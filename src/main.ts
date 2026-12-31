@@ -30,7 +30,7 @@ import { RouteMapModal } from './ui/routeMap';
 import { AccessibilityModal } from './ui/accessibility';
 import { ResultsModal } from './ui/resultsModal';
 import { PauseMenu } from './ui/pauseMenu';
-import { CallumFireman } from './career/fireman';
+import { CallumFireman, shouldShowCutoffTip } from './career/fireman';
 import { HighlandMoments, type MomentsCallbacks } from './career/moments';
 import { getFullLevelById, getNextFullLevel } from './game/levels/index';
 import type { LevelDef } from './game/levelTypes';
@@ -1437,7 +1437,7 @@ class HighlandSteamApp implements GameLifecycle {
       this.prevFusibleBlown = pst.fusiblePlugBlown;
       this.prevBrakePipePSI = pst.brakePipePSI;
 
-      // One-time Driver Mode contextual tips (persisted in v2 seenPrompts)
+      // One-time contextual driving tips (persisted in v2 seenPrompts)
       if (this.controls.mode === 'driver' && !this.session.lastLevelSnap?.activePrompt) {
         const tipOnce = (id: string, msg: string) => {
           if (this.session.seenPrompts.has(id)) return false;
@@ -1445,14 +1445,19 @@ class HighlandSteamApp implements GameLifecycle {
           this.operations.showToast(msg, 'info', 5.5);
           return true;
         };
-        if (this.accessibility.settings.proSteam && pst.absSpeedMPH > 18 && pst.effReverser > 0.52) {
-          tipOnce('drv_cutoff', 'Driver Tip: Notch reverser back (T) near 25–35% to save steam at cruise.');
+        if (shouldShowCutoffTip({
+          proSteam: this.accessibility.settings.proSteam,
+          absSpeedMPH: pst.absSpeedMPH,
+          effReverser: pst.effReverser,
+          alreadySeen: this.session.seenPrompts.has('drv_cutoff'),
+        })) {
+          tipOnce('drv_cutoff', 'Pro Steam Tip: Notch reverser back (T) near 25–35% to save steam at cruise.');
         } else if (pst.coalBed < 52 && this.callum.mode !== 'assisting') {
-          tipOnce('drv_fire', 'Driver Tip: Tap Shovel (F) when coal dips near 50% — avoid overfiring above 85%.');
+          tipOnce('drv_fire', 'Fire Tip: Tap Coal [F] when coal dips near 50% — avoid overfiring above 85%.');
         } else if (pst.waterGlassPct < 38 && this.callum.mode !== 'assisting') {
-          tipOnce('drv_injector', 'Driver Tip: Open Injector (I) before sight glass drops below 25% to protect the crown sheet.');
+          tipOnce('drv_injector', 'Water Tip: Open Injector [I] before sight glass drops below 25% to protect the crown sheet.');
         } else if (pst.mainReservoirPSI < 92 || pst.brakePipePSI < 48) {
-          tipOnce('drv_air', 'Driver Tip: Release brakes early so the air compressor can recharge the train pipe.');
+          tipOnce('drv_air', 'Brake Tip: Release brakes early so the air compressor can recharge the reservoir.');
         }
       }
 
@@ -1467,6 +1472,7 @@ class HighlandSteamApp implements GameLifecycle {
           onSpeak: (t) => this.hud.showFiremanLine(t),
           onShovel: () => this.controls.triggerShovelCoal(),
         },
+        this.accessibility.settings.proSteam,
       );
     }
 

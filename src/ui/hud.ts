@@ -23,6 +23,7 @@ import {
   setInputValue,
   setText,
   setWidthPct,
+  selectPrimaryHudAlert,
   shouldCruiseAutoFade,
   updateHorizonRibbon,
   updateProMicroArc,
@@ -160,6 +161,7 @@ export class DrivingHud implements Disposable {
   private callbacks: HudCallbacks;
   private devDrawer: DevDrawer | null = null;
 
+  private horizonBar: HTMLElement;
   private hzStation: HTMLElement;
   private hzDist: HTMLElement;
   private hzRibbon: HorizonRibbonHandle;
@@ -171,6 +173,9 @@ export class DrivingHud implements Disposable {
   private hzComfortWrap: HTMLElement;
   private hzComfortLbl: HTMLElement;
   private hzComfortFill: HTMLElement;
+  private hzStrip: HTMLElement;
+  private hzStripLbl: HTMLElement;
+  private hzStripFill: HTMLElement;
 
   private topRightChrome: HTMLElement;
   private hudPounds: HTMLElement;
@@ -179,16 +184,9 @@ export class DrivingHud implements Disposable {
   private btnPauseMenu: HTMLButtonElement;
   private btnShedRepair: HTMLButtonElement;
 
-  private onboardingHint: HTMLElement;
-  private approachBanner: HTMLElement;
-  private promptBanner: HTMLElement;
-  private boilerBanner: HTMLElement;
-  private slipBanner: HTMLElement;
-  private toastBanner: HTMLElement;
-  private boardingPanel: HTMLElement;
-  private boardingLabel: HTMLElement;
-  private boardingFill: HTMLElement;
-  private callumCard: HTMLElement;
+  private alertPill: HTMLElement;
+  private toastEl: HTMLElement;
+  private callumToast: HTMLElement;
   private callumText: HTMLElement;
   private soundCaption: HTMLElement;
 
@@ -241,27 +239,36 @@ export class DrivingHud implements Disposable {
     this.callbacks = callbacks;
 
     root.innerHTML = `
-      <div id="horizon-bar" class="glass-pill" data-tip="Line Horizon — station, next 1.5 km slopes, speed drops, signals & PB ghost">
-        <div class="hz-left">
-          <span id="hz-station">Glenmore Bridge</span>
-          <span id="hz-dist" class="hz-dist">4.14 km</span>
+      <div id="horizon-stack">
+        <div id="horizon-bar" class="glass-pill" data-tip="Line Horizon — station, next 1.5 km slopes, speed drops, signals & PB ghost">
+          <div class="hz-main">
+            <div class="hz-left">
+              <span id="hz-station">Glenmore Bridge</span>
+              <span id="hz-dist" class="hz-dist">4.14 km</span>
+            </div>
+            <div class="hz-center">
+              <svg id="hz-ribbon-svg" viewBox="0 0 220 26" aria-label="Upcoming 1.5 km line ribbon"></svg>
+              <span class="hz-sig">
+                <span id="hz-sig-dot" class="sig-dot green"></span>
+                <span id="hz-sig-text">Clear</span>
+              </span>
+            </div>
+            <div class="hz-right">
+              <span id="hz-time" class="hz-time">5:00</span>
+              <span id="hz-pace" class="pace-delta"></span>
+              <span id="hz-pb" class="pb-delta"></span>
+              <span id="hz-comfort-wrap" class="hz-comfort hidden" data-tip="Passenger comfort">
+                <span id="hz-comfort-lbl">100%</span>
+                <span class="hz-comfort-track"><span id="hz-comfort-fill"></span></span>
+              </span>
+            </div>
+          </div>
+          <div id="hz-strip" class="hz-strip hidden" aria-live="polite">
+            <span id="hz-strip-lbl"></span>
+            <span class="hz-strip-track"><span id="hz-strip-fill"></span></span>
+          </div>
         </div>
-        <div class="hz-center">
-          <svg id="hz-ribbon-svg" viewBox="0 0 220 26" aria-label="Upcoming 1.5 km line ribbon"></svg>
-          <span class="hz-sig">
-            <span id="hz-sig-dot" class="sig-dot green"></span>
-            <span id="hz-sig-text">Clear</span>
-          </span>
-        </div>
-        <div class="hz-right">
-          <span id="hz-time" class="hz-time">5:00</span>
-          <span id="hz-pace" class="pace-delta"></span>
-          <span id="hz-pb" class="pb-delta"></span>
-          <span id="hz-comfort-wrap" class="hz-comfort hidden" data-tip="Passenger comfort">
-            <span id="hz-comfort-lbl">100%</span>
-            <span class="hz-comfort-track"><span id="hz-comfort-fill"></span></span>
-          </span>
-        </div>
+        <div id="alert-pill" class="alert-pill hidden" role="status" aria-live="polite"></div>
       </div>
 
       <div id="top-right-chrome">
@@ -273,22 +280,13 @@ export class DrivingHud implements Disposable {
         <button id="btn-pause-menu" class="brass-btn compact" type="button" aria-label="Operations & Pause Menu" data-tip="Operations & Pause Hub (Esc)"><svg class="hud-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg><span class="key-badge">Esc</span></button>
       </div>
 
-      <div id="banner-stack">
-        <div id="approach-banner" class="hud-banner approach hidden"></div>
-        <div id="prompt-banner" class="hud-banner prompt hidden"></div>
-        <div id="onboarding-hint" class="hud-banner">Hold W or drag Throttle up to depart</div>
-        <div id="boiler-banner" class="hud-banner bad hidden"></div>
-        <div id="slip-banner" class="hud-banner warn hidden">WHEELSLIP! Ease power or engage Sand (X)</div>
-        <div id="toast-banner" class="hud-banner hidden"></div>
-        <div id="boarding-panel" class="hidden">
-          <div id="boarding-label">Boarding Passengers…</div>
-          <div class="boarding-track"><div id="boarding-fill"></div></div>
+      <div id="hud-feed" aria-live="polite">
+        <div id="sound-caption" class="sound-caption hidden"></div>
+        <div id="hud-toasts" class="hud-toast hidden"></div>
+        <div id="callum-toast" class="callum-toast hidden">
+          <span class="callum-badge" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19c1.5-3.2 4-5 7-5s5.5 1.8 7 5"/><circle cx="12" cy="9" r="3.6"/><path d="M8.4 7.6c1-1.8 2.3-2.6 3.6-2.6s2.6.8 3.6 2.6"/></svg></span>
+          <span class="callum-copy"><span class="callum-name">Callum</span><span id="callum-text"></span></span>
         </div>
-        <div id="callum-card" class="hidden">
-          <span class="callum-name">Callum:</span>
-          <span id="callum-text"></span>
-        </div>
-        <div id="sound-caption" class="hidden"></div>
       </div>
 
       <div id="action-chips">
@@ -379,6 +377,7 @@ export class DrivingHud implements Disposable {
       <div id="hud-tooltip"></div>
     `;
 
+    this.horizonBar = root.querySelector('#horizon-bar')!;
     this.hzStation = root.querySelector('#hz-station')!;
     this.hzDist = root.querySelector('#hz-dist')!;
     this.hzRibbon = createHorizonRibbon(root.querySelector('#hz-ribbon-svg')!, 15);
@@ -390,6 +389,9 @@ export class DrivingHud implements Disposable {
     this.hzComfortWrap = root.querySelector('#hz-comfort-wrap')!;
     this.hzComfortLbl = root.querySelector('#hz-comfort-lbl')!;
     this.hzComfortFill = root.querySelector('#hz-comfort-fill')!;
+    this.hzStrip = root.querySelector('#hz-strip')!;
+    this.hzStripLbl = root.querySelector('#hz-strip-lbl')!;
+    this.hzStripFill = root.querySelector('#hz-strip-fill')!;
 
     this.topRightChrome = root.querySelector('#top-right-chrome')!;
     this.hudPounds = root.querySelector('#hud-pounds')!;
@@ -398,16 +400,9 @@ export class DrivingHud implements Disposable {
     this.btnPauseMenu = root.querySelector('#btn-pause-menu')!;
     this.btnShedRepair = root.querySelector('#btn-shed-repair')!;
 
-    this.onboardingHint = root.querySelector('#onboarding-hint')!;
-    this.approachBanner = root.querySelector('#approach-banner')!;
-    this.promptBanner = root.querySelector('#prompt-banner')!;
-    this.boilerBanner = root.querySelector('#boiler-banner')!;
-    this.slipBanner = root.querySelector('#slip-banner')!;
-    this.toastBanner = root.querySelector('#toast-banner')!;
-    this.boardingPanel = root.querySelector('#boarding-panel')!;
-    this.boardingLabel = root.querySelector('#boarding-label')!;
-    this.boardingFill = root.querySelector('#boarding-fill')!;
-    this.callumCard = root.querySelector('#callum-card')!;
+    this.alertPill = root.querySelector('#alert-pill')!;
+    this.toastEl = root.querySelector('#hud-toasts')!;
+    this.callumToast = root.querySelector('#callum-toast')!;
     this.callumText = root.querySelector('#callum-text')!;
     this.soundCaption = root.querySelector('#sound-caption')!;
 
@@ -584,9 +579,9 @@ export class DrivingHud implements Disposable {
 
   public showFiremanLine(text: string): void {
     setText(this.callumText, text);
-    this.callumCard.classList.remove('hidden');
+    this.callumToast.classList.remove('hidden');
     if (this.callumTimer !== null) window.clearTimeout(this.callumTimer);
-    this.callumTimer = window.setTimeout(() => this.callumCard.classList.add('hidden'), 6200);
+    this.callumTimer = window.setTimeout(() => this.callumToast.classList.add('hidden'), 6200);
   }
 
   public showSoundCaption(text: string): void {
@@ -718,85 +713,65 @@ export class DrivingHud implements Disposable {
     setText(this.hudPounds, `£${ops.pounds}`);
     this.btnShedRepair.classList.toggle('hidden', Boolean(lvl) || !p.fusiblePlugBlown);
 
-    // Banners
-    if (lvl) {
-      if (lvl.showApproachCountdown && !lvl.finished) {
-        const off = lvl.signedDistToFinishM;
-        this.approachBanner.classList.remove('hidden');
-        this.approachBanner.classList.toggle('past', off < -0.5);
-        setText(
-          this.approachBanner,
-          off < -0.5 ? `${Math.round(-off)} m PAST STOP` : `${Math.round(Math.max(0, off))} m to STOP`,
-        );
-      } else {
-        this.approachBanner.classList.add('hidden');
-      }
-
-      if (lvl.activePrompt && !lvl.finished) {
-        this.promptBanner.classList.remove('hidden');
-        setText(this.promptBanner, lvl.activePrompt.text);
-      } else if (lvl.mailApproach && !lvl.finished) {
-        const ma = lvl.mailApproach;
-        this.promptBanner.classList.remove('hidden');
-        setText(
-          this.promptBanner,
-          `Mail Exchange (${Math.round(ma.distM)} m) — ${ma.minMPH}–${ma.maxMPH} MPH${ma.whistleTip ? ' & Whistle (H)' : ''}`,
-        );
-      } else {
-        this.promptBanner.classList.add('hidden');
-      }
-    } else {
-      this.approachBanner.classList.add('hidden');
-      this.promptBanner.classList.add('hidden');
-    }
-
-    this.onboardingHint.classList.toggle('hidden', Boolean(lvl) || d.onboardingComplete || p.absSpeedMPH >= 1.2);
-    if (p.fusiblePlugBlown) {
-      setClassName(this.boilerBanner, 'hud-banner bad');
-      setText(
-        this.boilerBanner,
-        lvl
-          ? 'FUSIBLE PLUG BLOWN — Boiler crown sheet ran dry!'
-          : 'FUSIBLE PLUG BLOWN — Tap Repair to re-tube boiler',
-      );
-    } else if (p.dryCrownSec > 0.25) {
-      setClassName(this.boilerBanner, 'hud-banner bad');
-      setText(this.boilerBanner, 'CROWN SHEET EXPOSED! Open Water Injector (I) NOW!');
-    } else if (p.criticalWater || p.waterGlassPct < 10) {
-      setClassName(this.boilerBanner, 'hud-banner bad');
-      setText(this.boilerBanner, 'CRITICAL LOW WATER! Engage Injector (I) now!');
-    } else if (p.lowWaterWarn || p.waterGlassPct < 20) {
-      setClassName(this.boilerBanner, 'hud-banner warn');
-      setText(this.boilerBanner, 'Low water glass (<20%) — open Injector (I)');
-    } else if (p.lowAirWarn) {
-      setClassName(this.boilerBanner, 'hud-banner warn');
-      setText(this.boilerBanner, 'LOW AIR (<75 PSI) — release brake to recharge');
-    } else {
-      setClassName(this.boilerBanner, 'hud-banner bad hidden');
-    }
-
-    if (p.slipActive) {
-      this.slipBanner.classList.remove('hidden');
-      setText(
-        this.slipBanner,
-        d.sanders ? 'SANDING RAILS — Easing wheelslip…' : 'WHEELSLIP! Ease throttle or engage Sand (X)',
-      );
-    } else {
-      this.slipBanner.classList.add('hidden');
-    }
-
-    if (ops.toast) {
-      setClassName(this.toastBanner, `hud-banner ${ops.toast.kind}`);
-      setText(this.toastBanner, ops.toast.text);
-    } else {
-      setClassName(this.toastBanner, 'hud-banner hidden');
-    }
-
-    this.boardingPanel.classList.toggle('hidden', !ops.boardingActive);
+    // Zone 2: Integrated Approach Countdown & Boarding Strip inside #horizon-bar
     if (ops.boardingActive) {
       const pct = Math.round(ops.boardingProgress * 100);
-      setText(this.boardingLabel, `Boarding at ${ops.nextStation.name}… ${pct}%`);
-      setWidthPct(this.boardingFill, pct);
+      this.horizonBar.classList.add('has-strip');
+      setClassName(this.hzStrip, 'hz-strip boarding');
+      setText(this.hzStripLbl, `Boarding at ${ops.nextStation.name}… ${pct}%`);
+      setWidthPct(this.hzStripFill, pct);
+    } else if (lvl?.showApproachCountdown && !lvl.finished) {
+      const off = lvl.signedDistToFinishM;
+      const pct = off < -0.5 ? 100 : Math.max(0, Math.min(100, (1 - off / 500) * 100));
+      this.horizonBar.classList.add('has-strip');
+      setClassName(this.hzStrip, off < -0.5 ? 'hz-strip past' : 'hz-strip approach');
+      setText(
+        this.hzStripLbl,
+        off < -0.5 ? `${Math.round(-off)} m PAST STOP` : `${Math.round(Math.max(0, off))} m to STOP`,
+      );
+      setWidthPct(this.hzStripFill, pct);
+    } else {
+      this.horizonBar.classList.remove('has-strip');
+      setClassName(this.hzStrip, 'hz-strip hidden');
+    }
+
+    // Zone 1: Single Prioritized Critical Alert Pill below #horizon-bar
+    const mailApproachText = lvl?.mailApproach && !lvl.finished
+      ? `Mail Exchange (${Math.round(lvl.mailApproach.distM)} m) — ${lvl.mailApproach.minMPH}–${lvl.mailApproach.maxMPH} MPH${lvl.mailApproach.whistleTip ? ' & Whistle [H]' : ''}`
+      : null;
+    const onboardingText = !lvl && !d.onboardingComplete && p.absSpeedMPH < 1.2
+      ? 'Hold W (or slide Throttle) to depart — Shift+W for Redline'
+      : null;
+    const primaryAlert = selectPrimaryHudAlert({
+      fusiblePlugBlown: p.fusiblePlugBlown,
+      inScriptedLevel: Boolean(lvl),
+      dryCrownSec: p.dryCrownSec,
+      slipActive: p.slipActive,
+      sandersOn: d.sanders,
+      criticalWater: p.criticalWater,
+      waterGlassPct: p.waterGlassPct,
+      lowWaterWarn: p.lowWaterWarn,
+      lowAirWarn: p.lowAirWarn,
+      activePromptText: lvl?.activePrompt && !lvl.finished ? lvl.activePrompt.text : null,
+      mailApproachText,
+      onboardingText,
+    });
+    if (primaryAlert) {
+      setClassName(
+        this.alertPill,
+        `alert-pill ${primaryAlert.kind}${primaryAlert.isCritical ? ' is-critical' : ''}`,
+      );
+      setText(this.alertPill, primaryAlert.text);
+    } else {
+      setClassName(this.alertPill, 'alert-pill hidden');
+    }
+
+    // Zone 3: Quiet Bottom-Left Notification Toast (alongside Callum & Sound Captions)
+    if (ops.toast) {
+      setClassName(this.toastEl, `hud-toast ${ops.toast.kind}`);
+      setText(this.toastEl, ops.toast.text);
+    } else {
+      setClassName(this.toastEl, 'hud-toast hidden');
     }
 
     // Bottom-right Speed / Redline Arc

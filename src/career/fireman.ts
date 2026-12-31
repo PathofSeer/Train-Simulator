@@ -9,11 +9,23 @@ export interface FiremanCallbacks {
   onShovel(): void;
 }
 
+export interface CutoffTipInput {
+  proSteam: boolean;
+  absSpeedMPH: number;
+  effReverser: number;
+  alreadySeen: boolean;
+}
+
+export function shouldShowCutoffTip(inp: CutoffTipInput): boolean {
+  return inp.proSteam && !inp.alreadySeen && inp.absSpeedMPH > 18 && inp.effReverser > 0.52;
+}
+
 /**
  * Optional Opinionated AI Fireman ("Callum"):
  *  - Off / Advisory Voice / Assisting Fireman
  *  - Reacts to low water, falling PSI, wheelslip, rough braking, red signals & moments
  *  - In Assisting mode, actively tends coal, damper, and water injector
+ *  - When proSteam is false (Modern Core), avoids manual cutoff/reverser advice
  */
 export class CallumFireman {
   public mode: FiremanMode = 'advisory';
@@ -43,7 +55,8 @@ export class CallumFireman {
     gradePct: number,
     signalAspect: SignalAspect | null,
     signalDistM: number,
-    cb: FiremanCallbacks
+    cb: FiremanCallbacks,
+    proSteam = true,
   ): void {
     this.elapsed += dt;
     this.globalCooldown = Math.max(0, this.globalCooldown - dt);
@@ -70,19 +83,54 @@ export class CallumFireman {
     if (st.fusiblePlugBlown) {
       this.say('fusible_plug', "Fusible plug's gone! Steam's doused the fire—she's finished for this run, driver!", 25, cb);
     } else if (st.criticalWater) {
-      this.say('crit_water', "Mind the sight glass, man! Crown sheet's nearly bare—open the injector!", 12, cb);
+      this.say(
+        'crit_water',
+        proSteam
+          ? "Mind the sight glass, man! Crown sheet's nearly bare—open the injector!"
+          : "Mind the sight glass, man! Crown sheet's nearly bare—hit Water [I] now!",
+        12,
+        cb,
+      );
     } else if (st.lowWaterWarn) {
-      this.say('low_water', "Water's dipping low—best crack the injector before the glen steepens.", 18, cb);
+      this.say(
+        'low_water',
+        proSteam
+          ? "Water's dipping low—best crack the injector before the glen steepens."
+          : "Crack the Injector [I]—sight glass is dipping!",
+        18,
+        cb,
+      );
     } else if (st.slipActive) {
-      this.say('slip', "She's spinning her tyres! Ease the regulator or drop a pinch o' sand!", 10, cb);
+      this.say(
+        'slip',
+        proSteam
+          ? "She's spinning her tyres! Ease the regulator or drop a pinch o' sand!"
+          : "Ease the throttle or hold Sand [X]!",
+        10,
+        cb,
+      );
     } else if (st.lowAirWarn) {
-      this.say('low_air', "Main reservoir's running low—stop fanning the brake and let the compressor catch up!", 14, cb);
+      this.say(
+        'low_air',
+        proSteam
+          ? "Main reservoir's running low—stop fanning the brake and let the compressor catch up!"
+          : "Main reservoir's running low—ease off the brake so the compressor catches up!",
+        14,
+        cb,
+      );
     } else if (st.decelPeakMs2 > 1.35 && st.absSpeedMPH > 2) {
       this.say('jolt', "Easy on the air, driver—you'll have the Duchess wearing her tea!", 14, cb);
     } else if (signalAspect === 'red' && signalDistM < 220 && st.absSpeedMPH > 12) {
       this.say('red_sig', "Board's against us ahead! Check her speed, driver!", 10, cb);
     } else if (gradePct > 2.2 && st.boilerPSI < 148) {
-      this.say('low_psi', "Needle's slipping on the climb—more coal on the fire and notch back a touch!", 18, cb);
+      this.say(
+        'low_psi',
+        proSteam
+          ? "Needle's slipping on the climb—more coal on the fire and notch back a touch!"
+          : "Needle's slipping—give the grate a shovel [F] before the bank!",
+        18,
+        cb,
+      );
     }
   }
 }
