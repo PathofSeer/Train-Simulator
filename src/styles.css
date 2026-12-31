@@ -935,6 +935,21 @@ html, body {
     padding: 0 5px;
     font-size: 10.5px;
   }
+
+  body.acc-larger-ui #top-right-chrome .brass-btn { min-height: 40px; min-width: 38px; padding: 4px 7px; font-size: 11px; }
+  body.acc-larger-ui #horizon-stack { top: calc(52px + var(--safe-top)); }
+  body.acc-larger-ui #horizon-bar { min-height: 40px; }
+  body.acc-larger-ui .hz-main { height: 40px; padding: 0 8px; gap: 5px; }
+  body.acc-larger-ui #hz-station { font-size: 12px; max-width: 96px; }
+  body.acc-larger-ui .hz-time { font-size: 12px; }
+  body.acc-larger-ui #speed-arc-wrap { width: 118px; height: 118px; }
+  body.acc-larger-ui #resource-rings { grid-template-columns: repeat(4, 42px); grid-template-rows: 42px; gap: 4px; }
+  body.acc-larger-ui .res-ring { width: 42px; height: 42px; }
+  body.acc-larger-ui #driving-cluster { bottom: calc(66px + var(--safe-bottom)); }
+  body.acc-larger-ui #touch-paddles { bottom: calc(66px + var(--safe-bottom)); }
+  body.acc-larger-ui .vfader-track.touch-paddle { width: 54px; height: min(156px, max(120px, 18vh)); }
+  body.acc-larger-ui #hud-feed { bottom: calc(max(270px, 18vh + 114px) + var(--safe-bottom)); }
+  body.acc-larger-ui #action-chips .action-chip { min-height: 48px; padding: 0 4px; font-size: 11px; }
 }
 
 /* Narrow Desktop (721px..1140px) keeps Horizon Stack centered cleanly below top-right chrome */
@@ -1291,33 +1306,6 @@ body.photo-mode-active #hud-tooltip { opacity: 0; pointer-events: none; transiti
   font-size: 11.5px;
 }
 
-/* Callum AI Fireman dialogue card & Visual Sound Captions */
-#callum-card {
-  background: linear-gradient(180deg, rgba(46, 26, 12, 0.94), rgba(26, 14, 6, 0.96));
-  border: 1.5px solid #d9ab4c;
-  border-radius: 8px;
-  padding: 6px 14px;
-  font-family: Georgia, serif;
-  font-size: 12.5px;
-  color: #f7ead0;
-  box-shadow: 0 5px 16px rgba(0, 0, 0, 0.5);
-  max-width: min(500px, 90vw);
-  text-align: center;
-}
-#callum-card.hidden { display: none; }
-.callum-name { color: #f6ce6e; font-weight: bold; margin-right: 5px; }
-#sound-caption {
-  background: rgba(12, 10, 8, 0.86);
-  border: 1px solid rgba(255, 224, 140, 0.55);
-  border-radius: 999px;
-  padding: 3px 12px;
-  font-size: 11px;
-  font-weight: bold;
-  letter-spacing: 0.06em;
-  color: #fff3cc;
-}
-#sound-caption.hidden { display: none; }
-
 /* Accessibility Modes */
 .acc-pane { display: flex; flex-direction: column; gap: 10px; }
 .acc-pane.hidden { display: none; }
@@ -1387,35 +1375,66 @@ body.photo-mode-active #hud-tooltip { opacity: 0; pointer-events: none; transiti
 body.acc-high-contrast .panel,
 body.acc-high-contrast .glass-pill,
 body.acc-high-contrast .glass-badge,
-body.acc-high-contrast .action-chip { background: rgba(6, 6, 8, 0.96); border-color: #ffe26a; border-width: 2px; }
-body.acc-high-contrast .brass-btn { border-color: #ffe26a; color: #fffbe6; }
-body.acc-larger-ui #horizon-bar { height: 42px; }
+body.acc-high-contrast .action-chip,
+body.acc-high-contrast .modal-card,
+body.acc-high-contrast .pause-hub-card,
+body.acc-high-contrast .pm-card,
+body.acc-high-contrast .alert-pill,
+body.acc-high-contrast .callum-toast,
+body.acc-high-contrast .hud-toast,
+body.acc-high-contrast .sound-caption,
+body.acc-high-contrast #hud-tooltip,
+body.acc-high-contrast #pro-steam-arcs,
+body.acc-high-contrast .vfader-track,
+body.acc-high-contrast .hz-strip,
+body.acc-high-contrast #photo-toolbar {
+  background: rgba(6, 6, 8, 0.96);
+  border-color: #ffe26a;
+  border-width: 2px;
+}
+body.acc-high-contrast .brass-btn {
+  background: rgba(6, 6, 8, 0.94);
+  border-color: #ffe26a;
+  border-width: 2px;
+  color: #fffbe6;
+}
+body.acc-high-contrast .brass-btn.active,
+body.acc-high-contrast .action-chip.active {
+  background: #ffe26a;
+  color: #0e0a04;
+}
+body.acc-high-contrast #speed-arc-wrap { filter: drop-shadow(0 0 2px #ffe26a); }
+body.acc-high-contrast .res-ring { filter: drop-shadow(0 0 1.5px #ffe26a); }
+
+body.acc-larger-ui #horizon-bar { min-height: 42px; }
+body.acc-larger-ui .hz-main { height: 42px; }
 body.acc-larger-ui #hz-station,
 body.acc-larger-ui .hz-time { font-size: 14px; }
 body.acc-larger-ui .hz-dist { font-size: 12px; }
 body.acc-larger-ui .brass-btn,
-body.acc-larger-ui .action-chip { font-size: 12.5px; min-height: 44px; padding: 0 12px; }
+body.acc-larger-ui .action-chip { font-size: 12.5px; min-height: 42px; padding: 0 12px; }
+body.acc-larger-ui #speed-arc-wrap { width: 162px; height: 162px; }
+body.acc-larger-ui #resource-rings { grid-template-columns: repeat(2, 54px); grid-template-rows: repeat(2, 54px); }
+body.acc-larger-ui .res-ring { width: 54px; height: 54px; }
 body.acc-larger-ui .vfader-track.desk-fader { width: 28px; height: 124px; }
+body.acc-larger-ui .alert-pill { font-size: 13.5px; padding: 7px 16px; }
+body.acc-larger-ui .callum-toast,
+body.acc-larger-ui .hud-toast { font-size: 13px; }
+
 body.acc-reduced-motion #speed-arc-svg.is-overspeed .arc-danger,
 body.acc-reduced-motion #speed-arc-svg.is-overspeed .arc-speed,
 body.acc-reduced-motion #speed-arc-svg.is-overdrive .arc-redline,
 body.acc-reduced-motion .res-ring.is-warn,
 body.acc-reduced-motion .action-chip.water-alert,
-body.acc-reduced-motion #onboarding-hint,
+body.acc-reduced-motion .callum-toast,
+body.acc-reduced-motion .hud-toast,
 body.acc-reduced-motion #hz-comfort-fill.pulse,
 body.acc-reduced-motion .ink-stamp-seal { animation: none; }
 body.acc-reduced-motion *,
 body.acc-reduced-motion *::before,
 body.acc-reduced-motion *::after { transition-duration: 0.01ms !important; }
 
-/* Phase 4 Level HUD & Results Modal */
-.grad-strip-wrap { display: flex; flex-direction: column; gap: 2px; min-width: 148px; flex: 1; }
-.lvl-mini-lbl { font-family: var(--font-ui); font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--brass-light); }
-#grad-strip-svg { width: 100%; height: 24px; background: rgba(14, 9, 5, 0.72); border-radius: 4px; border: 1px solid rgba(197,151,62,0.35); }
-.comfort-wrap { width: 96px; flex-shrink: 0; }
-#comfort-fill { background: linear-gradient(90deg, #4db86a, #7ee08f); }
-#comfort-fill.low { background: linear-gradient(90deg, #c94c38, #f09052); }
-#comfort-fill.pulse { animation: comfortPulse 0.45s ease-in-out infinite alternate; box-shadow: 0 0 8px rgba(255, 110, 82, 0.85); }
+/* Phase 4–20 Telemetry Deltas, Ink Stamp & Results Modal */
 @keyframes comfortPulse {
   from { filter: brightness(1.0); }
   to { filter: brightness(1.45); }
@@ -1473,24 +1492,6 @@ body.acc-reduced-motion *::after { transition-duration: 0.01ms !important; }
 .stamp-pill.silk { border-color: #f5d88e; color: #fff2cc; }
 .stamp-pill.pb { border-color: #7ce8ff; color: #d8f8ff; }
 .stamp-pill.mail { border-color: #ff9c7a; color: #ffe5db; }
-.hud-banner.approach {
-  background: rgba(24, 16, 8, 0.94);
-  border-color: #f3d285;
-  color: #fff2cc;
-  font-size: 14px;
-  letter-spacing: 0.04em;
-}
-.hud-banner.approach.past {
-  background: rgba(98, 22, 16, 0.94);
-  border-color: #ff8c7a;
-  color: #ffe2dc;
-}
-.hud-banner.prompt {
-  background: rgba(30, 48, 32, 0.92);
-  border-color: #7ee08f;
-  color: #e8ffec;
-  font-size: 12px;
-}
 .res-fail {
   background: rgba(112, 24, 18, 0.85);
   border: 1px solid #ff8c7a;
@@ -1542,55 +1543,6 @@ body.acc-reduced-motion *::after { transition-duration: 0.01ms !important; }
   color: #f7ead0;
   line-height: 1.38;
 }
-
-/* Phase 5 HUD declutter: compact Driver-mode pills & mobile secondary menu */
-.vital-pills {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 74px;
-}
-.vital-pills.hidden { display: none; }
-.vital-pill {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 5px;
-  padding: 2px 6px;
-  background: rgba(16, 10, 5, 0.72);
-  border: 1px solid rgba(197, 151, 62, 0.45);
-  border-radius: 5px;
-  font-size: 9.5px;
-  line-height: 1.25;
-}
-.vital-pill.warn { border-color: #ff8c7a; background: rgba(98, 22, 16, 0.65); }
-.vital-pill.prime-fire {
-  border-color: #ffbe4d;
-  background: linear-gradient(90deg, rgba(130, 56, 10, 0.85), rgba(88, 34, 8, 0.85));
-  box-shadow: 0 0 10px rgba(255, 174, 52, 0.55);
-  animation: primeFireGlow 0.65s ease-in-out infinite alternate;
-}
-@keyframes primeFireGlow {
-  from { filter: brightness(1.0); }
-  to { filter: brightness(1.32); }
-}
-.groove-tag {
-  display: inline-block;
-  margin-left: 4px;
-  padding: 0 4px;
-  border-radius: 3px;
-  background: rgba(242, 193, 78, 0.25);
-  border: 1px solid #f2c14e;
-  color: #ffe799;
-  font-size: 8px;
-  font-weight: bold;
-  letter-spacing: 0.06em;
-  vertical-align: middle;
-}
-.groove-tag.hidden { display: none; }
-#val-rev.groove { color: #ffe07d; text-shadow: 0 0 6px rgba(255, 200, 66, 0.55); }
-.vp-lbl { font-family: var(--font-ui); color: var(--brass-light); letter-spacing: 0.05em; font-size: 9.5px; }
-.vp-val { font-family: var(--font-ui); color: #fbf2da; font-weight: bold; font-variant-numeric: tabular-nums; }
 
 /* Phase 20.3 — Unified 1936 Operations & Pause Hub */
 .pause-hub-card {
@@ -1795,7 +1747,11 @@ body.hud-minimal #speed-arc-wrap { opacity: 1; pointer-events: auto; }
 
 body.acc-reduced-motion #title-curtain,
 body.acc-reduced-motion #hud-root,
-body.acc-reduced-motion #top-right-chrome { transition-duration: 0.01ms !important; }
+body.acc-reduced-motion #top-right-chrome,
+body.acc-reduced-motion #horizon-bar,
+body.acc-reduced-motion #hz-strip-fill,
+body.acc-reduced-motion #hud-tooltip,
+body.acc-reduced-motion .alert-pill { transition-duration: 0.01ms !important; }
 
 @media (prefers-reduced-motion: reduce) {
   #speed-arc-svg.is-overspeed .arc-danger,
@@ -1803,7 +1759,8 @@ body.acc-reduced-motion #top-right-chrome { transition-duration: 0.01ms !importa
   #speed-arc-svg.is-overdrive .arc-redline,
   .res-ring.is-warn,
   .action-chip.water-alert,
-  #onboarding-hint,
+  .callum-toast,
+  .hud-toast,
   #hz-comfort-fill.pulse,
   .ink-stamp-seal { animation: none; }
   #loading-overlay,
@@ -1811,9 +1768,12 @@ body.acc-reduced-motion #top-right-chrome { transition-duration: 0.01ms !importa
   #title-curtain,
   #hud-root,
   #top-right-chrome,
+  #horizon-bar,
+  #hz-strip-fill,
+  #hud-tooltip,
   .brass-btn,
   .action-chip,
-  .hud-banner,
+  .alert-pill,
   .vfader-fill,
   .meter-fill { transition-duration: 0.01ms !important; }
 }
