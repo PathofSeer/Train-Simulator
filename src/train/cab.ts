@@ -955,8 +955,8 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
   dKnob.position.set(-0.23, 0, 0.142);
   doorR.add(dRM, dRPanel, dRRib, dHandle, dKnob);
   g.add(doorL, doorR);
-  tagInteractive(doorL, 'firebox', 'Firebox Doors — Tap to swing open & shovel coal (F)', interactables);
-  tagInteractive(doorR, 'firebox', 'Firebox Doors — Tap to swing open & shovel coal (F)', interactables);
+  tagInteractive(doorL, 'firebox', 'Firebox Doors — Tap to swing open & stoke coal (F)', interactables);
+  tagInteractive(doorR, 'firebox', 'Firebox Doors — Tap to swing open & stoke coal (F)', interactables);
 
   // 3D animated coal shovel
   const shovel = new THREE.Group();
@@ -1025,7 +1025,7 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
   regCap.position.set(0, regLen - 0.02, 0.125);
   regPivot.add(regNut, regArm, regLatch, regGrip, regCap);
   g.add(regPivot);
-  tagInteractive(regPivot, 'regulator', 'Regulator — Drag right/left to open throttle (W/S)', interactables);
+  tagInteractive(regPivot, 'regulator', 'Throttle / Regulator — Drag to set power (W/S • Shift+W Redline)', interactables);
 
   // 6b. Twin-cheek cast-iron Reverser pedestal & notched brass quadrant
   const revFlange = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.045, 0.48), ironMat);
@@ -1062,7 +1062,7 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
   revKnob.position.set(0, 0.53, 0);
   revPivot.add(revRod, revCatch, revFerrule, revKnob);
   g.add(revPivot);
-  tagInteractive(revPivot, 'reverser', 'Reverser / Cutoff — Drag to adjust -75% to +75% (R/T)', interactables);
+  tagInteractive(revPivot, 'reverser', 'Reverser / Cutoff (Pro Steam) — Drag -75% to +75% (R/T)', interactables);
 
   // 6c. Floor-anchored Westinghouse Brake Stand with stepped brass rotary valve & sculpted handle
   const brkFlange = new THREE.Mesh(new THREE.CylinderGeometry(0.135, 0.155, 0.045, 14), ironMat);
@@ -1098,7 +1098,7 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
   brkCap.position.set(0, 0.104, 0.255);
   brkPivot.add(brkHub, brkArm, brkGrip, brkCap);
   g.add(brkPivot);
-  tagInteractive(brkPivot, 'brake', 'Westinghouse Brake — Drag Release / Lap / Apply (Space/B)', interactables);
+  tagInteractive(brkPivot, 'brake', 'Westinghouse Air Brake — Drag Release / Lap / Apply (Space/B)', interactables);
 
   // 6d. Sander pull rod with bolted backhead escutcheon boss
   const sandBoss = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.042, 0.038, 12), ironMat);
@@ -1115,7 +1115,7 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
   sandPivot.add(sandStem, sandKnob);
   g.add(sandPivot);
   addTag('SAND', undefined, 0.56, 2.04, 0.618, 0.13, 0.040);
-  tagInteractive(sandPivot, 'sander', 'Sanders — Tap to sand rails & stop wheelslip (X)', interactables);
+  tagInteractive(sandPivot, 'sander', 'Sanders — Tap for wet/steep rail grip (X)', interactables);
 
   // 6e. Damper quadrant lever with bolted backhead guide bracket
   const dmpBoss = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.040, 0.042, 12), ironMat);
@@ -1137,7 +1137,7 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
   dmpPivot.add(dmpArm, dmpTip);
   g.add(dmpPivot);
   addTag('DAMPER', undefined, 0.44, 2.24, 0.618, 0.14, 0.040);
-  tagInteractive(dmpPivot, 'damper', 'Firebox Damper — Drag to control air draft (C/V)', interactables);
+  tagInteractive(dmpPivot, 'damper', 'Firebox Damper (Pro Steam) — Drag to set air draft (C/V)', interactables);
 
   // 6f. 4-Spoke Water Injector valve wheel on machined T-body + brass tag
   const injBody = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.040, 0.075, 12), brassMat);
@@ -1159,7 +1159,7 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
   injWheel.add(injRim, injHub);
   g.add(injWheel);
   addTag('INJECTOR', undefined, -0.58, 1.97, 0.618, 0.16, 0.042);
-  tagInteractive(injWheel, 'injector', 'Water Injector — Tap to toggle boiler water refill (I)', interactables);
+  tagInteractive(injWheel, 'injector', 'Water Injector — Tap to refill boiler sight glass (I)', interactables);
 
   // 6g. Roof-anchored Whistle valve bracket & pull cord (inward & high — completely clear of right spectacle!)
   const whX = CAB_LAYOUT_BOUNDS.whistle.anchorX;
@@ -1182,7 +1182,7 @@ export function buildInteractiveCab(textures: WorldTextures, callbacks: CabCallb
   cordHandle.position.y = -0.34;
   whCord.add(cordLine, cordHandle);
   g.add(whCord);
-  tagInteractive(whCord, 'whistle', 'Whistle Cord — Drag partway for soft quill, full down for chord (H)', interactables);
+  tagInteractive(whCord, 'whistle', 'Whistle Cord — Drag partway for quill, full down for chord (H)', interactables);
 
   // Dynamic state
   let fireboxOpen = false;

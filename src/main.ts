@@ -462,30 +462,32 @@ class HighlandSteamApp implements GameLifecycle {
   private initControlsAndCab(textures: Awaited<ReturnType<typeof loadWorldTextures>>): void {
     this.cab = buildInteractiveCab(textures, {
       onRegulator: (v) => {
-        if (this.controls.mode === 'easy') this.controls.easyLever = v > 0.02 ? v : 0;
-        else {
+        if (this.controls.mode === 'easy') {
+          this.controls.easyLever = v > 0.02 ? v : 0;
+        } else {
           if (v > 0) this.controls.emergencyBrake = false;
+          if (v < 0.98) this.controls.uiOverdrive = false;
           this.controls.regulator = v;
         }
       },
       onReverser: (v) => {
         if (!this.accessibility.settings.proSteam) {
           this.accessibility.setProSteam(true);
-          this.operations.showToast('Pro Steam enabled — manual Reverser & Damper active.', 'info', 3.0);
         }
         this.controls.reverser = v;
       },
       onBrake: (v) => {
-        if (this.controls.mode === 'easy') this.controls.easyLever = -v;
-        else {
+        if (this.controls.mode === 'easy') {
+          this.controls.easyLever = -v;
+        } else {
           if (v < 0.95) this.controls.emergencyBrake = false;
+          if (v > 0.05) this.controls.uiOverdrive = false;
           this.controls.brakeCmd = v;
         }
       },
       onDamper: (v) => {
         if (!this.accessibility.settings.proSteam) {
           this.accessibility.setProSteam(true);
-          this.operations.showToast('Pro Steam enabled — manual Reverser & Damper active.', 'info', 3.0);
         }
         this.controls.damper = v;
       },
@@ -535,7 +537,7 @@ class HighlandSteamApp implements GameLifecycle {
         if (mode === 'driver' && this.controls.modernCore) {
           this.operations.showToast('Modern Core — 5 controls active (auto cutoff & damper, real slip).', 'info', 3.0);
         } else if (mode === 'easy') {
-          this.operations.showToast('Easy Mode — single lever & auto-fireman active.', 'info', 3.0);
+          this.operations.showToast('Assisted Driving — single throttle/brake control active.', 'info', 3.0);
         } else {
           const desc = this.callum.mode === 'assisting'
             ? 'Pro Steam + Callum — full levers while Callum tends fire & water.'

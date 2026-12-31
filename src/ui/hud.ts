@@ -562,9 +562,11 @@ export class DrivingHud implements Disposable {
       return;
     }
     setText(this.tooltip, text);
-    this.tooltip.style.left = `${Math.max(8, Math.min(window.innerWidth - 236, x - 90))}px`;
-    const topPos = y < 90 ? y + 26 : y - 50;
-    this.tooltip.style.top = `${Math.max(8, Math.min(window.innerHeight - 60, topPos))}px`;
+    const tipW = Math.max(220, this.tooltip.offsetWidth || 244);
+    const tipH = Math.max(36, this.tooltip.offsetHeight || 48);
+    this.tooltip.style.left = `${Math.max(8, Math.min(window.innerWidth - tipW - 8, x - tipW * 0.42))}px`;
+    const topPos = y < tipH + 42 ? y + 24 : y - tipH - 12;
+    this.tooltip.style.top = `${Math.max(8, Math.min(window.innerHeight - tipH - 8, topPos))}px`;
     this.tooltip.classList.add('visible');
   }
 
