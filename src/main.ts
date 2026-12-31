@@ -6,17 +6,11 @@ import {
   detectIsMobile,
   type QualityTierId,
 } from './config/quality';
-import { createRouteSample } from './world/routeData';
 import { BIOME_LABELS, WorldManager } from './world/worldManager';
-import type { WorldTextures } from './world/textures';
 import { RailwayOperations } from './world/operations';
 import { collectHorizonMarkers } from './world/operationsLogic';
-import { buildLocomotive, type LocomotiveRig } from './train/locomotive';
-import { buildInteractiveCab, type CabControlId, type InteractiveCab } from './train/cab';
-import { buildArticulatedConsist, type ArticulatedConsist } from './train/consist';
-import { SteamParticleSystem } from './train/steam';
-import { SteamPhysics } from './train/physics';
-import { TrainControls } from './train/controls';
+import type { CabControlId } from './train/cab';
+import { TrainController } from './train/trainController';
 import { SteamAudioEngine } from './audio/index';
 import { DrivingHud, type CameraMode } from './ui/hud';
 import { PhotoModeOverlay } from './ui/photoMode';
@@ -31,7 +25,7 @@ import { HighlandMoments, type MomentsCallbacks } from './career/moments';
 import { getFullLevelById, getNextFullLevel } from './game/levels/index';
 import type { LevelDef } from './game/levelTypes';
 import type { CareerRunDef, LocoSpec, UpgradeLevels } from './career/runs';
-import { clamp, lerp, lerpWrapped, wrapMod } from './world/noise';
+import { clamp, wrapMod } from './world/noise';
 import { formatMMSS } from './core/time';
 import { EventBus, type GameEvents } from './core/events';
 import type { GameLifecycle } from './core/lifecycle';
@@ -39,9 +33,6 @@ import { CAM_ORDER, CameraRig } from './app/cameraRig';
 import { InputBinder } from './app/inputBinder';
 import { GameSession } from './app/session';
 import { DevTools } from './app/devTools';
-
-const FIXED_DT = 1 / 60;
-const MAX_PHYSICS_SUBSTEPS = 6;
 
 function setLoading(text: string, pct: number): void {
   const s = document.getElementById('loading-status');
@@ -63,6 +54,7 @@ class HighlandSteamApp implements GameLifecycle {
 
   private readonly bus = new EventBus<GameEvents>();
   private readonly world = new WorldManager();
+  private train!: TrainController;
 
   private renderer!: THREE.WebGLRenderer;
   private scene!: THREE.Scene;
@@ -71,15 +63,15 @@ class HighlandSteamApp implements GameLifecycle {
   private get route() { return this.world.route; }
   private get atmosphere() { return this.world.atmosphere; }
   private get weather() { return this.world.weather; }
+  private get physics() { return this.train.physics; }
+  private get controls() { return this.train.controls; }
+  private get cab() { return this.train.cab; }
+  private get consist() { return this.train.consist; }
+
+  public get simTimeScale(): number { return this.train ? this.train.simTimeScale : 1.0; }
+  public set simTimeScale(scale: number) { this.train?.setSimTimeScale(scale); }
 
   private operations!: RailwayOperations;
-  private loco!: LocomotiveRig;
-  private cab!: InteractiveCab;
-  private consist!: ArticulatedConsist;
-  private steam!: SteamParticleSystem;
-
-  private physics!: SteamPhysics;
-  private controls!: TrainControls;
   private audio!: SteamAudioEngine;
   private callum!: CallumFireman;
   private moments!: HighlandMoments;
@@ -100,18 +92,8 @@ class HighlandSteamApp implements GameLifecycle {
   private pendingNextLevel: LevelDef | null = null;
 
   private contextLost = false;
-  private cabWhistlePull = 0;
   private isPaused = false;
   private reducedMotion = false;
-  private physicsAccum = 0;
-  private prevPoseS = 0;
-  private prevPoseWheelAngle = 0;
-  private prevPoseWheelTravel = 0;
-  private prevPoseCabSway = 0;
-  private prevSlipActive = false;
-  private prevSafetyValve = false;
-  private prevFusibleBlown = false;
-  private prevBrakePipePSI = 90;
   private readonly captionCooldowns = new Map<string, number>();
   private rafId: number | null = null;
   private destroyed = false;
@@ -122,12 +104,7 @@ class HighlandSteamApp implements GameLifecycle {
   private onTitleKeyDown: ((e: KeyboardEvent) => void) | null = null;
 
   private readonly clock = new THREE.Clock();
-  private readonly basisMat = new THREE.Matrix4();
-  private readonly tmpNegTan = new THREE.Vector3();
   private readonly tmpToCam = new THREE.Vector3();
-  private readonly locoVelWorld = new THREE.Vector3();
-  private readonly scratchSpPre = createRouteSample();
-  private readonly scratchRenderSp = createRouteSample();
 
   private fpsFrames = 0;
   private lastFpsTime = performance.now();
@@ -178,21 +155,50 @@ class HighlandSteamApp implements GameLifecycle {
     this.scene.add(this.operations.group);
 
     setLoading('Assembling Highland No. 42, valve gear, cab & carriages…', 94);
-    this.loco = buildLocomotive(textures);
-    this.consist = buildArticulatedConsist(textures);
-    this.steam = new SteamParticleSystem(textures.smokeSprite, this.qualityId);
-    this.scene.add(this.loco.group, this.consist.group, this.steam.group);
-
     const startS = this.route.stations[0].s;
-    this.physics = new SteamPhysics(startS);
-    this.syncPrevRenderPose();
     this.audio = new SteamAudioEngine();
     this.callum = new CallumFireman();
     this.moments = new HighlandMoments(this.route);
     this.scene.add(this.moments.group);
     this.cameraRig = new CameraRig(this.route, startS);
 
-    this.initControlsAndCab(textures);
+    this.bus.on('audio:unlock', () => this.audio.unlock());
+    this.bus.on('train:shovel', () => this.audio.playShovelCoal());
+    this.bus.on('ui:toast', ({ text, kind, durationSec }) => this.operations.showToast(text, kind, durationSec));
+    this.bus.on('callum:speak', ({ line }) => this.sayCallum(line));
+
+    this.train = new TrainController({
+      bus: this.bus,
+      route: this.route,
+      scene: this.scene,
+      textures,
+      qualityId: this.qualityId,
+      startS,
+      callbacks: {
+        onRequestProSteam: () => {
+          if (!this.accessibility.settings.proSteam) this.accessibility.setProSteam(true);
+        },
+        onModeCycle: () => this.cycleDrivingMode(),
+        onModeChangeToast: (mode) => {
+          this.hud.setModeVisual(mode, this.callum.mode);
+          if (mode === 'driver' && this.controls.modernCore) {
+            this.operations.showToast('Modern Core — 5 controls active (auto cutoff & damper, real slip).', 'info', 3.0);
+          } else if (mode === 'easy') {
+            this.operations.showToast('Assisted Driving — single throttle/brake control active.', 'info', 3.0);
+          } else {
+            const desc = this.callum.mode === 'assisting'
+              ? 'Pro Steam + Callum — full levers while Callum tends fire & water.'
+              : this.callum.mode === 'off'
+                ? 'Pro Steam (No AI) — full manual controls, Callum silent.'
+                : 'Pro Steam Manual — manual Reverser, Damper, Coal & Injector.';
+            this.operations.showToast(desc, 'info', 3.2);
+          }
+        },
+        onHoverTip: (tip, x, y) => this.hud.setFloatingTip(tip, x, y),
+        onSoundCaption: (key, text, cooldownSec) => this.triggerSoundCaption(key, text, cooldownSec),
+        onLeverClank: (pitch) => this.audio.playLeverClank(pitch),
+      },
+    });
     this.initUiModals();
 
     this.hud.setActiveCamera(this.cameraRig.mode);
@@ -237,7 +243,7 @@ class HighlandSteamApp implements GameLifecycle {
       hitTestCab: (r) => this.cab.hitTest(r),
       applyCabDrag: (id, dx, dy, phys) => this.cab.applyDrag(id, dx, dy, phys),
       getPhysicsState: () => this.physics.state,
-      onUnlockAudio: () => this.audio.unlock(),
+      onUnlockAudio: () => this.bus.emit('audio:unlock'),
       onSetCameraMode: (m) => this.setCameraMode(m),
       onTogglePhoto: () => {
         if (!this.photoMode.isOpen) this.closeAllModals('photo');
@@ -286,11 +292,7 @@ class HighlandSteamApp implements GameLifecycle {
         this.showCabLeanToast(leaning);
       },
       onCabQuickTap: (id) => this.handleCabQuickTap(id),
-      onCabWhistleRelease: () => {
-        this.cabWhistlePull = 0;
-        this.controls.uiWhistleHeld = false;
-        this.controls.setWhistle(false);
-      },
+      onCabWhistleRelease: () => this.train.releaseCabWhistle(),
       onHoverTip: (tip, x, y) => this.hud.setFloatingTip(tip, x, y),
       onHoverControl: (id) => this.cab.setHoveredControl(id),
       isPaused: () => this.isPaused,
@@ -309,10 +311,7 @@ class HighlandSteamApp implements GameLifecycle {
       cameraRig: this.cameraRig,
       getFps: () => this.currentFps,
       onSetCameraMode: (m) => this.setCameraMode(m),
-      onAfterJump: () => {
-        this.physicsAccum = 0;
-        this.syncPrevRenderPose();
-      },
+      onAfterJump: () => this.train.resetAccumulator(),
     });
 
     // Warm initial chunks around Braehead Halt before dismissing loader
@@ -324,99 +323,6 @@ class HighlandSteamApp implements GameLifecycle {
     }, 260);
 
     this.rafId = requestAnimationFrame(this.loop);
-  }
-
-  private initControlsAndCab(textures: WorldTextures): void {
-    this.cab = buildInteractiveCab(textures, {
-      onRegulator: (v) => {
-        if (this.controls.mode === 'easy') {
-          this.controls.easyLever = v > 0.02 ? v : 0;
-        } else {
-          if (v > 0) this.controls.emergencyBrake = false;
-          if (v < 0.98) this.controls.uiOverdrive = false;
-          this.controls.regulator = v;
-        }
-      },
-      onReverser: (v) => {
-        if (!this.accessibility.settings.proSteam) {
-          this.accessibility.setProSteam(true);
-        }
-        this.controls.reverser = v;
-      },
-      onBrake: (v) => {
-        if (this.controls.mode === 'easy') {
-          this.controls.easyLever = -v;
-        } else {
-          if (v < 0.95) this.controls.emergencyBrake = false;
-          if (v > 0.05) this.controls.uiOverdrive = false;
-          this.controls.brakeCmd = v;
-        }
-      },
-      onDamper: (v) => {
-        if (!this.accessibility.settings.proSteam) {
-          this.accessibility.setProSteam(true);
-        }
-        this.controls.damper = v;
-      },
-      onSanderToggle: () => {
-        this.controls.uiSandersOn = !this.controls.uiSandersOn;
-        this.controls.sanders = this.controls.uiSandersOn;
-        this.audio.playLeverClank(1.18);
-      },
-      onInjectorToggle: () => {
-        this.controls.injector = !this.controls.injector;
-        this.audio.playLeverClank(0.92);
-      },
-      onWhistle: (pullDepth) => {
-        this.audio.unlock();
-        this.cabWhistlePull = pullDepth;
-        this.controls.uiWhistleHeld = pullDepth > 0.04;
-        this.controls.setWhistle(pullDepth > 0.04);
-      },
-      onLeverClank: (pitch) => {
-        this.audio.unlock();
-        this.audio.playLeverClank(pitch);
-      },
-      onFireboxShovel: () => this.controls.triggerShovelCoal(),
-      onHoverTip: (tip, x, y) => this.hud.setFloatingTip(tip, x, y),
-    });
-    this.loco.group.add(this.cab.group);
-
-    this.controls = new TrainControls({
-      onShovelCoal: () => {
-        this.audio.unlock();
-        this.audio.playShovelCoal();
-        const prevPrime = this.physics.state.primeFireCount;
-        const overfired = this.physics.shovelCoal(18);
-        this.cab.triggerShovelAnimation();
-        this.steam.triggerCoalSoot();
-        if (overfired) {
-          this.operations.showToast('Overfired! Green coal cools the bright fire — wait a few seconds.', 'warn', 3.4);
-          this.sayCallum('Easy on the shovel! Wait till the bed drops below 82% so you don’t smother the bright fire.');
-        } else if (this.physics.state.primeFireCount > prevPrime) {
-          this.operations.showToast('PRIME FIRE! +Steam surge for 8 s', 'good', 2.8);
-        } else {
-          this.operations.showToast('Coal shovelled into firebox!', 'info', 2.2);
-        }
-      },
-      onModeChange: (mode) => {
-        this.hud.setModeVisual(mode, this.callum.mode);
-        if (mode === 'driver' && this.controls.modernCore) {
-          this.operations.showToast('Modern Core — 5 controls active (auto cutoff & damper, real slip).', 'info', 3.0);
-        } else if (mode === 'easy') {
-          this.operations.showToast('Assisted Driving — single throttle/brake control active.', 'info', 3.0);
-        } else {
-          const desc = this.callum.mode === 'assisting'
-            ? 'Pro Steam + Callum — full levers while Callum tends fire & water.'
-            : this.callum.mode === 'off'
-              ? 'Pro Steam (No AI) — full manual controls, Callum silent.'
-              : 'Pro Steam Manual — manual Reverser, Damper, Coal & Injector.';
-          this.operations.showToast(desc, 'info', 3.2);
-        }
-      },
-      onModeCycle: () => this.cycleDrivingMode(),
-      onWhistleStart: () => this.audio.unlock(),
-    });
   }
 
   private applyControlCoreMode(proSteam: boolean, silent = false): void {
@@ -812,15 +718,8 @@ class HighlandSteamApp implements GameLifecycle {
           }
         },
         onShedRepair: () => {
-          this.physics.repairFusiblePlug();
+          this.train.repairBoiler();
           this.audio?.reset(this.physics.state);
-          this.controls.easyLever = 0;
-          this.controls.regulator = 0;
-          this.controls.brakeCmd = 0;
-          this.controls.emergencyBrake = false;
-          this.controls.easySetBack = false;
-          this.controls.uiOverdrive = false;
-          this.controls.overdrive = false;
           this.operations.showToast('Shed fitters replaced the fusible plug — boiler re-lit and ready!', 'good', 4.2);
         },
         onRegulator: (v) => {
@@ -871,24 +770,7 @@ class HighlandSteamApp implements GameLifecycle {
   }
 
   private handleCabQuickTap(id: CabControlId): void {
-    if (id === 'sander') {
-      this.controls.uiSandersOn = !this.controls.uiSandersOn;
-      this.controls.sanders = this.controls.uiSandersOn;
-    } else if (id === 'injector') {
-      this.controls.injector = !this.controls.injector;
-    } else if (id === 'whistle') {
-      this.audio.unlock();
-      this.cabWhistlePull = 0.65;
-      this.controls.uiWhistleHeld = true;
-      this.controls.setWhistle(true);
-    } else if (id === 'firebox') {
-      if (this.cab.isFireboxOpen()) {
-        this.controls.triggerShovelCoal();
-      } else {
-        this.cab.setFireboxOpen(true);
-        this.operations.showToast('Firebox doors open — tap again to shovel coal!', 'info', 2.4);
-      }
-    }
+    this.train.handleCabQuickTap(id);
   }
 
   private triggerSoundCaption(key: string, text: string, cooldownSec: number): void {
@@ -910,10 +792,7 @@ class HighlandSteamApp implements GameLifecycle {
     const spec = this.session.applyPhysicsModifiers(this.physics);
     this.operations.setSpeedBonusMPH(spec.speedBonusMPH);
     this.session.activeLevelRunner?.setSpeedBonusMPH(spec.speedBonusMPH);
-    this.loco.setLivery(spec.boilerHex);
-    this.loco.setHeadboard(spec.plateTitle, spec.plateSub);
-    this.consist.setLivery(spec.boilerHex);
-    this.cab.setWoodAndNameplate(spec.cabWoodHex, spec.plateTitle, spec.plateSub);
+    this.train.applyLocoVisuals(spec);
   }
 
   private setCameraMode(mode: CameraMode): void {
@@ -944,15 +823,7 @@ class HighlandSteamApp implements GameLifecycle {
     this.qualityId = id;
     this.quality = QUALITY_PRESETS[id];
     this.world.applyQuality(id, this.renderer, this.scene, this.camera);
-    this.steam.setQuality(id);
-  }
-
-  private syncPrevRenderPose(): void {
-    const st = this.physics.state;
-    this.prevPoseS = st.s;
-    this.prevPoseWheelAngle = st.wheelAngleRad;
-    this.prevPoseWheelTravel = st.wheelTravelM;
-    this.prevPoseCabSway = st.cabSwayPhase;
+    this.train.setQuality(id);
   }
 
   private stepActiveLevelRunner(dt: number): void {
@@ -983,7 +854,7 @@ class HighlandSteamApp implements GameLifecycle {
         );
         if (!res.failed) {
           this.audio.playStationArrivalFanfare(Math.abs(res.stopOffsetM) <= 2.0);
-          this.steam.triggerArrivalSteamBurst(1.2);
+          this.train.steam.triggerArrivalSteamBurst(1.2);
         }
         this.pendingNextLevel = !res.failed && !this.session.activeLevelDef?.careerRunId
           ? getNextFullLevel(res.levelId)
@@ -1008,18 +879,9 @@ class HighlandSteamApp implements GameLifecycle {
 
   private jumpToS(s: number, suggestedCam?: CameraMode, opts?: { isLegStart?: boolean }): void {
     const wrapped = wrapMod(s, this.route.totalLength);
-    this.physics.jumpToS(wrapped, true);
+    this.train.resetForJump(wrapped);
     this.audio?.reset(this.physics.state);
-    this.physicsAccum = 0;
-    this.syncPrevRenderPose();
     this.cameraRig.resetKinesthetics(this.physics.state.wheelTravelM);
-    this.controls.easyLever = 0;
-    this.controls.easySetBack = false;
-    this.controls.regulator = 0;
-    this.controls.brakeCmd = 0;
-    this.controls.emergencyBrake = false;
-    this.controls.uiOverdrive = false;
-    this.controls.overdrive = false;
     if (suggestedCam) this.setCameraMode(suggestedCam);
     else {
       this.cameraRig.resetChaseSmoothing();
@@ -1053,23 +915,9 @@ class HighlandSteamApp implements GameLifecycle {
     this.applyLocoAndUpgrades();
 
     const endIdx = Math.max(0, this.route.stations.findIndex((x) => x.id === level.endStationId));
-    this.physics.resetForLevelStart(runner.startS);
+    this.train.resetForLevelStart(runner.startS);
     this.audio?.reset(this.physics.state);
-    this.physicsAccum = 0;
-    this.syncPrevRenderPose();
     this.cameraRig.resetKinesthetics(this.physics.state.wheelTravelM);
-    this.controls.easyLever = 0;
-    this.controls.easySetBack = false;
-    this.controls.regulator = 0;
-    this.controls.reverser = 0.6;
-    this.controls.brakeCmd = 0;
-    this.controls.damper = 0.55;
-    this.controls.injector = false;
-    this.controls.emergencyBrake = false;
-    this.controls.uiOverdrive = false;
-    this.controls.overdrive = false;
-    this.controls.uiSandersOn = false;
-    this.controls.sanders = false;
 
     this.operations.setScriptedLevel(
       runner.signals.map((sg) => ({ id: sg.id, aspect: sg.aspect })),
@@ -1158,30 +1006,27 @@ class HighlandSteamApp implements GameLifecycle {
       this.lastFpsTime = now;
     }
 
-    const ctrl = this.controls.update(dt, this.physics.state.absSpeedMPH);
-    if (!this.isPaused) {
-      this.physicsAccum = Math.min(this.physicsAccum + dt, FIXED_DT * MAX_PHYSICS_SUBSTEPS);
-      let substeps = 0;
-      while (this.physicsAccum >= FIXED_DT && substeps < MAX_PHYSICS_SUBSTEPS && !this.isPaused) {
-        this.syncPrevRenderPose();
-        const spPre = this.route.sampleAtSInto(this.physics.state.s, this.scratchSpPre);
-        this.physics.step(FIXED_DT, ctrl, spPre, this.route.totalLength, this.weather.state.railWetness, this.weather.state.snowCover);
-        this.operations.stepComfort(FIXED_DT, this.physics.state.accelMs2, this.physics.state.absSpeedMPH);
-        this.stepActiveLevelRunner(FIXED_DT);
-        this.physicsAccum -= FIXED_DT;
-        substeps++;
-      }
-    }
-    const sp = this.route.sampleAtSInto(this.physics.state.s, this.scratchSpPre);
-    const renderAlpha = clamp(this.physicsAccum / FIXED_DT, 0, 1);
-    const renderS = lerpWrapped(this.prevPoseS, this.physics.state.s, renderAlpha, this.route.totalLength);
-    const renderWheelAngle = lerp(this.prevPoseWheelAngle, this.physics.state.wheelAngleRad, renderAlpha);
-    const renderWheelTravel = lerp(this.prevPoseWheelTravel, this.physics.state.wheelTravelM, renderAlpha);
-    const renderCabSway = lerp(this.prevPoseCabSway, this.physics.state.cabSwayPhase, renderAlpha);
-    const renderSp = this.route.sampleAtSInto(renderS, this.scratchRenderSp);
+    const simDt = dt * this.train.simTimeScale;
+    const {
+      ctrl,
+      sp,
+      renderS,
+      renderSp,
+      renderWheelAngle,
+      renderWheelTravel,
+      renderCabSway,
+    } = this.train.stepFixed(dt, {
+      isPaused: () => this.isPaused,
+      railWetness: this.weather.state.railWetness,
+      snowCover: this.weather.state.snowCover,
+      onFixedStep: (fixedDt) => {
+        this.operations.stepComfort(fixedDt, this.physics.state.accelMs2, this.physics.state.absSpeedMPH);
+        this.stepActiveLevelRunner(fixedDt);
+      },
+    });
 
     const opsTel = this.operations.update(
-      this.isPaused ? 0 : dt,
+      this.isPaused ? 0 : simDt,
       this.physics,
       (sigId) => {
         this.controls.triggerEmergencyBrake(true);
@@ -1200,24 +1045,6 @@ class HighlandSteamApp implements GameLifecycle {
 
     if (!this.isPaused) {
       const pst = this.physics.state;
-      if (pst.slipActive && !this.prevSlipActive) {
-        this.triggerSoundCaption('slip', '[Wheelslip — Driving Wheels Spinning]', 4);
-      }
-      if (pst.safetyValveActive && !this.prevSafetyValve) {
-        this.triggerSoundCaption('safety', '[Safety Valve Blowing Off]', 5);
-      }
-      if (pst.fusiblePlugBlown && !this.prevFusibleBlown) {
-        this.triggerSoundCaption('fusible', '[FUSIBLE PLUG BLOWN — Crown Sheet Dry!]', 6);
-      }
-      const pipeDropRate = dt > 0 ? (this.prevBrakePipePSI - pst.brakePipePSI) / dt : 0;
-      if (pipeDropRate > 12) {
-        this.triggerSoundCaption('brake_hiss', '[Heavy Air Brake Exhaust]', 4);
-      }
-      this.prevSlipActive = pst.slipActive;
-      this.prevSafetyValve = pst.safetyValveActive;
-      this.prevFusibleBlown = pst.fusiblePlugBlown;
-      this.prevBrakePipePSI = pst.brakePipePSI;
-
       // One-time contextual driving tips (persisted in v2 seenPrompts)
       if (this.controls.mode === 'driver' && !this.session.lastLevelSnap?.activePrompt) {
         const tipOnce = (id: string, msg: string) => {
@@ -1243,7 +1070,7 @@ class HighlandSteamApp implements GameLifecycle {
       }
 
       this.callum.update(
-        dt,
+        simDt,
         this.physics,
         this.controls,
         sp.grade * 100,
@@ -1258,7 +1085,7 @@ class HighlandSteamApp implements GameLifecycle {
     }
 
     const mState = this.moments.update(
-      this.isPaused ? 0 : dt,
+      this.isPaused ? 0 : simDt,
       this.physics.state,
       ctrl.whistle,
       this.atmosphere.state.timePreset,
@@ -1270,54 +1097,43 @@ class HighlandSteamApp implements GameLifecycle {
     this.physics.mods.snowdriftDragN = mState.snowdriftDragN;
     this.routeMap.update(this.physics.state.s, opsTel.upcomingSignal?.aspect);
 
-    const hideValveGear = this.cameraRig.mode === 'cab'
-      && !this.cameraRig.cabLeanOut
-      && this.cameraRig.cabLeanBlendValue < 0.05;
-    this.loco.setValveGearVisible(!hideValveGear);
-    this.loco.group.position.copy(renderSp.pos);
-    this.tmpNegTan.copy(renderSp.tan).negate();
-    this.basisMat.makeBasis(renderSp.right, renderSp.up, this.tmpNegTan);
-    this.loco.group.quaternion.setFromRotationMatrix(this.basisMat);
-    this.loco.update(renderWheelAngle, this.physics.state.effReverser);
-    const tenderCoalPct = Math.max(22, 100 - this.physics.state.shovelCount * 1.8);
-    this.consist.update(renderS, renderWheelTravel, tenderCoalPct, this.route);
-
-    this.locoVelWorld.copy(renderSp.tan).multiplyScalar(this.physics.state.speedMs);
-    const { wx, atm } = this.world.update(dt, {
+    this.train.locoVelWorld.copy(renderSp.tan).multiplyScalar(this.physics.state.speedMs);
+    const { wx, atm } = this.world.update(simDt, {
       renderer: this.renderer,
       scene: this.scene,
       camera: this.camera,
       renderS,
       renderSp,
       speedMs: this.physics.state.speedMs,
-      locoVelWorld: this.locoVelWorld,
+      locoVelWorld: this.train.locoVelWorld,
       cameraMode: this.cameraRig.mode,
       isPaused: this.isPaused,
       reducedMotion: this.reducedMotion,
       auroraTarget: mState.auroraTarget,
     });
 
-    this.loco.setHeadlamp(atm.headlampFactor);
-    this.consist.setNightAndSnow(atm.lampFactor, wx.snowCover);
-
-    this.cab.update(
-      this.isPaused ? 0 : dt,
-      this.physics.state,
-      ctrl.sanders,
-      ctrl.injector,
-      ctrl.whistle,
-      renderSp.inTunnel,
-      wx.rainAmount,
-      this.cameraRig.mode === 'cab',
-    );
-    const visualDt = (this.titleCurtainOpen && !this.contextLost) ? dt : (this.isPaused ? 0 : dt);
-    this.steam.update(visualDt, this.loco, this.physics.state, ctrl.whistle, renderSp.inTunnel, renderSp.pos.y, this.locoVelWorld);
+    const visualDt = (this.titleCurtainOpen && !this.contextLost) ? dt : (this.isPaused ? 0 : simDt);
+    this.train.updateVisuals(visualDt, simDt, {
+      isPaused: this.isPaused,
+      renderS,
+      renderSp,
+      renderWheelAngle,
+      renderWheelTravel,
+      ctrl,
+      cameraMode: this.cameraRig.mode,
+      cabLeanOut: this.cameraRig.cabLeanOut,
+      cabLeanBlend: this.cameraRig.cabLeanBlendValue,
+      lampFactor: atm.lampFactor,
+      headlampFactor: atm.headlampFactor,
+      snowCover: wx.snowCover,
+      rainAmount: wx.rainAmount,
+    });
 
     this.cameraRig.update(
       visualDt,
       this.camera,
       renderSp,
-      this.basisMat,
+      this.train.basisMat,
       this.physics.state,
       this.consist.getPassengerWindowObject(),
       this.reducedMotion,
@@ -1325,19 +1141,19 @@ class HighlandSteamApp implements GameLifecycle {
     );
 
     if (!this.isPaused) {
-      const whistlePull = this.cabWhistlePull > 0.04 ? this.cabWhistlePull : (ctrl.whistle ? 1.0 : 0);
+      const whistlePull = this.train.getWhistlePull(ctrl);
       let dopplerRatio = 1.0;
       if (this.cameraRig.mode === 'trackside' && this.physics.state.absSpeedMPH > 0.5) {
         this.tmpToCam.subVectors(this.camera.position, renderSp.pos);
         const dist = this.tmpToCam.length();
         if (dist > 1) {
           this.tmpToCam.multiplyScalar(1 / dist);
-          const radialVel = this.locoVelWorld.dot(this.tmpToCam);
+          const radialVel = this.train.locoVelWorld.dot(this.tmpToCam);
           dopplerRatio = clamp(343 / Math.max(250, 343 - radialVel), 0.86, 1.16);
         }
       }
       this.audio.update({
-        dt,
+        dt: simDt,
         phys: this.physics.state,
         whistlePull,
         inTunnel: renderSp.inTunnel,
@@ -1417,7 +1233,7 @@ class HighlandSteamApp implements GameLifecycle {
     if (this.destroyed) return;
     this.contextLost = false;
     this.world.onContextRestored(this.renderer, this.scene, this.camera);
-    this.steam.setQuality(this.qualityId);
+    this.train.setQuality(this.qualityId);
     this.syncPausedState();
     this.operations?.showToast('Graphics context restored.', 'good', 3.0);
     this.clock.getDelta();
@@ -1474,12 +1290,8 @@ class HighlandSteamApp implements GameLifecycle {
     this.accessibility?.dispose();
     this.resultsModal?.dispose();
     this.pauseMenu?.dispose();
-    this.controls?.dispose();
     this.audio?.dispose();
-    this.cab?.dispose();
-    this.loco?.dispose();
-    this.consist?.dispose();
-    this.steam?.dispose();
+    this.train?.dispose();
     this.operations?.dispose();
     this.moments?.dispose();
     this.world.dispose();
