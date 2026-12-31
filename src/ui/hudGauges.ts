@@ -438,8 +438,8 @@ export function buildRadialRingSVG(
   svg.appendChild(iconEl);
 
   const valText = svgEl('text', {
-    x: cx, y: 34.5, 'text-anchor': 'middle',
-    'font-family': "var(--font-ui)", 'font-size': 9.5, 'font-weight': 'bold',
+    x: cx, y: 34.0, 'text-anchor': 'middle',
+    'font-family': "var(--font-ui)", 'font-size': hasSubArc ? 8.0 : 9.0, 'font-weight': 'bold',
     fill: '#f7edd5', style: 'font-variant-numeric: tabular-nums;',
   }) as SVGTextElement;
   valText.textContent = '--';

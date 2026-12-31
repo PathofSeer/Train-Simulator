@@ -92,6 +92,13 @@ export class InputBinder implements Disposable {
   };
 
   private readonly onKeyDown = (e: KeyboardEvent): void => {
+    if (e.code === 'Escape' || e.key === 'Escape') {
+      if (!e.repeat) {
+        e.preventDefault();
+        this.deps.onCloseModals();
+      }
+      return;
+    }
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
     const paused = Boolean(this.deps.isPaused?.());
     const lookAllowed = !paused || Boolean(this.deps.isLookAllowedWhenPaused?.());
@@ -112,12 +119,11 @@ export class InputBinder implements Disposable {
       else if (e.code === 'Digit4') this.deps.onSetCameraMode('drone');
       else if (e.code === 'Digit5') this.deps.onSetCameraMode('passenger');
     }
-    if (e.code === 'KeyP') this.deps.onTogglePhoto();
-    else if (e.code === 'KeyL') this.deps.onToggleLogbook();
-    else if (e.code === 'KeyD' && this.deps.cameraRig.mode !== 'drone') this.deps.onToggleDepot();
-    else if (e.code === 'KeyM') this.deps.onToggleMap();
+    if (e.code === 'KeyP' && !e.repeat) this.deps.onTogglePhoto();
+    else if (e.code === 'KeyL' && !e.repeat) this.deps.onToggleLogbook();
+    else if (e.code === 'KeyD' && !e.repeat && this.deps.cameraRig.mode !== 'drone') this.deps.onToggleDepot();
+    else if (e.code === 'KeyM' && !e.repeat) this.deps.onToggleMap();
     else if (e.code === 'KeyU' && !e.repeat && !paused) this.deps.onToggleMinimalHud?.();
-    else if (e.code === 'Escape') this.deps.onCloseModals();
   };
 
   private readonly onKeyUp = (e: KeyboardEvent): void => {
