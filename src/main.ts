@@ -767,12 +767,14 @@ class HighlandSteamApp implements GameLifecycle {
         this.logbook.setOpen(true, this.session.careerSave, this.operations.pounds);
       },
       onFreeRoam: () => this.exitLevelToFreeRoam(),
+      onMenu: () => { if (!this.pauseMenu.isOpen) this.togglePauseMenu(); },
       onTogglePause: syncPause,
     });
 
     this.logbook = new LogbookModal(document.body, {
       onStartRun: (run) => this.startCareerRun(run),
       onStartLevel: (lvl) => this.startLevel(lvl),
+      onBackToHub: () => { if (!this.pauseMenu.isOpen) this.togglePauseMenu(); },
       onTogglePause: syncPause,
     });
 
@@ -791,10 +793,16 @@ class HighlandSteamApp implements GameLifecycle {
         this.depot.render(this.session.careerSave, this.operations.pounds);
         this.operations.showToast(res.msg, res.kind, res.kind === 'good' ? 3.5 : 2.8);
       },
+      onBackToHub: () => { if (!this.pauseMenu.isOpen) this.togglePauseMenu(); },
       onTogglePause: syncPause,
     });
 
-    this.routeMap = new RouteMapModal(document.body, this.route, syncPause);
+    this.routeMap = new RouteMapModal(
+      document.body,
+      this.route,
+      syncPause,
+      () => { if (!this.pauseMenu.isOpen) this.togglePauseMenu(); },
+    );
 
     this.accessibility = new AccessibilityModal(document.body, {
       initialQuality: this.qualityId,

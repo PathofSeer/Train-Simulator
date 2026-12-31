@@ -22,6 +22,7 @@ export class ResultsModal {
   private onNextLeg?: () => void;
   private onLogbook: () => void;
   private onFreeRoam: () => void;
+  private onMenu?: () => void;
   private onTogglePause: (paused: boolean) => void;
   private btnRetry: HTMLButtonElement;
   private btnNext: HTMLButtonElement;
@@ -33,6 +34,7 @@ export class ResultsModal {
       onNextLeg?: () => void;
       onLogbook: () => void;
       onFreeRoam: () => void;
+      onMenu?: () => void;
       onTogglePause: (paused: boolean) => void;
     }
   ) {
@@ -40,13 +42,14 @@ export class ResultsModal {
     this.onNextLeg = opts.onNextLeg;
     this.onLogbook = opts.onLogbook;
     this.onFreeRoam = opts.onFreeRoam;
+    this.onMenu = opts.onMenu;
     this.onTogglePause = opts.onTogglePause;
 
     this.root = document.createElement('div');
     this.root.id = 'results-modal';
     this.root.className = 'brass-modal hidden';
     this.root.innerHTML = `
-      <div class="modal-card panel" style="max-width:480px;">
+      <div class="modal-card panel modal-sm">
         <div class="modal-head">
           <div>
             <div class="modal-eyebrow">Run Complete</div>
@@ -55,7 +58,8 @@ export class ResultsModal {
           <span id="res-badge" class="modal-badge">0 / 100</span>
         </div>
         <div id="res-body" class="modal-scroll"></div>
-        <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;padding-top:4px;border-top:1px solid rgba(197,151,62,0.3);">
+        <div class="modal-footer">
+          ${this.onMenu ? '<button id="res-menu" class="brass-btn" type="button">Menu</button>' : ''}
           <button id="res-free" class="brass-btn" type="button">Free Roam</button>
           <button id="res-log" class="brass-btn" type="button">Logbook</button>
           <button id="res-retry" class="brass-btn active" type="button">Retry</button>
@@ -85,6 +89,10 @@ export class ResultsModal {
     this.root.querySelector('#res-free')!.addEventListener('click', () => {
       this.setOpen(false);
       this.onFreeRoam();
+    });
+    this.root.querySelector('#res-menu')?.addEventListener('click', () => {
+      this.setOpen(false);
+      this.onMenu?.();
     });
   }
 
@@ -129,10 +137,10 @@ export class ResultsModal {
       return `
         <div class="res-part${isWeak ? ' weak' : ''}">
           <div class="res-part-top">
-            <span><strong>${label}</strong> <small style="color:#d8c394;">${detail}</small></span>
+            <span><strong>${label}</strong> <small class="res-detail">${detail}</small></span>
             <span><strong>${val}</strong> / ${max}</span>
           </div>
-          <div class="vital-track"><div class="vital-fill${isWeak ? ' low' : ''}" style="width:${pct}%"></div></div>
+          <div class="res-track"><div class="res-fill${isWeak ? ' low' : ''}" style="width:${pct}%"></div></div>
         </div>
       `;
     };
@@ -146,7 +154,7 @@ export class ResultsModal {
 
     const rep = r.repDelta ?? 0;
     const repTxt = rep === 0 ? '0 Rep' : rep > 0 ? `+${rep} Rep` : `${rep} Rep`;
-    const repColor = rep > 0 ? '#7ee08f' : rep < 0 ? '#ff8c7a' : '#d8c394';
+    const repCls = rep > 0 ? 'rep-pos' : rep < 0 ? 'rep-neg' : 'res-detail';
     const bonusTxt = (r.poundsAwarded ?? 0) > 0 ? ` • +£${r.poundsAwarded}` : '';
     const masteryBadge = !r.failed && r.masteryTier === 'manual'
       ? '<span class="medal-tag mastery">FULL MANUAL +25% £</span>'
@@ -154,7 +162,7 @@ export class ResultsModal {
         ? '<span class="medal-tag mastery">DRIVER MASTERY +25% £</span>'
         : '';
     const repeatNote = !r.failed && typeof r.repeatMultiplier === 'number' && r.repeatMultiplier < 1
-      ? ` <small style="color:#d8c394;">(${Math.round(r.repeatMultiplier * 100)}% repeat)</small>`
+      ? ` <small class="res-detail">(${Math.round(r.repeatMultiplier * 100)}% repeat)</small>`
       : '';
     const discDetails: string[] = [];
     if (r.spadCount) discDetails.push(`${r.spadCount} SPAD`);
@@ -169,7 +177,7 @@ export class ResultsModal {
       ${stampHtml}
       <div class="res-summary">
         <div><span class="medal-tag ${r.medal}">${medalTxt}</span>${masteryBadge}</div>
-        <span class="res-best">Best: ${bestScore}/100 • <span style="color:${repColor};font-weight:bold;">${repTxt}</span>${bonusTxt}${repeatNote}</span>
+        <span class="res-best">Best: ${bestScore}/100 • <span class="${repCls}">${repTxt}</span>${bonusTxt}${repeatNote}</span>
       </div>
       <div class="res-parts">
         ${partRow('Stop Accuracy', r.stopAccuracy, r.maxStop, fmtSignedM(r.stopOffsetM), r.weakestCategory === 'stopAccuracy')}

@@ -19,11 +19,18 @@ export class RouteMapModal {
   private minZ = Infinity;
   private maxZ = -Infinity;
   private onTogglePause?: (paused: boolean) => void;
+  private onBackToHub?: () => void;
   private readonly scratchSample = createRouteSample();
 
-  constructor(container: HTMLElement, route: RouteData, onTogglePause?: (paused: boolean) => void) {
+  constructor(
+    container: HTMLElement,
+    route: RouteData,
+    onTogglePause?: (paused: boolean) => void,
+    onBackToHub?: () => void,
+  ) {
     this.route = route;
     this.onTogglePause = onTogglePause;
+    this.onBackToHub = onBackToHub;
     for (const sp of route.samples) {
       if (sp.pos.x < this.minX) this.minX = sp.pos.x;
       if (sp.pos.x > this.maxX) this.maxX = sp.pos.x;
@@ -83,20 +90,21 @@ export class RouteMapModal {
     this.root.id = 'map-modal';
     this.root.className = 'brass-modal hidden';
     this.root.innerHTML = `
-      <div class="modal-card panel" style="max-width:600px;">
+      <div class="modal-card panel modal-lg">
         <div class="modal-head">
           <div>
             <div class="modal-eyebrow">20.44 km Highland Loop</div>
             <h2 class="modal-title">Route Map</h2>
           </div>
-          <div style="display:flex;align-items:center;gap:8px;">
-            <span id="rm-meta" class="modal-badge">0.0 km</span>
-            <button id="rm-close" class="brass-btn compact" type="button">Close</button>
+          <div class="modal-head-actions">
+            <span id="rm-meta" class="modal-badge">0.00 km</span>
+            ${this.onBackToHub ? '<button id="rm-hub" class="brass-btn compact" type="button">Hub</button>' : ''}
+            <button id="rm-close" class="brass-btn compact" type="button" aria-label="Close Route Map">Close</button>
           </div>
         </div>
         <div class="map-parchment">
-          <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;max-height:64vh;display:block;">
-            <rect width="${W}" height="${H}" fill="#efe3c4" stroke="#5c3c1c" stroke-width="3" rx="6" />
+          <svg class="map-svg" viewBox="0 0 ${W} ${H}">
+            <rect width="${W}" height="${H}" fill="#efe3c4" stroke="#5c3c1c" stroke-width="3" rx="8" />
             <path d="${pathD}" fill="none" stroke="#47301b" stroke-width="4.5" stroke-linejoin="round" />
             <path d="${pathD}" fill="none" stroke="#d9bd7b" stroke-width="1.5" stroke-dasharray="6 5" />
             ${landmarkMarks}
@@ -112,6 +120,10 @@ export class RouteMapModal {
     this.locoRing = this.root.querySelector('#rm-ring')!;
     this.metaEl = this.root.querySelector('#rm-meta')!;
     this.root.querySelector('#rm-close')!.addEventListener('click', () => this.setOpen(false));
+    this.root.querySelector('#rm-hub')?.addEventListener('click', () => {
+      this.setOpen(false);
+      this.onBackToHub?.();
+    });
     this.root.addEventListener('click', (e) => { if (e.target === this.root) this.setOpen(false); });
   }
 

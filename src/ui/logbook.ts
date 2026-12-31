@@ -29,6 +29,7 @@ export class LogbookModal {
   };
   private onStartRun: (run: CareerRunDef) => void;
   private onStartLevel?: (level: LevelDef) => void;
+  private onBackToHub?: () => void;
   private onTogglePause: (paused: boolean) => void;
 
   constructor(
@@ -36,26 +37,29 @@ export class LogbookModal {
     opts: {
       onStartRun: (run: CareerRunDef) => void;
       onStartLevel?: (level: LevelDef) => void;
+      onBackToHub?: () => void;
       onTogglePause: (paused: boolean) => void;
     }
   ) {
     this.onStartRun = opts.onStartRun;
     this.onStartLevel = opts.onStartLevel;
+    this.onBackToHub = opts.onBackToHub;
     this.onTogglePause = opts.onTogglePause;
 
     this.root = document.createElement('div');
     this.root.id = 'logbook-modal';
     this.root.className = 'brass-modal hidden';
     this.root.innerHTML = `
-      <div class="modal-card panel">
+      <div class="modal-card panel modal-lg">
         <div class="modal-head">
           <div>
             <div class="modal-eyebrow">Caledonian Heritage Line • 1936</div>
-            <h2 class="modal-title">Driver's Logbook</h2>
+            <h2 class="modal-title">Contracts &amp; Logbook</h2>
           </div>
-          <div style="display:flex;align-items:center;gap:8px;">
+          <div class="modal-head-actions">
             <span id="lb-rep" class="modal-badge">Rep 50</span>
-            <button id="lb-close" class="brass-btn compact" type="button">Close</button>
+            ${this.onBackToHub ? '<button id="lb-hub" class="brass-btn compact" type="button">Hub</button>' : ''}
+            <button id="lb-close" class="brass-btn compact" type="button" aria-label="Close Logbook">Close</button>
           </div>
         </div>
         <div id="lb-body" class="modal-scroll"></div>
@@ -65,6 +69,10 @@ export class LogbookModal {
     this.bodyEl = this.root.querySelector('#lb-body')!;
     this.repEl = this.root.querySelector('#lb-rep')!;
     this.root.querySelector('#lb-close')!.addEventListener('click', () => this.setOpen(false));
+    this.root.querySelector('#lb-hub')?.addEventListener('click', () => {
+      this.setOpen(false);
+      this.onBackToHub?.();
+    });
     this.root.addEventListener('click', (e) => {
       if (e.target === this.root) this.setOpen(false);
     });
@@ -76,7 +84,7 @@ export class LogbookModal {
 
   public render(save: CareerSave, pounds: number): void {
     const rank = getDriverRank(save.reputation);
-    const discTxt = rank.discountPct > 0 ? ` (${rank.discountPct}% Shed Disc.)` : '';
+    const discTxt = rank.discountPct > 0 ? ` (${rank.discountPct}% Disc.)` : '';
     this.repEl.textContent = `${rank.title}${discTxt} • Rep ${Math.round(save.reputation)} • £${pounds}`;
     const renderMastery = (key: string) => {
       const mb = save.masteryBadges[key];
@@ -98,7 +106,7 @@ export class LogbookModal {
               <strong>${escapeHtml(lvl.title)}</strong> ${medalBadge} ${masteryBadge}
               <div class="log-run-sub">${escapeHtml(lvl.subtitle)} • Booked ${fmtBooked(lvl.bookedTimeSec)}${bonusTxt}${bestTxt}</div>
             </div>
-            <button class="brass-btn active" data-level="${escapeHtml(lvl.id)}" type="button">Start Level</button>
+            <button class="brass-btn active" data-level="${escapeHtml(lvl.id)}" type="button">Drive Leg</button>
           </div>
           <p class="log-run-desc">${escapeHtml(lvl.briefing)}</p>
         </div>
@@ -108,7 +116,7 @@ export class LogbookModal {
     const opt = (val: string, cur: string, lbl: string) =>
       `<option value="${val}"${val === cur ? ' selected' : ''}>${lbl}</option>`;
 
-    const runsHtml = CAREER_RUNS.map((r) => {
+    const renderRunCard = (r: CareerRunDef) => {
       const m = save.medals[r.id];
       const best = save.bestScores[r.id];
       const medalBadge = m && m !== 'none' ? `<span class="medal-tag ${m}">${m.toUpperCase()}</span>` : '';
@@ -145,29 +153,35 @@ export class LogbookModal {
         `
         : '';
       return `
-        <div class="log-run-card">
+        <div class="log-run-card${r.id === 'free' ? ' log-free-card' : ''}">
           <div class="log-run-top">
             <div>
               <strong>${escapeHtml(r.title)}</strong> ${medalBadge} ${masteryBadge} ${weightBadges}
               <div class="log-run-sub">${escapeHtml(r.subtitle)} • ${r.massTons}t${bonusTxt}${bestTxt}</div>
             </div>
-            <button class="brass-btn active" data-run="${escapeHtml(r.id)}" type="button">${r.id === 'free' ? 'Drive' : 'Start Run'}</button>
+            <button class="brass-btn active" data-run="${escapeHtml(r.id)}" type="button">${r.id === 'free' ? 'Launch' : 'Start Run'}</button>
           </div>
           <p class="log-run-desc">${escapeHtml(r.briefing)}</p>
           ${freeCondHtml}
         </div>
       `;
-    }).join('');
+    };
+
+    const specialRuns = CAREER_RUNS.filter((r) => r.id !== 'free');
+    const freeRun = CAREER_RUNS.find((r) => r.id === 'free');
+    const specialsHtml = specialRuns.map(renderRunCard).join('');
+    const freeHtml = freeRun ? renderRunCard(freeRun) : '';
 
     const entriesHtml = save.logEntries.slice(-8).reverse()
       .map((e) => `<li>${escapeHtml(e)}</li>`).join('');
 
     this.bodyEl.innerHTML = `
-      <div class="modal-section-lbl">1936 Highland Line Legs (${FULL_LEVEL_CATALOG.length})</div>
+      <div class="modal-section-lbl">Main Line Legs (${FULL_LEVEL_CATALOG.length})</div>
       <div class="log-runs-grid">${levelsHtml}</div>
-      <div class="modal-section-lbl" style="margin-top:10px;">Special Timetabled Services & Free Roam</div>
-      <div class="log-runs-grid">${runsHtml}</div>
-      <div class="modal-section-lbl" style="margin-top:10px;">Recorded Highland Moments & Mysteries (${save.discoveredMoments.length}/5)</div>
+      <div class="modal-section-lbl modal-section-spaced">Special Services (${specialRuns.length})</div>
+      <div class="log-runs-grid">${specialsHtml}</div>
+      ${freeHtml ? `<div class="modal-section-lbl modal-section-spaced">Free Roam</div><div class="log-runs-grid">${freeHtml}</div>` : ''}
+      <div class="modal-section-lbl modal-section-spaced">Recorded Highland Moments &amp; Mysteries (${save.discoveredMoments.length}/5)</div>
       <ul class="log-entries">${entriesHtml}</ul>
     `;
 

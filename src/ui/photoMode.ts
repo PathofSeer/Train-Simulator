@@ -64,7 +64,7 @@ export class PhotoModeOverlay {
           </div>
         </div>
       </div>
-      <div id="photo-toolbar" class="panel">
+      <div id="photo-toolbar" class="glass-pill">
         <button id="pm-frame-toggle" class="brass-btn active" type="button">Postcard Frame</button>
         <label class="pm-sepia-wrap">
           <span>Film Grade</span>
