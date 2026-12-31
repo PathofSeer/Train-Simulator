@@ -38,11 +38,7 @@ export interface HudCallbacks {
   onCameraChange(mode: CameraMode): void;
   onCameraCycle(): void;
   onCabLeanToggle(): void;
-  onPhotoModeToggle(): void;
-  onLogbookToggle(): void;
-  onDepotToggle(): void;
-  onMapToggle(): void;
-  onAccessToggle(): void;
+  onPauseMenuToggle(): void;
   onTriggerMoment(id: MomentId): void;
   onTimePreset(preset: TimeOfDayPreset): void;
   onSeasonChange(season: SeasonId): void;
@@ -52,11 +48,9 @@ export interface HudCallbacks {
   onJumpToS(s: number, suggestedCam?: CameraMode): void;
   onScrubS(s: number): void;
   onQualityChange(tier: QualityTierId): void;
-  onModeToggle(): void;
   onEasyLever(val: number): void;
   onThrottle(val: number): void;
   onSetBackToggle(): void;
-  onLevelRetry(): void;
   onShedRepair(): void;
   onRegulator(val: number): void;
   onReverser(val: number): void;
@@ -177,12 +171,9 @@ export class DrivingHud implements Disposable {
   private hzComfortFill: HTMLElement;
 
   private hudPounds: HTMLElement;
-  private btnMode: HTMLButtonElement;
   private btnCamCycle: HTMLButtonElement;
   private btnCabView: HTMLButtonElement;
-  private btnMobileMenu: HTMLButtonElement;
-  private topSecondaryWrap: HTMLElement;
-  private btnLevelRetry: HTMLButtonElement;
+  private btnPauseMenu: HTMLButtonElement;
   private btnShedRepair: HTMLButtonElement;
 
   private onboardingHint: HTMLElement;
@@ -230,8 +221,6 @@ export class DrivingHud implements Disposable {
   private lastSandersOn = false;
   private proSteamOn = false;
 
-  private readonly onWindowPointerDown: (e: PointerEvent) => void;
-
   constructor(
     root: HTMLElement,
     totalLength: number,
@@ -255,7 +244,7 @@ export class DrivingHud implements Disposable {
           <svg id="hz-ribbon-svg" viewBox="0 0 220 26" aria-label="Upcoming 1.5 km line ribbon"></svg>
           <span class="hz-sig">
             <span id="hz-sig-dot" class="sig-dot green"></span>
-            <span id="hz-sig-text">CLR</span>
+            <span id="hz-sig-text">Clear</span>
           </span>
         </div>
         <div class="hz-right">
@@ -269,23 +258,13 @@ export class DrivingHud implements Disposable {
         </div>
       </div>
 
-      <div id="top-right-bar">
+      <div id="top-right-chrome">
         <span id="hud-pounds" class="glass-badge" data-tip="Railway Pounds balance">£100</span>
-        <button id="btn-mode-toggle" class="brass-btn compact" type="button" data-tip="Cycle Modern Core / Pro Steam + Callum / Pro Steam Manual">Core</button>
-        <button id="btn-level-retry" class="brass-btn compact hidden" type="button" data-tip="Restart current level cleanly">Retry</button>
         <button id="btn-shed-repair" class="brass-btn danger compact hidden" type="button" data-tip="Call shed fitters to replace melted fusible plug">Repair</button>
         <button id="btn-cam-cycle" class="brass-btn compact" type="button" data-tip="Cycle Camera (1–5)">Cab</button>
         <button id="btn-cab-view" class="brass-btn compact" type="button" aria-pressed="false" data-tip="Switch inside 3D cab footplate (1)">Inside</button>
-        <button id="btn-mobile-menu" class="brass-btn compact" type="button" aria-label="More options" aria-expanded="false" aria-controls="top-secondary-wrap"><svg class="hud-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg></button>
-        <div id="top-secondary-wrap">
-          <button id="btn-logbook" class="brass-btn compact" type="button" data-tip="1936 Driver's Logbook & Career Runs (L)">Log</button>
-          <button id="btn-depot" class="brass-btn compact" type="button" data-tip="Locomotive Depot (D)">Depot</button>
-          <button id="btn-map" class="brass-btn compact" type="button" data-tip="20 km Route Map (M)">Map</button>
-          <button id="btn-access" class="brass-btn compact" type="button" aria-label="Settings & Pro Steam" data-tip="Settings & Pro Steam"><svg class="hud-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg></button>
-          <button id="btn-photo" class="brass-btn compact" type="button" aria-label="Photo Mode" data-tip="Photo Mode (P)"><svg class="hud-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></button>
-          <button id="btn-dev-toggle" class="brass-btn compact${devMode ? '' : ' hidden'}" type="button" data-tip="Inspect drawer">Inspect</button>
-          <button id="btn-fullscreen" class="brass-btn compact" type="button" aria-label="Toggle Fullscreen" data-tip="Toggle Fullscreen"><svg class="hud-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg></button>
-        </div>
+        <button id="btn-dev-toggle" class="brass-btn compact${devMode ? '' : ' hidden'}" type="button" data-tip="Inspect drawer">Inspect</button>
+        <button id="btn-pause-menu" class="brass-btn compact" type="button" aria-label="Operations & Pause Menu" data-tip="Operations & Pause Hub (Esc)"><svg class="hud-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg><span class="key-badge">Esc</span></button>
       </div>
 
       <div id="banner-stack">
@@ -407,12 +386,9 @@ export class DrivingHud implements Disposable {
     this.hzComfortFill = root.querySelector('#hz-comfort-fill')!;
 
     this.hudPounds = root.querySelector('#hud-pounds')!;
-    this.btnMode = root.querySelector('#btn-mode-toggle')!;
     this.btnCamCycle = root.querySelector('#btn-cam-cycle')!;
     this.btnCabView = root.querySelector('#btn-cab-view')!;
-    this.btnMobileMenu = root.querySelector('#btn-mobile-menu')!;
-    this.topSecondaryWrap = root.querySelector('#top-secondary-wrap')!;
-    this.btnLevelRetry = root.querySelector('#btn-level-retry')!;
+    this.btnPauseMenu = root.querySelector('#btn-pause-menu')!;
     this.btnShedRepair = root.querySelector('#btn-shed-repair')!;
 
     this.onboardingHint = root.querySelector('#onboarding-hint')!;
@@ -487,17 +463,7 @@ export class DrivingHud implements Disposable {
       btnDev.remove();
     }
 
-    const closeMobileMenu = () => {
-      this.topSecondaryWrap.classList.remove('open');
-      this.btnMobileMenu.setAttribute('aria-expanded', 'false');
-    };
-    this.onWindowPointerDown = (e: PointerEvent) => {
-      if (!this.topSecondaryWrap.contains(e.target as Node) && e.target !== this.btnMobileMenu) {
-        closeMobileMenu();
-      }
-    };
-
-    this.bindEvents(closeMobileMenu);
+    this.bindEvents();
     this.setModeVisual(initialMode);
   }
 
@@ -522,43 +488,12 @@ export class DrivingHud implements Disposable {
     btn.addEventListener('lostpointercapture', end);
   }
 
-  private bindEvents(closeMobileMenu: () => void): void {
-    this.btnMode.addEventListener('click', () => this.callbacks.onModeToggle());
-
-    const btnFs = this.root.querySelector('#btn-fullscreen') as HTMLButtonElement;
-    if (!document.documentElement.requestFullscreen) {
-      btnFs.style.display = 'none';
-    } else {
-      btnFs.addEventListener('click', () => {
-        if (!document.fullscreenElement) {
-          document.documentElement.requestFullscreen().catch(() => { /* ignore */ });
-        } else {
-          document.exitFullscreen().catch(() => { /* ignore */ });
-        }
-      });
-    }
-
-    this.btnMobileMenu.addEventListener('click', (e) => {
+  private bindEvents(): void {
+    this.btnPauseMenu.addEventListener('pointerdown', (e) => e.stopPropagation());
+    this.btnPauseMenu.addEventListener('click', (e) => {
       e.stopPropagation();
-      const willOpen = !this.topSecondaryWrap.classList.contains('open');
-      this.topSecondaryWrap.classList.toggle('open', willOpen);
-      this.btnMobileMenu.setAttribute('aria-expanded', String(willOpen));
+      this.callbacks.onPauseMenuToggle();
     });
-    this.topSecondaryWrap.addEventListener('click', closeMobileMenu);
-    window.addEventListener('pointerdown', this.onWindowPointerDown);
-
-    const bindMenuBtn = (sel: string, cb: () => void) => {
-      this.root.querySelector(sel)!.addEventListener('click', (e) => {
-        e.stopPropagation();
-        cb();
-        closeMobileMenu();
-      });
-    };
-    bindMenuBtn('#btn-logbook', () => this.callbacks.onLogbookToggle());
-    bindMenuBtn('#btn-depot', () => this.callbacks.onDepotToggle());
-    bindMenuBtn('#btn-map', () => this.callbacks.onMapToggle());
-    bindMenuBtn('#btn-access', () => this.callbacks.onAccessToggle());
-    bindMenuBtn('#btn-photo', () => this.callbacks.onPhotoModeToggle());
 
     this.btnCamCycle.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -587,7 +522,6 @@ export class DrivingHud implements Disposable {
     this.btnWater.addEventListener('click', (e) => { e.stopPropagation(); this.callbacks.onInjectorToggle(); });
     this.btnSetBack.addEventListener('click', (e) => { e.stopPropagation(); this.callbacks.onSetBackToggle(); });
     this.btnEmergency.addEventListener('click', (e) => { e.stopPropagation(); this.callbacks.onEmergency(); });
-    this.btnLevelRetry.addEventListener('click', (e) => { e.stopPropagation(); this.callbacks.onLevelRetry(); });
     this.btnShedRepair.addEventListener('click', (e) => { e.stopPropagation(); this.callbacks.onShedRepair(); });
     this.bindPointerHold(this.btnWhistle, (down) => this.callbacks.onWhistle(down));
 
@@ -650,17 +584,8 @@ export class DrivingHud implements Disposable {
     this.proArcsWrap.classList.toggle('hidden', !on);
   }
 
-  public setModeVisual(mode: ControlMode, firemanMode: FiremanMode = 'advisory'): void {
-    const isPro = this.proSteamOn || (mode === 'driver' && firemanMode === 'assisting' && this.proSteamOn);
-    const label = !this.proSteamOn
-      ? 'Core'
-      : firemanMode === 'assisting'
-        ? 'Pro+AI'
-        : firemanMode === 'off'
-          ? 'Pro NoAI'
-          : 'Pro';
-    setText(this.btnMode, label);
-    this.btnMode.classList.toggle('active', isPro);
+  public setModeVisual(_mode: ControlMode, _firemanMode: FiremanMode = 'advisory'): void {
+    this.proArcsWrap.classList.toggle('hidden', !this.proSteamOn);
   }
 
   public setActiveCamera(mode: CameraMode): void {
@@ -698,9 +623,13 @@ export class DrivingHud implements Disposable {
 
     // Top-center Line Horizon Bar
     setText(this.hzStation, ops.nextStation.name);
-    const distStr = formatSignedStationDistance(ops.signedDistanceToStationM);
+    const distStr = lvl?.showApproachCountdown && !lvl.finished
+      ? (lvl.signedDistToFinishM < -0.5
+          ? `${Math.round(-lvl.signedDistToFinishM)} m PAST`
+          : `${Math.round(Math.max(0, lvl.signedDistToFinishM))} m to STOP`)
+      : formatSignedStationDistance(ops.signedDistanceToStationM);
     setText(this.hzDist, distStr);
-    this.hzDist.classList.toggle('late', ops.overshootM > 0.5);
+    this.hzDist.classList.toggle('late', ops.overshootM > 0.5 || Boolean(lvl?.showApproachCountdown && lvl.signedDistToFinishM < -0.5));
 
     const dueSec = lvl ? lvl.bookedTimeSec - lvl.elapsedSec : ops.countdownSec;
     setText(this.hzTime, formatMMSS(dueSec));
@@ -739,23 +668,22 @@ export class DrivingHud implements Disposable {
 
     if (ops.upcomingSignal) {
       setClassName(this.hzSigDot, `sig-dot ${ops.upcomingSignal.aspect}`);
-      const cb = this.colorblindSignals
-        ? (ops.upcomingSignal.aspect === 'green' ? 'CLR' : ops.upcomingSignal.aspect === 'yellow' ? 'CAU' : 'STP')
-        : (ops.upcomingSignal.aspect === 'green' ? 'CLR' : ops.upcomingSignal.aspect === 'yellow' ? 'CAU' : 'STP');
+      const sigName = this.colorblindSignals
+        ? (ops.upcomingSignal.aspect === 'green' ? '[CLR]' : ops.upcomingSignal.aspect === 'yellow' ? '[CAU]' : '[STP]')
+        : (ops.upcomingSignal.aspect === 'green' ? 'Clear' : ops.upcomingSignal.aspect === 'yellow' ? 'Caution' : 'Stop');
       const lbl = ops.upcomingSignal.aspect === 'red' && ops.upcomingSignal.waitingSec > 0.1
-        ? `${cb} ${(4 - ops.upcomingSignal.waitingSec).toFixed(0)}s`
-        : `${cb} ${Math.round(ops.upcomingSignal.distanceM)}m`;
+        ? `${sigName} ${(4 - ops.upcomingSignal.waitingSec).toFixed(0)}s`
+        : `${sigName} ${Math.round(ops.upcomingSignal.distanceM)}m`;
       setText(this.hzSigText, lbl);
     } else {
       setClassName(this.hzSigDot, 'sig-dot green');
-      setText(this.hzSigText, 'CLR');
+      setText(this.hzSigText, this.colorblindSignals ? '[CLR]' : 'Clear');
     }
 
     updateHorizonRibbon(this.hzRibbon, d.gradientAhead, d.horizonMarkers, lvl?.pbGhostDistAheadM);
 
     // Top-right balance & contextual buttons
     setText(this.hudPounds, `£${ops.pounds}`);
-    this.btnLevelRetry.classList.toggle('hidden', !lvl);
     this.btnShedRepair.classList.toggle('hidden', Boolean(lvl) || !p.fusiblePlugBlown);
 
     // Banners
@@ -930,7 +858,6 @@ export class DrivingHud implements Disposable {
   }
 
   public dispose(): void {
-    window.removeEventListener('pointerdown', this.onWindowPointerDown);
     if (this.tipTimer !== null) window.clearTimeout(this.tipTimer);
     if (this.callumTimer !== null) window.clearTimeout(this.callumTimer);
     if (this.capTimer !== null) window.clearTimeout(this.capTimer);

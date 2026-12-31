@@ -29,6 +29,7 @@ import { DepotModal } from './ui/depot';
 import { RouteMapModal } from './ui/routeMap';
 import { AccessibilityModal } from './ui/accessibility';
 import { ResultsModal } from './ui/resultsModal';
+import { PauseMenu } from './ui/pauseMenu';
 import { CallumFireman } from './career/fireman';
 import { HighlandMoments, type MomentsCallbacks } from './career/moments';
 import { getFullLevelById, getNextFullLevel } from './game/levels/index';
@@ -172,6 +173,7 @@ class HighlandSteamApp implements GameLifecycle {
   private routeMap!: RouteMapModal;
   private accessibility!: AccessibilityModal;
   private resultsModal!: ResultsModal;
+  private pauseMenu!: PauseMenu;
   private momentCallbacks!: MomentsCallbacks;
   private pendingNextLevel: LevelDef | null = null;
 
@@ -390,7 +392,17 @@ class HighlandSteamApp implements GameLifecycle {
         if (!this.routeMap.isOpen) this.closeAllModals('map');
         this.routeMap.toggle();
       },
-      onCloseModals: () => this.closeAllModals(),
+      onCloseModals: () => {
+        if (this.titleCurtainOpen) return;
+        const subOpen = this.photoMode.isOpen
+          || this.logbook.isOpen
+          || this.depot.isOpen
+          || this.routeMap.isOpen
+          || this.accessibility.isOpen
+          || this.resultsModal.isOpen;
+        if (subOpen) this.closeAllModals();
+        else this.togglePauseMenu();
+      },
       onCabLeanToggle: (leaning) => {
         this.hud.setCabLeanOut(leaning);
         this.showCabLeanToast(leaning);
@@ -572,13 +584,27 @@ class HighlandSteamApp implements GameLifecycle {
     }
   }
 
-  private closeAllModals(except?: 'photo' | 'logbook' | 'depot' | 'map' | 'access' | 'results'): void {
+  private closeAllModals(except?: 'photo' | 'logbook' | 'depot' | 'map' | 'access' | 'results' | 'pause'): void {
     if (except !== 'photo' && this.photoMode.isOpen) this.photoMode.setOpen(false);
     if (except !== 'logbook' && this.logbook.isOpen) this.logbook.setOpen(false);
     if (except !== 'depot' && this.depot.isOpen) this.depot.setOpen(false);
     if (except !== 'map' && this.routeMap.isOpen) this.routeMap.setOpen(false);
     if (except !== 'access' && this.accessibility.isOpen) this.accessibility.setOpen(false);
     if (except !== 'results' && this.resultsModal.isOpen) this.resultsModal.setOpen(false);
+    if (except !== 'pause' && this.pauseMenu.isOpen) this.pauseMenu.setOpen(false);
+  }
+
+  private togglePauseMenu(): void {
+    if (this.titleCurtainOpen) return;
+    if (!this.pauseMenu.isOpen) {
+      this.closeAllModals('pause');
+      this.pauseMenu.setContext({
+        legTitle: this.session.activeLevelDef?.title ?? null,
+        pounds: this.operations.pounds,
+        proSteam: this.accessibility.settings.proSteam,
+      });
+    }
+    this.pauseMenu.toggle();
   }
 
   private syncPausedState(): void {
@@ -589,7 +615,8 @@ class HighlandSteamApp implements GameLifecycle {
       || this.depot.isOpen
       || this.resultsModal.isOpen
       || this.routeMap.isOpen
-      || this.accessibility.isOpen;
+      || this.accessibility.isOpen
+      || this.pauseMenu.isOpen;
     this.controls?.setPaused(this.isPaused);
     this.audio?.setPaused(this.isPaused);
   }
@@ -808,6 +835,37 @@ class HighlandSteamApp implements GameLifecycle {
       },
     });
 
+    this.pauseMenu = new PauseMenu(document.body, {
+      onResume: () => {},
+      onRestart: () => this.reset(),
+      onOpenLogbook: () => {
+        this.closeAllModals('logbook');
+        this.logbook.setFreeRoamConditions({
+          timePreset: this.atmosphere.state.timePreset,
+          season: this.atmosphere.state.season,
+          weather: this.weather.state.preset,
+        });
+        this.logbook.setOpen(true, this.session.careerSave, this.operations.pounds);
+      },
+      onOpenDepot: () => {
+        this.closeAllModals('depot');
+        this.depot.setOpen(true, this.session.careerSave, this.operations.pounds);
+      },
+      onOpenMap: () => {
+        this.closeAllModals('map');
+        this.routeMap.setOpen(true);
+      },
+      onOpenPhoto: () => {
+        this.closeAllModals('photo');
+        this.photoMode.setOpen(true);
+      },
+      onOpenSettings: () => {
+        this.closeAllModals('access');
+        this.accessibility.setOpen(true);
+      },
+      onTogglePause: syncPause,
+    });
+
     this.hud = new DrivingHud(
       document.getElementById('hud-root')!,
       this.route.totalLength,
@@ -823,33 +881,7 @@ class HighlandSteamApp implements GameLifecycle {
           this.setCameraMode(next);
         },
         onCabLeanToggle: () => this.toggleCabLeanOut(),
-        onPhotoModeToggle: () => {
-          if (!this.photoMode.isOpen) this.closeAllModals('photo');
-          this.photoMode.toggle();
-        },
-        onLogbookToggle: () => {
-          if (!this.logbook.isOpen) {
-            this.closeAllModals('logbook');
-            this.logbook.setFreeRoamConditions({
-              timePreset: this.atmosphere.state.timePreset,
-              season: this.atmosphere.state.season,
-              weather: this.weather.state.preset,
-            });
-          }
-          this.logbook.toggle(this.session.careerSave, this.operations.pounds);
-        },
-        onDepotToggle: () => {
-          if (!this.depot.isOpen) this.closeAllModals('depot');
-          this.depot.toggle(this.session.careerSave, this.operations.pounds);
-        },
-        onMapToggle: () => {
-          if (!this.routeMap.isOpen) this.closeAllModals('map');
-          this.routeMap.toggle();
-        },
-        onAccessToggle: () => {
-          if (!this.accessibility.isOpen) this.closeAllModals('access');
-          this.accessibility.toggle();
-        },
+        onPauseMenuToggle: () => this.togglePauseMenu(),
         onTriggerMoment: (id) => this.moments.triggerMoment(
           id,
           (s) => this.jumpToS(s),
@@ -868,7 +900,6 @@ class HighlandSteamApp implements GameLifecycle {
         onJumpToS: (s, cam) => this.jumpToS(s, cam),
         onScrubS: (s) => this.jumpToS(s),
         onQualityChange: (id) => this.applyQuality(id),
-        onModeToggle: () => this.cycleDrivingMode(),
         onEasyLever: (v) => {
           if (v > 0) this.controls.emergencyBrake = false;
           this.controls.easyLever = v;
@@ -888,7 +919,6 @@ class HighlandSteamApp implements GameLifecycle {
             this.operations.showToast('Set Back engaged (reverse capped at 10 MPH). Push Throttle to back up.', 'info', 3.5);
           }
         },
-        onLevelRetry: () => this.reset(),
         onShedRepair: () => {
           this.physics.repairFusiblePlug();
           this.audio?.reset(this.physics.state);
@@ -1740,6 +1770,7 @@ class HighlandSteamApp implements GameLifecycle {
     this.routeMap?.dispose();
     this.accessibility?.dispose();
     this.resultsModal?.dispose();
+    this.pauseMenu?.dispose();
     this.controls?.dispose();
     this.audio?.dispose();
     this.cab?.dispose();
