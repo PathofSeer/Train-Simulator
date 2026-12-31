@@ -21,6 +21,7 @@ export interface InputBinderDeps {
   onToggleDepot(): void;
   onToggleMap(): void;
   onCloseModals(): void;
+  onToggleMinimalHud?(): void;
   onCabQuickTap(id: CabControlId): void;
   onCabWhistleRelease(): void;
   onHoverTip(tip: string | null, x: number, y: number): void;
@@ -115,6 +116,7 @@ export class InputBinder implements Disposable {
     else if (e.code === 'KeyL') this.deps.onToggleLogbook();
     else if (e.code === 'KeyD' && this.deps.cameraRig.mode !== 'drone') this.deps.onToggleDepot();
     else if (e.code === 'KeyM') this.deps.onToggleMap();
+    else if (e.code === 'KeyU' && !e.repeat && !paused) this.deps.onToggleMinimalHud?.();
     else if (e.code === 'Escape') this.deps.onCloseModals();
   };
 

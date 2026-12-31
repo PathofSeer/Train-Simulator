@@ -403,6 +403,14 @@ class HighlandSteamApp implements GameLifecycle {
         if (subOpen) this.closeAllModals();
         else this.togglePauseMenu();
       },
+      onToggleMinimalHud: () => {
+        const on = this.hud.toggleMinimalMode();
+        this.operations.showToast(
+          on ? 'Minimal Cinema HUD — press U to restore' : 'Full HUD restored',
+          'info',
+          2.2,
+        );
+      },
       onCabLeanToggle: (leaning) => {
         this.hud.setCabLeanOut(leaning);
         this.showCabLeanToast(leaning);
@@ -1686,6 +1694,7 @@ class HighlandSteamApp implements GameLifecycle {
       level: this.session.lastLevelSnap,
       gradientAhead: this.session.getGradientAhead(this.physics.state.s, opsTel.nextStation.s),
       horizonMarkers,
+      isPaused: this.isPaused,
     });
   }
 
@@ -1759,6 +1768,7 @@ class HighlandSteamApp implements GameLifecycle {
     this.titleCurtainEl?.remove();
     this.titleCurtainEl = null;
     document.body.classList.remove('title-curtain-active');
+    document.body.classList.remove('hud-minimal');
     this.canvas.removeEventListener('webglcontextlost', this.onContextLost);
     this.canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
     this.devTools?.dispose();

@@ -99,6 +99,25 @@ export function computeMobileHudLayout(viewportW: number, viewportH: number): Mo
   };
 }
 
+export interface CruiseFadeInput {
+  absSpeedMPH: number;
+  idleSec: number;
+  isPaused: boolean;
+  pointerOverChrome: boolean;
+  hasActiveWarning: boolean;
+  hasActiveApproachOrPrompt: boolean;
+}
+
+/**
+ * Pure helper controlling top-right chrome dimming during steady open-line cruising.
+ */
+export function shouldCruiseAutoFade(input: CruiseFadeInput): boolean {
+  if (input.isPaused || input.pointerOverChrome || input.hasActiveWarning || input.hasActiveApproachOrPrompt) {
+    return false;
+  }
+  return input.absSpeedMPH > 8 && input.idleSec >= 3.5;
+}
+
 function polarToXY(cx: number, cy: number, r: number, deg: number): [number, number] {
   const rad = ((deg - 90) * Math.PI) / 180;
   return [cx + Math.cos(rad) * r, cy + Math.sin(rad) * r];

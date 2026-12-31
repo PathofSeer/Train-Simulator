@@ -1434,22 +1434,49 @@ body.title-curtain-active #hud-root {
 }
 .tc-secondary:hover { color: #fff4d4; }
 
+/* Phase 20.4 — Cruise Auto-Fade & Minimal Cinema HUD (U) */
+#top-right-chrome.cruise-faded { opacity: 0.36; }
+#top-right-chrome:hover,
+#top-right-chrome:focus-within { opacity: 1; }
+
+body.hud-minimal #horizon-bar,
+body.hud-minimal #top-right-chrome,
+body.hud-minimal #resource-rings,
+body.hud-minimal #pro-steam-arcs,
+body.hud-minimal #desk-faders,
+body.hud-minimal #touch-paddles,
+body.hud-minimal #action-chips,
+body.hud-minimal #prompt-banner,
+body.hud-minimal #onboarding-hint,
+body.hud-minimal #callum-card {
+  opacity: 0;
+  pointer-events: none;
+}
+body.hud-minimal #driving-cluster { right: calc(14px + var(--safe-right)); bottom: calc(12px + var(--safe-bottom)); transform: none; }
+body.hud-minimal #speed-arc-wrap { opacity: 1; pointer-events: auto; }
+
 body.acc-reduced-motion #title-curtain,
-body.acc-reduced-motion #hud-root { transition-duration: 0.01ms !important; }
+body.acc-reduced-motion #hud-root,
+body.acc-reduced-motion #top-right-chrome { transition-duration: 0.01ms !important; }
 
 @media (prefers-reduced-motion: reduce) {
-  #limit-plaque.overspeed,
+  #speed-arc-svg.is-overspeed .arc-danger,
+  #speed-arc-svg.is-overspeed .arc-speed,
+  #speed-arc-svg.is-overdrive .arc-redline,
+  .res-ring.is-warn,
+  .action-chip.water-alert,
   #onboarding-hint,
-  #comfort-fill.pulse,
-  #pill-fire.prime-fire,
+  #hz-comfort-fill.pulse,
   .ink-stamp-seal { animation: none; }
   #loading-overlay,
   #loading-fill,
   #title-curtain,
   #hud-root,
+  #top-right-chrome,
   .brass-btn,
+  .action-chip,
   .hud-banner,
-  .vital-fill,
+  .vfader-fill,
   .meter-fill { transition-duration: 0.01ms !important; }
 }
 

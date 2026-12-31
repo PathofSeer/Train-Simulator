@@ -156,47 +156,44 @@ export class AccessibilityModal {
         </div>
         <div id="acc-pane-controls" class="modal-scroll acc-pane hidden">
           <div class="ctrl-ref-card">
-            <div class="modal-section-lbl">Easy Mode (Keyboard)</div>
+            <div class="modal-section-lbl">Modern Core (5 Controls — Default)</div>
             <div class="ctrl-ref-grid">
-              <span><kbd>W</kbd> / <kbd>↑</kbd></span><span>Power forward</span>
-              <span><kbd>S</kbd> / <kbd>↓</kbd></span><span>Ease back / brake</span>
-              <span><kbd>Space</kbd> / <kbd>B</kbd></span><span>Apply / release brake</span>
-              <span><kbd>H</kbd> / <kbd>X</kbd></span><span>Whistle / Sanders</span>
-            </div>
-          </div>
-          <div class="ctrl-ref-card">
-            <div class="modal-section-lbl">Driver Mode (Keyboard)</div>
-            <div class="ctrl-ref-grid">
-              <span><kbd>W</kbd> / <kbd>S</kbd></span><span>Regulator (Throttle)</span>
-              <span><kbd>R</kbd> / <kbd>T</kbd></span><span>Reverser / Cutoff</span>
+              <span><kbd>W</kbd> / <kbd>S</kbd></span><span>Throttle up / down (hold <kbd>S</kbd> stopped to Set Back)</span>
+              <span><kbd>Shift+W</kbd></span><span>Redline Overdrive (+18% pull, +14 MPH, 1.65× burn)</span>
               <span><kbd>Space</kbd> / <kbd>B</kbd></span><span>Air Brake apply / release</span>
-              <span><kbd>Shift+E</kbd></span><span>Emergency Brake</span>
-              <span><kbd>C</kbd> / <kbd>V</kbd></span><span>Damper close / open</span>
-              <span><kbd>F</kbd> / <kbd>I</kbd></span><span>Shovel Coal / Injector</span>
-              <span><kbd>H</kbd> / <kbd>X</kbd></span><span>Whistle / Sanders</span>
+              <span><kbd>F</kbd> / <kbd>I</kbd></span><span>Stoke Coal / Water Injector (contextual)</span>
+              <span><kbd>X</kbd> / <kbd>H</kbd></span><span>Sand rails / Hold Whistle</span>
             </div>
           </div>
           <div class="ctrl-ref-card">
-            <div class="modal-section-lbl">Cameras, Cab &amp; Modals</div>
+            <div class="modal-section-lbl">Pro Steam Mode (Optional Setting)</div>
+            <div class="ctrl-ref-grid">
+              <span><kbd>R</kbd> / <kbd>T</kbd></span><span>Manual Reverser / Cutoff</span>
+              <span><kbd>C</kbd> / <kbd>V</kbd></span><span>Manual Firebox Damper close / open</span>
+              <span><kbd>Shift+E</kbd></span><span>Emergency Brake dump</span>
+            </div>
+          </div>
+          <div class="ctrl-ref-card">
+            <div class="modal-section-lbl">Cameras, Cinema HUD &amp; Hub</div>
             <div class="ctrl-ref-grid">
               <span><kbd>1</kbd>–<kbd>5</kbd></span><span>Cab, Chase, Side, Drone, Coach</span>
               <span><kbd>1</kbd> again</span><span>Toggle Inside Cab / Lean Out</span>
               <span>Drag</span><span>Look around &amp; pull 3D cab levers</span>
-              <span><kbd>L</kbd> / <kbd>D</kbd> / <kbd>M</kbd></span><span>Logbook / Depot / Route Map</span>
-              <span><kbd>P</kbd> / <kbd>Esc</kbd></span><span>Photo Mode / Close modal</span>
+              <span><kbd>U</kbd></span><span>Minimal Cinema HUD (Speed Arc + alerts only)</span>
+              <span><kbd>Esc</kbd></span><span>Operations &amp; Pause Hub / Close modal</span>
+              <span><kbd>L</kbd> / <kbd>D</kbd> / <kbd>M</kbd> / <kbd>P</kbd></span><span>Logbook / Depot / Map / Photo Mode</span>
             </div>
           </div>
           <div class="ctrl-ref-card">
             <div class="modal-section-lbl">Standard / Xbox Gamepad &amp; Touch</div>
             <div class="ctrl-ref-grid">
-              <span><kbd>Stick</kbd> / <kbd>RT</kbd></span><span>Power / Regulator</span>
-              <span><kbd>LT</kbd> / <kbd>LB</kbd></span><span>Brake apply / release (Driver)</span>
-              <span><kbd>D-Pad ↑↓</kbd></span><span>Reverser / Cutoff (Driver)</span>
-              <span><kbd>D-Pad ←→</kbd></span><span>Damper close / open (Driver)</span>
-              <span><kbd>A</kbd> / <kbd>RB</kbd></span><span>Hold Whistle / Sanders</span>
-              <span><kbd>X</kbd> / <kbd>B</kbd></span><span>Shovel Coal / Injector (Driver)</span>
-              <span><kbd>Y</kbd></span><span>Cycle Easy / Callum / Manual</span>
-              <span>Touch</span><span>Console sliders + Inside Cab button</span>
+              <span><kbd>Stick</kbd> / <kbd>RT</kbd></span><span>Throttle (full <kbd>RT</kbd> + <kbd>W</kbd>/Stick↑ = Redline)</span>
+              <span><kbd>LT</kbd> / <kbd>LB</kbd></span><span>Brake apply / release</span>
+              <span><kbd>D-Pad ↑↓←→</kbd></span><span>Cutoff &amp; Damper (Pro Steam)</span>
+              <span><kbd>A</kbd> / <kbd>RB</kbd></span><span>Hold Whistle / Sand</span>
+              <span><kbd>X</kbd> / <kbd>B</kbd></span><span>Stoke Coal / Water Injector</span>
+              <span><kbd>Y</kbd></span><span>Cycle Modern Core / Pro Steam</span>
+              <span>Touch</span><span>Edge vertical Throttle/Redline &amp; Brake paddles</span>
             </div>
           </div>
         </div>

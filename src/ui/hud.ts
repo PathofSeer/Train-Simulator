@@ -23,6 +23,7 @@ import {
   setInputValue,
   setText,
   setWidthPct,
+  shouldCruiseAutoFade,
   updateHorizonRibbon,
   updateProMicroArc,
   updateRadialRing,
@@ -97,6 +98,7 @@ export interface HudUpdateData {
   level: LevelHudSnapshot | null;
   gradientAhead: GradientStripSample[];
   horizonMarkers: HorizonMarker[];
+  isPaused?: boolean;
 }
 
 interface VerticalFaderHandle {
@@ -170,6 +172,7 @@ export class DrivingHud implements Disposable {
   private hzComfortLbl: HTMLElement;
   private hzComfortFill: HTMLElement;
 
+  private topRightChrome: HTMLElement;
   private hudPounds: HTMLElement;
   private btnCamCycle: HTMLButtonElement;
   private btnCabView: HTMLButtonElement;
@@ -220,6 +223,9 @@ export class DrivingHud implements Disposable {
   private visualCaptionsOn = false;
   private lastSandersOn = false;
   private proSteamOn = false;
+  private lastHudInteractionMs = performance.now();
+  private pointerOverChrome = false;
+  private minimalMode = false;
 
   constructor(
     root: HTMLElement,
@@ -385,6 +391,7 @@ export class DrivingHud implements Disposable {
     this.hzComfortLbl = root.querySelector('#hz-comfort-lbl')!;
     this.hzComfortFill = root.querySelector('#hz-comfort-fill')!;
 
+    this.topRightChrome = root.querySelector('#top-right-chrome')!;
     this.hudPounds = root.querySelector('#hud-pounds')!;
     this.btnCamCycle = root.querySelector('#btn-cam-cycle')!;
     this.btnCabView = root.querySelector('#btn-cab-view')!;
@@ -489,6 +496,17 @@ export class DrivingHud implements Disposable {
   }
 
   private bindEvents(): void {
+    const markInteract = () => { this.lastHudInteractionMs = performance.now(); };
+    this.root.addEventListener('pointerdown', markInteract, true);
+    this.root.addEventListener('focusin', markInteract);
+    this.topRightChrome.addEventListener('pointerenter', () => {
+      this.pointerOverChrome = true;
+      this.lastHudInteractionMs = performance.now();
+    });
+    this.topRightChrome.addEventListener('pointerleave', () => {
+      this.pointerOverChrome = false;
+    });
+
     this.btnPauseMenu.addEventListener('pointerdown', (e) => e.stopPropagation());
     this.btnPauseMenu.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -582,6 +600,16 @@ export class DrivingHud implements Disposable {
   public setProSteam(on: boolean): void {
     this.proSteamOn = on;
     this.proArcsWrap.classList.toggle('hidden', !on);
+  }
+
+  public setMinimalMode(on: boolean): void {
+    this.minimalMode = on;
+    document.body.classList.toggle('hud-minimal', on);
+  }
+
+  public toggleMinimalMode(): boolean {
+    this.setMinimalMode(!this.minimalMode);
+    return this.minimalMode;
   }
 
   public setModeVisual(_mode: ControlMode, _firemanMode: FiremanMode = 'advisory'): void {
@@ -845,6 +873,33 @@ export class DrivingHud implements Disposable {
     this.btnEmergency.classList.toggle('hidden', !d.proSteam && !d.emergencyBrake);
     this.btnEmergency.classList.toggle('active', d.emergencyBrake);
 
+    // Cruise auto-fade for top-right secondary chrome only (never dim Speed Arc or warnings)
+    const hasActiveWarning = ops.overspeeding
+      || p.slipActive
+      || p.lowWaterWarn
+      || p.criticalWater
+      || p.waterGlassPct < 20
+      || p.lowAirWarn
+      || p.fusiblePlugBlown
+      || p.dryCrownSec > 0.25
+      || d.emergencyBrake
+      || p.overdriveActive
+      || d.overdrive;
+    const hasActiveApproachOrPrompt = Boolean(
+      (lvl && !lvl.finished && (lvl.showApproachCountdown || lvl.activePrompt || lvl.mailApproach))
+      || ops.boardingActive
+      || ops.toast,
+    );
+    const fadeChrome = shouldCruiseAutoFade({
+      absSpeedMPH: p.absSpeedMPH,
+      idleSec: (performance.now() - this.lastHudInteractionMs) / 1000,
+      isPaused: Boolean(d.isPaused),
+      pointerOverChrome: this.pointerOverChrome,
+      hasActiveWarning,
+      hasActiveApproachOrPrompt,
+    });
+    this.topRightChrome.classList.toggle('cruise-faded', fadeChrome);
+
     if (this.devDrawer) {
       this.devDrawer.update({
         s: p.s,
@@ -858,6 +913,7 @@ export class DrivingHud implements Disposable {
   }
 
   public dispose(): void {
+    document.body.classList.remove('hud-minimal');
     if (this.tipTimer !== null) window.clearTimeout(this.tipTimer);
     if (this.callumTimer !== null) window.clearTimeout(this.callumTimer);
     if (this.capTimer !== null) window.clearTimeout(this.capTimer);
