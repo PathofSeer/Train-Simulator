@@ -6,13 +6,9 @@ import {
   detectIsMobile,
   type QualityTierId,
 } from './config/quality';
-import { buildRoute, createRouteSample, type BiomeId, type RouteData } from './world/routeData';
-import { snapShadowTargetToTexelGrid } from './world/shadowSnap';
-import { disposeWorldTextures, loadWorldTextures, type WorldTextures } from './world/textures';
-import { createTerrainSystem, type TerrainSystem } from './world/terrain';
-import { buildTrackSystem, type TrackSystem } from './world/track';
-import { buildStructures, type StructuresSystem } from './world/structures';
-import { buildVegetationAndLineFurniture, type VegetationSystem } from './world/vegetation';
+import { createRouteSample } from './world/routeData';
+import { BIOME_LABELS, WorldManager } from './world/worldManager';
+import type { WorldTextures } from './world/textures';
 import { RailwayOperations } from './world/operations';
 import { collectHorizonMarkers } from './world/operationsLogic';
 import { buildLocomotive, type LocomotiveRig } from './train/locomotive';
@@ -35,82 +31,17 @@ import { HighlandMoments, type MomentsCallbacks } from './career/moments';
 import { getFullLevelById, getNextFullLevel } from './game/levels/index';
 import type { LevelDef } from './game/levelTypes';
 import type { CareerRunDef, LocoSpec, UpgradeLevels } from './career/runs';
-import { createAtmosphereSystem, type AtmosphereSystem } from './world/atmosphere';
-import { WeatherSystem } from './world/weather';
-import { clamp, expLerpFactor, lerp, lerpWrapped, wrapMod } from './world/noise';
+import { clamp, lerp, lerpWrapped, wrapMod } from './world/noise';
 import { formatMMSS } from './core/time';
+import { EventBus, type GameEvents } from './core/events';
 import type { GameLifecycle } from './core/lifecycle';
 import { CAM_ORDER, CameraRig } from './app/cameraRig';
 import { InputBinder } from './app/inputBinder';
 import { GameSession } from './app/session';
 import { DevTools } from './app/devTools';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-
-const FilmGradeShader = {
-  uniforms: {
-    tDiffuse: { value: null },
-    uTime: { value: 0 },
-    uVignette: { value: 0.16 },
-    uSplitTone: { value: 0.08 },
-    uGrain: { value: 0.018 },
-  },
-  vertexShader: /* glsl */ `
-    varying vec2 vUv;
-    void main() {
-      vUv = uv;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }
-  `,
-  fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse;
-    uniform float uTime;
-    uniform float uVignette;
-    uniform float uSplitTone;
-    uniform float uGrain;
-    varying vec2 vUv;
-
-    void main() {
-      vec4 tex = texture2D(tDiffuse, vUv);
-      vec3 col = tex.rgb;
-      float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-
-      // Subtle 1936 travel-poster split-toning (cool slate shadows + warm cream highlights)
-      vec3 shadowTint = vec3(0.86, 0.90, 1.06);
-      vec3 hiTint = vec3(1.05, 1.01, 0.92);
-      float toneMix = smoothstep(0.2, 0.75, luma);
-      col = mix(col, col * mix(shadowTint, hiTint, toneMix), uSplitTone);
-
-      // Subtle warm dark espresso vignette
-      vec2 d = (vUv - 0.5) * vec2(1.15, 1.0);
-      float vig = smoothstep(0.32, 0.88, dot(d, d) * 1.85);
-      col = mix(col, col * vec3(0.28, 0.19, 0.14), vig * uVignette);
-
-      // Ultra-fine animated monochrome film grain (zeroed when reducedMotion is enabled)
-      if (uGrain > 0.0001) {
-        float grain = fract(sin(dot(vUv * vec2(1280.0, 720.0) + fract(uTime * 17.3) * 137.0, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
-        col += grain * uGrain;
-      }
-
-      gl_FragColor = vec4(clamp(col, 0.0, 1.0), tex.a);
-    }
-  `,
-};
 
 const FIXED_DT = 1 / 60;
 const MAX_PHYSICS_SUBSTEPS = 6;
-
-const BIOME_LABELS: Record<BiomeId, string> = {
-  loch_shore: 'Loch Shore',
-  pine_forest: 'Pine Forest',
-  peat_moor: 'Peat Moor',
-  spiral_tunnel: 'Spiral Rock Tunnel',
-  snow_summit: 'Snowy Summit',
-  harbour: 'Fishing Harbour',
-};
 
 function setLoading(text: string, pct: number): void {
   const s = document.getElementById('loading-status');
@@ -130,27 +61,18 @@ class HighlandSteamApp implements GameLifecycle {
   private qualityId: QualityTierId;
   private quality: (typeof QUALITY_PRESETS)[QualityTierId];
 
-  private renderer!: THREE.WebGLRenderer;
-  private composer: EffectComposer | null = null;
-  private composerRT: THREE.WebGLRenderTarget | null = null;
-  private bloomPass: UnrealBloomPass | null = null;
-  private filmGradePass: ShaderPass | null = null;
-  private postTime = 0;
-  private scene!: THREE.Scene;
-  private fogColor = new THREE.Color(0xd6c4ba);
-  private camera!: THREE.PerspectiveCamera;
-  private hemi!: THREE.HemisphereLight;
-  private sun!: THREE.DirectionalLight;
-  private fill!: THREE.DirectionalLight;
+  private readonly bus = new EventBus<GameEvents>();
+  private readonly world = new WorldManager();
 
-  private route!: RouteData;
-  private atmosphere!: AtmosphereSystem;
-  private weather!: WeatherSystem;
-  private terrain!: TerrainSystem;
-  private track!: TrackSystem;
-  private structures!: StructuresSystem;
+  private renderer!: THREE.WebGLRenderer;
+  private scene!: THREE.Scene;
+  private camera!: THREE.PerspectiveCamera;
+
+  private get route() { return this.world.route; }
+  private get atmosphere() { return this.world.atmosphere; }
+  private get weather() { return this.world.weather; }
+
   private operations!: RailwayOperations;
-  private vegetation!: VegetationSystem;
   private loco!: LocomotiveRig;
   private cab!: InteractiveCab;
   private consist!: ArticulatedConsist;
@@ -177,10 +99,8 @@ class HighlandSteamApp implements GameLifecycle {
   private momentCallbacks!: MomentsCallbacks;
   private pendingNextLevel: LevelDef | null = null;
 
-  private textures: WorldTextures | null = null;
   private contextLost = false;
   private cabWhistlePull = 0;
-  private tunnelLightBlend = 0;
   private isPaused = false;
   private reducedMotion = false;
   private physicsAccum = 0;
@@ -204,13 +124,10 @@ class HighlandSteamApp implements GameLifecycle {
   private readonly clock = new THREE.Clock();
   private readonly basisMat = new THREE.Matrix4();
   private readonly tmpNegTan = new THREE.Vector3();
-  private readonly tmpFogColor = new THREE.Color();
   private readonly tmpToCam = new THREE.Vector3();
   private readonly locoVelWorld = new THREE.Vector3();
-  private readonly snappedShadowTarget = new THREE.Vector3();
   private readonly scratchSpPre = createRouteSample();
   private readonly scratchRenderSp = createRouteSample();
-  private readonly scratchShadowSp = createRouteSample();
 
   private fpsFrames = 0;
   private lastFpsTime = performance.now();
@@ -247,53 +164,10 @@ class HighlandSteamApp implements GameLifecycle {
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.FogExp2(this.fogColor, this.quality.fogDensity);
-    this.scene.background = this.fogColor;
-    this.scene.environmentIntensity = 0.72;
-
     this.camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.18, this.quality.cameraFar);
-    this.setupComposer();
 
-    setLoading('Loading verified local PBR textures…', 16);
-    const textures = await loadWorldTextures(this.renderer);
-    this.textures = textures;
-
-    setLoading('Computing 20.4 km spline, banking & spiral tunnel…', 30);
-    this.route = buildRoute();
-
-    this.atmosphere = createAtmosphereSystem(textures.softSprite, this.isMobile ? 8 : 14);
-    this.weather = new WeatherSystem(this.qualityId, textures.softSprite);
-    this.scene.add(this.atmosphere.skyDome, this.atmosphere.sunShafts, this.weather.group);
-
-    this.hemi = new THREE.HemisphereLight(0xadc2dc, 0x5c4c42, 1.05);
-    this.sun = new THREE.DirectionalLight(0xffd2a1, 1.55);
-    this.sun.position.copy(this.atmosphere.state.sunDir).multiplyScalar(180);
-    this.sun.castShadow = this.renderer.shadowMap.enabled;
-    this.sun.shadow.mapSize.set(1024, 1024);
-    this.sun.shadow.camera.near = 40;
-    this.sun.shadow.camera.far = 420;
-    this.sun.shadow.bias = -0.0005;
-    this.sun.shadow.normalBias = 0.03;
-    const shD = this.qualityId === 'high' ? 54 : 48;
-    this.sun.shadow.camera.left = -shD;
-    this.sun.shadow.camera.right = shD;
-    this.sun.shadow.camera.top = shD;
-    this.sun.shadow.camera.bottom = -shD;
-    this.fill = new THREE.DirectionalLight(0x9ac0e0, 0.62);
-    this.fill.position.set(-800, 460, 950);
-    this.scene.add(this.hemi, this.sun, this.sun.target, this.fill);
-
-    setLoading('Sculpting chunked Highland biome terrain…', 46);
-    this.terrain = createTerrainSystem(this.route, textures, this.atmosphere.state.sunDir, this.quality);
-    this.scene.add(this.terrain.group);
-
-    setLoading('Laying 20.4 km banked rails, sleepers & sidings…', 60);
-    this.track = buildTrackSystem(this.route, textures);
-    this.scene.add(this.track.group);
-
-    setLoading('Raising stone viaducts, spiral tunnel & fishing harbour…', 72);
-    this.structures = buildStructures(this.route, textures);
-    this.scene.add(this.structures.group);
+    await this.world.init(this.renderer, this.scene, this.camera, this.qualityId, this.isMobile, setLoading);
+    const textures = this.world.textures!;
 
     setLoading('Erecting semaphores, speed boards & stopping zones…', 82);
     this.session = new GameSession(this.route);
@@ -302,10 +176,6 @@ class HighlandSteamApp implements GameLifecycle {
       save: (d) => this.session.syncOperationsSaveData(d),
     });
     this.scene.add(this.operations.group);
-
-    setLoading('Planting Scots pine forests & telegraph lines…', 88);
-    this.vegetation = buildVegetationAndLineFurniture(this.route, this.quality);
-    this.scene.add(this.vegetation.group);
 
     setLoading('Assembling Highland No. 42, valve gear, cab & carriages…', 94);
     this.loco = buildLocomotive(textures);
@@ -425,7 +295,7 @@ class HighlandSteamApp implements GameLifecycle {
       onHoverControl: (id) => this.cab.setHoveredControl(id),
       isPaused: () => this.isPaused,
       isLookAllowedWhenPaused: () => this.photoMode.isOpen,
-      onResize: (w, h) => this.resizeComposer(w, h),
+      onResize: (w, h) => this.world.handleResize(w, h, this.renderer),
     });
 
     this.devTools = new DevTools({
@@ -447,10 +317,7 @@ class HighlandSteamApp implements GameLifecycle {
 
     // Warm initial chunks around Braehead Halt before dismissing loader
     const startSmp = this.route.sampleAtS(startS);
-    this.terrain.update(startSmp.pos, 0, this.quality);
-    this.track.update(startSmp.pos);
-    this.vegetation.update(startSmp.pos);
-    this.structures.update(startSmp.pos);
+    this.world.warmAround(startSmp.pos, startSmp.inTunnel, false);
     setLoading('Highland No. 42 steaming — all aboard!', 100);
     this.loaderTimer = window.setTimeout(() => {
       document.getElementById('loading-overlay')?.classList.add('hidden');
@@ -459,7 +326,7 @@ class HighlandSteamApp implements GameLifecycle {
     this.rafId = requestAnimationFrame(this.loop);
   }
 
-  private initControlsAndCab(textures: Awaited<ReturnType<typeof loadWorldTextures>>): void {
+  private initControlsAndCab(textures: WorldTextures): void {
     this.cab = buildInteractiveCab(textures, {
       onRegulator: (v) => {
         if (this.controls.mode === 'easy') {
@@ -1073,91 +940,11 @@ class HighlandSteamApp implements GameLifecycle {
     this.showCabLeanToast(leaning);
   }
 
-  private disposeComposer(): void {
-    this.bloomPass?.dispose();
-    this.filmGradePass?.dispose();
-    this.composer?.dispose();
-    this.composerRT?.dispose();
-    this.bloomPass = null;
-    this.filmGradePass = null;
-    this.composer = null;
-    this.composerRT = null;
-  }
-
-  private setupComposer(): void {
-    this.disposeComposer();
-    if (this.qualityId !== 'high' && this.qualityId !== 'medium') return;
-    if (!this.renderer || !this.scene || !this.camera) return;
-
-    const w = Math.max(1, window.innerWidth);
-    const h = Math.max(1, window.innerHeight);
-    const pr = this.renderer.getPixelRatio();
-    const rw = Math.max(1, Math.floor(w * pr));
-    const rh = Math.max(1, Math.floor(h * pr));
-    const wantSamples = this.quality.antialias && this.renderer.capabilities.isWebGL2 ? 4 : 0;
-
-    let rt: THREE.WebGLRenderTarget;
-    try {
-      rt = new THREE.WebGLRenderTarget(rw, rh, {
-        type: THREE.HalfFloatType,
-        samples: wantSamples,
-      });
-    } catch {
-      rt = new THREE.WebGLRenderTarget(rw, rh, {
-        type: THREE.HalfFloatType,
-        samples: 0,
-      });
-    }
-
-    const composer = new EffectComposer(this.renderer, rt);
-    composer.setPixelRatio(pr);
-    composer.setSize(w, h);
-    composer.addPass(new RenderPass(this.scene, this.camera));
-
-    const bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.34, 0.42, 0.86);
-    composer.addPass(bloomPass);
-    composer.addPass(new OutputPass());
-
-    const filmGradePass = new ShaderPass(FilmGradeShader);
-    composer.addPass(filmGradePass);
-
-    this.composerRT = rt;
-    this.composer = composer;
-    this.bloomPass = bloomPass;
-    this.filmGradePass = filmGradePass;
-  }
-
-  private resizeComposer(width: number, height: number): void {
-    if (!this.composer) return;
-    const w = Math.max(1, width);
-    const h = Math.max(1, height);
-    const pr = this.renderer.getPixelRatio();
-    this.composer.setPixelRatio(pr);
-    this.composer.setSize(w, h);
-    this.bloomPass?.setSize(w, h);
-  }
-
   private applyQuality(id: QualityTierId): void {
     this.qualityId = id;
     this.quality = QUALITY_PRESETS[id];
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.quality.maxPixelRatio));
-    const useShadows = id === 'high' || id === 'medium';
-    this.renderer.shadowMap.enabled = useShadows;
-    this.sun.castShadow = useShadows;
-    const shD = id === 'high' ? 54 : 48;
-    this.sun.shadow.camera.left = -shD;
-    this.sun.shadow.camera.right = shD;
-    this.sun.shadow.camera.top = shD;
-    this.sun.shadow.camera.bottom = -shD;
-    this.sun.shadow.camera.updateProjectionMatrix();
-    this.camera.far = this.quality.cameraFar;
-    this.camera.updateProjectionMatrix();
-    const fog = this.scene.fog as THREE.FogExp2;
-    fog.density = this.quality.fogDensity;
-    this.terrain.setFog(this.fogColor, this.quality.fogDensity);
+    this.world.applyQuality(id, this.renderer, this.scene, this.camera);
     this.steam.setQuality(id);
-    this.weather.setQuality(id);
-    this.setupComposer();
   }
 
   private syncPrevRenderPose(): void {
@@ -1252,12 +1039,8 @@ class HighlandSteamApp implements GameLifecycle {
     this.operations.setTargetStationByIndex(bestIdx, wrapped, !opts?.isLegStart);
 
     const sp = this.route.sampleAtS(wrapped);
-    this.tunnelLightBlend = sp.inTunnel && this.cameraRig.mode !== 'drone' ? 1 : 0;
     const focus = this.cameraRig.mode === 'drone' ? this.cameraRig.dronePos : sp.pos;
-    this.terrain.update(focus, 0, this.quality);
-    this.track.update(focus);
-    this.vegetation.update(focus);
-    this.structures.update(focus);
+    this.world.warmAround(focus, sp.inTunnel, this.cameraRig.mode === 'drone');
   }
 
   private startLevel(level: LevelDef, opts?: { silent?: boolean }): void {
@@ -1301,11 +1084,7 @@ class HighlandSteamApp implements GameLifecycle {
     this.moments.configureForLevel(level.events.map((e) => ({ id: e.id, s: e.s })));
     this.setCameraMode('cab');
     const sp = this.route.sampleAtS(runner.startS);
-    this.tunnelLightBlend = sp.inTunnel ? 1 : 0;
-    this.terrain.update(sp.pos, 0, this.quality);
-    this.track.update(sp.pos);
-    this.vegetation.update(sp.pos);
-    this.structures.update(sp.pos);
+    this.world.warmAround(sp.pos, sp.inTunnel, false);
     if (!opts?.silent) {
       this.operations.showToast(`${level.title} — Booked ${formatMMSS(level.bookedTimeSec)}`, 'good', 4.0);
       this.sayCallum(level.briefCallout ?? `Morning, driver! ${level.title} — ${level.subtitle}. Mind the speed boards and land a smooth stop!`);
@@ -1489,7 +1268,6 @@ class HighlandSteamApp implements GameLifecycle {
       this.weather.state.snowAmount,
     );
     this.physics.mods.snowdriftDragN = mState.snowdriftDragN;
-    this.atmosphere.setAuroraOpacity(mState.auroraTarget);
     this.routeMap.update(this.physics.state.s, opsTel.upcomingSignal?.aspect);
 
     const hideValveGear = this.cameraRig.mode === 'cab'
@@ -1505,82 +1283,22 @@ class HighlandSteamApp implements GameLifecycle {
     this.consist.update(renderS, renderWheelTravel, tenderCoalPct, this.route);
 
     this.locoVelWorld.copy(renderSp.tan).multiplyScalar(this.physics.state.speedMs);
-    const wx = this.weather.update(
-      this.isPaused ? dt * 0.25 : dt,
-      this.camera.position,
-      this.physics.state.speedMs,
-      this.atmosphere.state.season,
-      this.atmosphere.state.seasonSnowBias,
-      renderSp.inTunnel,
-      this.locoVelWorld,
-    );
-    const atm = this.atmosphere.update(
-      this.isPaused ? dt * 0.15 : dt,
-      this.camera.position,
-      wx.rainAmount,
-      wx.mistAmount,
-      this.quality.fogDensity,
-      renderSp.inTunnel,
-    );
-
-    const inDarkTunnel = renderSp.inTunnel && this.cameraRig.mode !== 'drone';
-    this.tunnelLightBlend = THREE.MathUtils.lerp(
-      this.tunnelLightBlend,
-      inDarkTunnel ? 1 : 0,
-      expLerpFactor(4.5, dt),
-    );
-    const rawShadowTarget = this.route.sampleAtSInto(wrapMod(renderS - 32, this.route.totalLength), this.scratchShadowSp).pos;
-    const shHalf = this.qualityId === 'high' ? 54 : 48;
-    const shadowTarget = snapShadowTargetToTexelGrid(
-      rawShadowTarget,
-      atm.sunDir,
-      shHalf,
-      this.sun.shadow.mapSize.x,
-      this.snappedShadowTarget,
-    );
-    this.sun.color.copy(atm.sunColor);
-    this.sun.intensity = atm.sunIntensity * (1 - this.tunnelLightBlend * 0.96);
-    this.sun.position.copy(shadowTarget).addScaledVector(atm.sunDir, 180);
-    this.sun.target.position.copy(shadowTarget);
-    this.sun.updateMatrixWorld();
-    this.sun.target.updateMatrixWorld();
-    this.sun.shadow.updateMatrices(this.sun);
-    const shadowTex = this.renderer.shadowMap.enabled && this.sun.shadow.map?.depthTexture
-      ? this.sun.shadow.map.depthTexture
-      : null;
-    this.terrain.setShadow(
-      shadowTex,
-      this.sun.shadow.matrix,
-      shadowTex !== null && this.tunnelLightBlend < 0.85,
-      1 / this.sun.shadow.mapSize.x,
-    );
-    const envTex = this.atmosphere.bakeEnvironment(this.renderer);
-    if (envTex && this.scene.environment !== envTex) {
-      this.scene.environment = envTex;
-    }
-    this.scene.environmentIntensity = THREE.MathUtils.lerp(0.72, 0.06, this.tunnelLightBlend);
-    this.hemi.color.copy(atm.hemiSky);
-    this.hemi.groundColor.copy(atm.hemiGround);
-    this.hemi.intensity = atm.hemiIntensity * (1 - this.tunnelLightBlend * 0.90);
-    this.fill.intensity = atm.fillIntensity * (1 - this.tunnelLightBlend * 0.92);
-    this.renderer.toneMappingExposure = atm.exposure;
-
-    this.postTime += this.isPaused ? 0 : dt;
-    if (this.bloomPass) {
-      const targetBloom = 0.34 + 0.10 * Math.max(atm.lampFactor, this.tunnelLightBlend);
-      this.bloomPass.strength = THREE.MathUtils.lerp(this.bloomPass.strength, targetBloom, expLerpFactor(3.5, dt));
-    }
-    if (this.filmGradePass) {
-      this.filmGradePass.uniforms.uTime.value = this.postTime;
-      this.filmGradePass.uniforms.uGrain.value = this.reducedMotion ? 0.0 : 0.018;
-    }
+    const { wx, atm } = this.world.update(dt, {
+      renderer: this.renderer,
+      scene: this.scene,
+      camera: this.camera,
+      renderS,
+      renderSp,
+      speedMs: this.physics.state.speedMs,
+      locoVelWorld: this.locoVelWorld,
+      cameraMode: this.cameraRig.mode,
+      isPaused: this.isPaused,
+      reducedMotion: this.reducedMotion,
+      auroraTarget: mState.auroraTarget,
+    });
 
     this.loco.setHeadlamp(atm.headlampFactor);
     this.consist.setNightAndSnow(atm.lampFactor, wx.snowCover);
-    this.structures.setAtmosphere(atm.lampFactor, wx.snowCover);
-    this.track.setSnowCover(wx.snowCover);
-    this.track.setRailWetness(wx.railWetness);
-    this.vegetation.setSeasonAndWeather(atm.seasonFoliageTint, wx.snowCover, wx.windStrength, dt);
 
     this.cab.update(
       this.isPaused ? 0 : dt,
@@ -1635,43 +1353,6 @@ class HighlandSteamApp implements GameLifecycle {
         windStrength: wx.windStrength,
       });
     }
-
-    const fog = this.scene.fog as THREE.FogExp2;
-    const weatherFogBoost = 1 + wx.mistAmount * 0.65 + wx.rainAmount * 0.55 + wx.snowAmount * 0.72;
-    const targetDensity = renderSp.inTunnel && this.cameraRig.mode !== 'drone'
-      ? 0.0085
-      : atm.fogDensityBase * weatherFogBoost;
-    const fogK = expLerpFactor(3, dt);
-    fog.density = THREE.MathUtils.lerp(fog.density, targetDensity, fogK);
-    this.tmpFogColor.copy(renderSp.inTunnel && this.cameraRig.mode !== 'drone' ? this.tmpFogColor.setHex(0x141210) : atm.fogColor);
-    this.fogColor.lerp(this.tmpFogColor, fogK);
-    this.scene.background = this.fogColor;
-    this.terrain.setFog(this.fogColor, fog.density);
-    this.terrain.setHeightFog(
-      atm.heightFogBaseY,
-      atm.heightFogFalloff,
-      renderSp.inTunnel && this.cameraRig.mode !== 'drone' ? 0 : atm.heightFogDensity,
-      atm.heightFogColor,
-    );
-    this.terrain.setAtmosphere(
-      atm.sunDir,
-      atm.sunColor,
-      atm.hemiSky,
-      atm.hemiGround,
-      atm.waterDeep,
-      atm.waterSky,
-      atm.waterSun,
-      atm.seasonGrassTint,
-      atm.seasonPeatTint,
-      wx.snowCover,
-      atm.sunIntensity,
-      atm.hemiIntensity,
-    );
-
-    this.terrain.update(this.camera.position, dt, this.quality);
-    this.track.update(this.camera.position);
-    this.vegetation.update(this.camera.position);
-    this.structures.update(this.camera.position);
 
     const horizonMarkers = collectHorizonMarkers({
       s: this.physics.state.s,
@@ -1735,15 +1416,8 @@ class HighlandSteamApp implements GameLifecycle {
   private readonly onContextRestored = (): void => {
     if (this.destroyed) return;
     this.contextLost = false;
-    this.atmosphere?.invalidateEnvironment();
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.quality.maxPixelRatio));
-    this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.applyQuality(this.qualityId);
-    const envTex = this.atmosphere?.bakeEnvironment(this.renderer, true);
-    if (envTex) this.scene.environment = envTex;
+    this.world.onContextRestored(this.renderer, this.scene, this.camera);
+    this.steam.setQuality(this.qualityId);
     this.syncPausedState();
     this.operations?.showToast('Graphics context restored.', 'good', 3.0);
     this.clock.getDelta();
@@ -1754,11 +1428,7 @@ class HighlandSteamApp implements GameLifecycle {
 
   public render(): void {
     if (this.contextLost) return;
-    if (this.composer) {
-      this.composer.render();
-    } else {
-      this.renderer.render(this.scene, this.camera);
-    }
+    this.world.render(this.renderer, this.scene, this.camera);
   }
 
   public reset(): void {
@@ -1810,19 +1480,10 @@ class HighlandSteamApp implements GameLifecycle {
     this.loco?.dispose();
     this.consist?.dispose();
     this.steam?.dispose();
-    this.terrain?.dispose();
-    this.track?.dispose();
-    this.structures?.dispose();
     this.operations?.dispose();
-    this.vegetation?.dispose();
-    this.weather?.dispose();
     this.moments?.dispose();
-    this.atmosphere?.dispose();
-    this.disposeComposer();
-    if (this.textures) {
-      disposeWorldTextures(this.textures);
-      this.textures = null;
-    }
+    this.world.dispose();
+    this.bus.clear();
     this.renderer?.dispose();
   }
 }
