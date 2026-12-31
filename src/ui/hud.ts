@@ -602,6 +602,10 @@ export class DrivingHud implements Disposable {
     this.proArcsWrap.classList.toggle('hidden', !on);
   }
 
+  public get isMinimalMode(): boolean {
+    return this.minimalMode;
+  }
+
   public setMinimalMode(on: boolean): void {
     this.minimalMode = on;
     document.body.classList.toggle('hud-minimal', on);

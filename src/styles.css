@@ -1204,18 +1204,56 @@ body.photo-mode-active #hud-tooltip { opacity: 0; pointer-events: none; transiti
 #sound-caption.hidden { display: none; }
 
 /* Accessibility Modes */
-.acc-pane { display: flex; flex-direction: column; gap: 8px; }
+.acc-pane { display: flex; flex-direction: column; gap: 10px; }
 .acc-pane.hidden { display: none; }
+.acc-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  background: var(--glass-card-bg);
+  border: 1px solid var(--glass-border);
+}
+.acc-group-title { margin-bottom: 2px; }
+.acc-row-featured {
+  border-color: var(--glass-border-strong);
+  background: rgba(36, 28, 18, 0.72);
+  align-items: flex-start;
+  padding: 9px 11px;
+}
+.acc-row-copy { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.acc-row-copy strong { color: #fbf0d3; font-size: 12.5px; }
+.acc-row-sub { font-size: 11px; color: #d5c6a8; line-height: 1.35; }
+.acc-master-wrap { display: flex; align-items: center; gap: 8px; }
+.acc-master-range { width: 124px; accent-color: #d9ab4c; }
+.acc-master-val { min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; font-size: 11.5px; color: #fae3a2; }
+.acc-footer {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 8px;
+  border-top: 1px solid rgba(212, 168, 78, 0.24);
+}
+.acc-kbd {
+  display: inline-block;
+  font-family: monospace;
+  font-size: 10px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(245, 216, 142, 0.42);
+  color: var(--brass-light);
+}
 .ctrl-ref-card {
-  background: rgba(24, 14, 7, 0.72);
-  border: 1px solid rgba(197, 151, 62, 0.42);
-  border-radius: 7px;
-  padding: 8px 10px;
+  background: var(--glass-card-bg);
+  border: 1px solid var(--glass-border);
+  border-radius: 12px;
+  padding: 10px 12px;
 }
 .ctrl-ref-grid {
   display: grid;
-  grid-template-columns: minmax(96px, auto) 1fr;
-  gap: 5px 10px;
+  grid-template-columns: minmax(104px, auto) 1fr;
+  gap: 6px 12px;
   font-family: var(--font-ui);
   font-size: 11.5px;
   color: #efe2c4;
@@ -1227,7 +1265,7 @@ body.photo-mode-active #hud-tooltip { opacity: 0; pointer-events: none; transiti
   font-size: 10.5px;
   padding: 1px 5px;
   border-radius: 4px;
-  background: #140b05;
+  background: rgba(0, 0, 0, 0.48);
   border: 1px solid rgba(245, 216, 142, 0.45);
   color: var(--brass-light);
 }

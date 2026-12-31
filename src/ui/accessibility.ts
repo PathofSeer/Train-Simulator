@@ -41,6 +41,7 @@ export class AccessibilityModal {
   private muteChk: HTMLInputElement;
   private masterSlider: HTMLInputElement;
   private masterVal: HTMLElement;
+  private minimalHudChk: HTMLInputElement | null = null;
   private frTimeSel: HTMLSelectElement;
   private frSeasonSel: HTMLSelectElement;
   private frWeatherSel: HTMLSelectElement;
@@ -49,6 +50,8 @@ export class AccessibilityModal {
   private onQualityChange: (tier: QualityTierId) => void;
   private onAudioMixer: (patch: Partial<AudioMixerSettings>) => void;
   private onFreeRoamConditions?: (patch: Partial<{ timePreset: TimeOfDayPreset; season: SeasonId; weather: WeatherPreset }>) => void;
+  private onMinimalHudChange?: (on: boolean) => void;
+  private onBackToHub?: () => void;
   private onResetCareer: () => void;
   private onBeforeOpen?: () => void;
   private onTogglePause?: (paused: boolean) => void;
@@ -62,6 +65,8 @@ export class AccessibilityModal {
       onQualityChange: (tier: QualityTierId) => void;
       onAudioMixer: (patch: Partial<AudioMixerSettings>) => void;
       onFreeRoamConditions?: (patch: Partial<{ timePreset: TimeOfDayPreset; season: SeasonId; weather: WeatherPreset }>) => void;
+      onMinimalHudChange?: (on: boolean) => void;
+      onBackToHub?: () => void;
       onResetCareer: () => void;
       onBeforeOpen?: () => void;
       onTogglePause?: (paused: boolean) => void;
@@ -71,6 +76,8 @@ export class AccessibilityModal {
     this.onQualityChange = opts.onQualityChange;
     this.onAudioMixer = opts.onAudioMixer;
     this.onFreeRoamConditions = opts.onFreeRoamConditions;
+    this.onMinimalHudChange = opts.onMinimalHudChange;
+    this.onBackToHub = opts.onBackToHub;
     this.onResetCareer = opts.onResetCareer;
     this.onBeforeOpen = opts.onBeforeOpen;
     this.onTogglePause = opts.onTogglePause;
@@ -80,118 +87,144 @@ export class AccessibilityModal {
     this.root.id = 'access-modal';
     this.root.className = 'brass-modal hidden';
     this.root.innerHTML = `
-      <div class="modal-card panel" style="max-width:500px;">
+      <div class="modal-card panel modal-md">
         <div class="modal-head">
           <div>
-            <div class="modal-eyebrow">Comfort, Audio & Display</div>
-            <h2 class="modal-title">Settings & Accessibility</h2>
+            <div class="modal-eyebrow">Controls, Audio &amp; Comfort</div>
+            <h2 class="modal-title">Settings &amp; Accessibility</h2>
           </div>
-          <button id="acc-close" class="brass-btn compact" type="button">Close</button>
+          <div class="modal-head-actions">
+            ${this.onBackToHub ? '<button id="acc-hub" class="brass-btn compact" type="button">Hub</button>' : ''}
+            <button id="acc-close" class="brass-btn compact" type="button" aria-label="Close Settings">Close</button>
+          </div>
         </div>
         <div class="modal-tabs" role="tablist" aria-label="Settings tabs">
           <button id="acc-tab-settings" class="brass-btn compact active" type="button" role="tab" aria-selected="true">Settings</button>
           <button id="acc-tab-controls" class="brass-btn compact" type="button" role="tab" aria-selected="false">Controls &amp; Gamepad</button>
         </div>
         <div id="acc-pane-settings" class="modal-scroll acc-pane">
-          <div class="acc-row">
-            <span>Graphics Quality</span>
-            <select id="acc-quality" aria-label="Graphics Quality">
-              <option value="high">High (60 FPS)</option>
-              <option value="medium">Medium (60 FPS)</option>
-              <option value="low">Low (Battery)</option>
-              <option value="mobile">Mobile (30 FPS)</option>
-            </select>
-          </div>
-          <label class="acc-row"><span>Mute Audio</span><input id="acc-mute" type="checkbox" /></label>
-          <label class="acc-row" style="gap:10px;">
-            <span>Master Volume</span>
-            <span style="display:flex;align-items:center;gap:8px;">
-              <input id="acc-master" type="range" min="0" max="1" step="0.02" style="width:130px;" />
-              <span id="acc-master-val" style="min-width:34px;text-align:right;">78%</span>
-            </span>
-          </label>
-          <div class="acc-env-block">
-            <div class="acc-env-head">
-              <span>Free Roam Conditions</span>
-              <span id="acc-fr-note" class="acc-env-note">Active</span>
+          <div class="acc-group">
+            <div class="modal-section-lbl acc-group-title">Driving &amp; Controls</div>
+            <label class="acc-row acc-row-featured">
+              <span class="acc-row-copy">
+                <strong>Pro Steam Controls (Manual Cutoff &amp; Damper)</strong>
+                <span class="acc-row-sub">Off: Modern 5-Control Core (Throttle/Redline, Brake, Coal, Sand, Whistle, Water). On: Adds manual Reverser &amp; Damper.</span>
+              </span>
+              <input id="acc-pro-steam" type="checkbox" />
+            </label>
+            <div class="acc-row">
+              <span>AI Fireman (&ldquo;Callum&rdquo;)</span>
+              <select id="acc-fireman" aria-label="AI Fireman Mode">
+                <option value="off">Off</option>
+                <option value="advisory">Advisory Voice</option>
+                <option value="assisting">Assisting Fireman</option>
+              </select>
             </div>
-            <div class="free-cond-bar">
-              <label>Time <select id="acc-fr-time" aria-label="Free Roam Time">
-                <option value="dawn">Dawn</option>
-                <option value="golden">Golden</option>
-                <option value="dusk">Dusk</option>
-                <option value="night">Night</option>
-              </select></label>
-              <label>Season <select id="acc-fr-season" aria-label="Free Roam Season">
-                <option value="spring">Spring</option>
-                <option value="summer">Summer</option>
-                <option value="autumn">Autumn</option>
-                <option value="winter">Winter</option>
-              </select></label>
-              <label>Weather <select id="acc-fr-weather" aria-label="Free Roam Weather">
-                <option value="clear">Clear</option>
-                <option value="mist">Mist</option>
-                <option value="rain">Rain</option>
-                <option value="snow">Snow</option>
-              </select></label>
+            <label class="acc-row">
+              <span>Minimal Cinema HUD (<kbd class="acc-kbd">U</kbd>)</span>
+              <input id="acc-minimal-hud" type="checkbox" />
+            </label>
+          </div>
+          <div class="acc-group">
+            <div class="modal-section-lbl acc-group-title">Audio &amp; Graphics</div>
+            <div class="acc-row">
+              <span>Graphics Quality</span>
+              <select id="acc-quality" aria-label="Graphics Quality">
+                <option value="high">High (60 FPS)</option>
+                <option value="medium">Medium (60 FPS)</option>
+                <option value="low">Low (Battery)</option>
+                <option value="mobile">Mobile (30 FPS)</option>
+              </select>
+            </div>
+            <label class="acc-row"><span>Mute Audio</span><input id="acc-mute" type="checkbox" /></label>
+            <label class="acc-row">
+              <span>Master Volume</span>
+              <span class="acc-master-wrap">
+                <input id="acc-master" class="acc-master-range" type="range" min="0" max="1" step="0.02" aria-label="Master Volume" />
+                <span id="acc-master-val" class="acc-master-val">78%</span>
+              </span>
+            </label>
+            <div class="acc-env-block">
+              <div class="acc-env-head">
+                <span>Free Roam Conditions</span>
+                <span id="acc-fr-note" class="acc-env-note">Live in Free Roam</span>
+              </div>
+              <div class="free-cond-bar">
+                <label>Time <select id="acc-fr-time" aria-label="Free Roam Time">
+                  <option value="dawn">Dawn</option>
+                  <option value="golden">Golden</option>
+                  <option value="dusk">Dusk</option>
+                  <option value="night">Night</option>
+                </select></label>
+                <label>Season <select id="acc-fr-season" aria-label="Free Roam Season">
+                  <option value="spring">Spring</option>
+                  <option value="summer">Summer</option>
+                  <option value="autumn">Autumn</option>
+                  <option value="winter">Winter</option>
+                </select></label>
+                <label>Weather <select id="acc-fr-weather" aria-label="Free Roam Weather">
+                  <option value="clear">Clear</option>
+                  <option value="mist">Mist</option>
+                  <option value="rain">Rain</option>
+                  <option value="snow">Snow</option>
+                </select></label>
+              </div>
             </div>
           </div>
-          <label class="acc-row" style="border-top:1px solid rgba(197,151,62,0.28);padding-top:8px;"><span>High-Contrast HUD</span><input id="acc-hc" type="checkbox" /></label>
-          <label class="acc-row"><span>Reduced Motion / Cab Sway</span><input id="acc-rm" type="checkbox" /></label>
-          <label class="acc-row"><span>Larger UI / Touch Controls</span><input id="acc-lg" type="checkbox" /></label>
-          <label class="acc-row"><span>Visual Sound Captions</span><input id="acc-cap" type="checkbox" /></label>
-          <label class="acc-row"><span>Colorblind-Safe Signals (CLR/CAU/STP)</span><input id="acc-cb" type="checkbox" /></label>
-          <div class="acc-row">
-            <span>AI Fireman ("Callum")</span>
-            <select id="acc-fireman">
-              <option value="off">Off</option>
-              <option value="advisory">Advisory Voice</option>
-              <option value="assisting">Assisting Fireman</option>
-            </select>
+          <div class="acc-group">
+            <div class="modal-section-lbl acc-group-title">Accessibility</div>
+            <label class="acc-row"><span>High-Contrast HUD</span><input id="acc-hc" type="checkbox" /></label>
+            <label class="acc-row"><span>Reduced Motion / Cab Sway</span><input id="acc-rm" type="checkbox" /></label>
+            <label class="acc-row"><span>Larger UI / Touch Controls</span><input id="acc-lg" type="checkbox" /></label>
+            <label class="acc-row"><span>Visual Sound Captions</span><input id="acc-cap" type="checkbox" /></label>
+            <label class="acc-row"><span>Colorblind-Safe Signals (CLR/CAU/STP)</span><input id="acc-cb" type="checkbox" /></label>
           </div>
-          <label class="acc-row"><span>Pro Steam Mode (Manual Reverser &amp; Damper)</span><input id="acc-pro-steam" type="checkbox" /></label>
-          <div style="border-top:1px solid rgba(197,151,62,0.35);padding-top:8px;display:flex;justify-content:flex-end;">
+          <div class="acc-footer">
             <button id="acc-reset" class="brass-btn danger" type="button">Reset Career Save</button>
           </div>
         </div>
         <div id="acc-pane-controls" class="modal-scroll acc-pane hidden">
           <div class="ctrl-ref-card">
-            <div class="modal-section-lbl">Modern Core (5 Controls — Default)</div>
+            <div class="modal-section-lbl">Modern Core Controls (Default)</div>
             <div class="ctrl-ref-grid">
               <span><kbd>W</kbd> / <kbd>S</kbd></span><span>Throttle up / down (hold <kbd>S</kbd> stopped to Set Back)</span>
               <span><kbd>Shift+W</kbd></span><span>Redline Overdrive (+18% pull, +14 MPH, 1.65× burn)</span>
               <span><kbd>Space</kbd> / <kbd>B</kbd></span><span>Air Brake apply / release</span>
-              <span><kbd>F</kbd> / <kbd>I</kbd></span><span>Stoke Coal / Water Injector (contextual)</span>
-              <span><kbd>X</kbd> / <kbd>H</kbd></span><span>Sand rails / Hold Whistle</span>
-            </div>
-          </div>
-          <div class="ctrl-ref-card">
-            <div class="modal-section-lbl">Pro Steam Mode (Optional Setting)</div>
-            <div class="ctrl-ref-grid">
-              <span><kbd>R</kbd> / <kbd>T</kbd></span><span>Manual Reverser / Cutoff</span>
-              <span><kbd>C</kbd> / <kbd>V</kbd></span><span>Manual Firebox Damper close / open</span>
+              <span><kbd>F</kbd></span><span>Stoke Coal into firebox</span>
+              <span><kbd>X</kbd></span><span>Hold Sand for wet/steep rail grip</span>
+              <span><kbd>H</kbd></span><span>Hold Steam Whistle</span>
+              <span><kbd>I</kbd></span><span>Water Injector (contextual when sight glass dips)</span>
               <span><kbd>Shift+E</kbd></span><span>Emergency Brake dump</span>
             </div>
           </div>
           <div class="ctrl-ref-card">
-            <div class="modal-section-lbl">Cameras, Cinema HUD &amp; Hub</div>
+            <div class="modal-section-lbl">Pro Steam Controls (Optional)</div>
+            <div class="ctrl-ref-grid">
+              <span><kbd>R</kbd> / <kbd>T</kbd></span><span>Manual Reverser / Cutoff</span>
+              <span><kbd>C</kbd> / <kbd>V</kbd></span><span>Manual Firebox Damper close / open</span>
+            </div>
+          </div>
+          <div class="ctrl-ref-card">
+            <div class="modal-section-lbl">Cameras &amp; Interface</div>
             <div class="ctrl-ref-grid">
               <span><kbd>1</kbd>–<kbd>5</kbd></span><span>Cab, Chase, Side, Drone, Coach</span>
               <span><kbd>1</kbd> again</span><span>Toggle Inside Cab / Lean Out</span>
               <span>Drag</span><span>Look around &amp; pull 3D cab levers</span>
-              <span><kbd>U</kbd></span><span>Minimal Cinema HUD (Speed Arc + alerts only)</span>
-              <span><kbd>Esc</kbd></span><span>Operations &amp; Pause Hub / Close modal</span>
-              <span><kbd>L</kbd> / <kbd>D</kbd> / <kbd>M</kbd> / <kbd>P</kbd></span><span>Logbook / Depot / Map / Photo Mode</span>
+              <span><kbd>U</kbd></span><span>Minimal Cinema HUD (Speed Arc + critical alerts)</span>
+              <span><kbd>Esc</kbd></span><span>Pause &amp; Operations Hub / Close modal</span>
+              <span><kbd>L</kbd> / <kbd>D</kbd> / <kbd>M</kbd> / <kbd>P</kbd></span><span>Logbook / Depot / Route Map / Photo Mode</span>
             </div>
           </div>
           <div class="ctrl-ref-card">
-            <div class="modal-section-lbl">Standard / Xbox Gamepad &amp; Touch</div>
+            <div class="modal-section-lbl">Gamepad &amp; Touch</div>
             <div class="ctrl-ref-grid">
               <span><kbd>Stick</kbd> / <kbd>RT</kbd></span><span>Throttle (full <kbd>RT</kbd> + <kbd>W</kbd>/Stick↑ = Redline)</span>
-              <span><kbd>LT</kbd> / <kbd>LB</kbd></span><span>Brake apply / release</span>
+              <span><kbd>LT</kbd> / <kbd>LB</kbd></span><span>Air Brake apply / release</span>
               <span><kbd>D-Pad ↑↓←→</kbd></span><span>Cutoff &amp; Damper (Pro Steam)</span>
-              <span><kbd>A</kbd> / <kbd>RB</kbd></span><span>Hold Whistle / Sand</span>
-              <span><kbd>X</kbd> / <kbd>B</kbd></span><span>Stoke Coal / Water Injector</span>
+              <span><kbd>RB</kbd></span><span>Hold Sand</span>
+              <span><kbd>A</kbd></span><span>Hold Whistle</span>
+              <span><kbd>X</kbd></span><span>Stoke Coal</span>
+              <span><kbd>B</kbd></span><span>Toggle Water Injector</span>
               <span><kbd>Y</kbd></span><span>Cycle Modern Core / Pro Steam</span>
               <span>Touch</span><span>Edge vertical Throttle/Redline &amp; Brake paddles</span>
             </div>
@@ -221,6 +254,7 @@ export class AccessibilityModal {
     this.muteChk = this.root.querySelector('#acc-mute') as HTMLInputElement;
     this.masterSlider = this.root.querySelector('#acc-master') as HTMLInputElement;
     this.masterVal = this.root.querySelector('#acc-master-val')!;
+    this.minimalHudChk = this.root.querySelector('#acc-minimal-hud') as HTMLInputElement | null;
     this.frTimeSel = this.root.querySelector('#acc-fr-time') as HTMLSelectElement;
     this.frSeasonSel = this.root.querySelector('#acc-fr-season') as HTMLSelectElement;
     this.frWeatherSel = this.root.querySelector('#acc-fr-weather') as HTMLSelectElement;
@@ -238,6 +272,9 @@ export class AccessibilityModal {
       this.masterVal.textContent = `${Math.round(vol * 100)}%`;
       this.onAudioMixer({ master: vol });
     });
+    this.minimalHudChk?.addEventListener('change', () => {
+      this.onMinimalHudChange?.(this.minimalHudChk!.checked);
+    });
     this.frTimeSel.addEventListener('change', () => {
       this.onFreeRoamConditions?.({ timePreset: this.frTimeSel.value as TimeOfDayPreset });
     });
@@ -249,6 +286,10 @@ export class AccessibilityModal {
     });
 
     this.root.querySelector('#acc-close')!.addEventListener('click', () => this.setOpen(false));
+    this.root.querySelector('#acc-hub')?.addEventListener('click', () => {
+      this.setOpen(false);
+      this.onBackToHub?.();
+    });
     this.root.addEventListener('click', (e) => { if (e.target === this.root) this.setOpen(false); });
 
     const bindChk = (id: string, key: keyof AccessibilitySettings) => {
@@ -286,13 +327,21 @@ export class AccessibilityModal {
     this.applyClasses();
   }
 
-  public syncControls(mixer: AudioMixerSettings, quality: QualityTierId, env?: FreeRoamEnvState): void {
+  public syncControls(
+    mixer: AudioMixerSettings,
+    quality: QualityTierId,
+    env?: FreeRoamEnvState,
+    minimalHud?: boolean,
+  ): void {
     this.qualitySel.value = quality;
     this.muteChk.checked = mixer.muted;
     this.masterSlider.value = String(mixer.master.toFixed(2));
     this.masterVal.textContent = `${Math.round(mixer.master * 100)}%`;
     const ps = this.root.querySelector('#acc-pro-steam') as HTMLInputElement | null;
     if (ps) ps.checked = Boolean(this.settings.proSteam);
+    if (this.minimalHudChk && minimalHud !== undefined) {
+      this.minimalHudChk.checked = minimalHud;
+    }
     if (env) {
       this.frTimeSel.value = env.timePreset;
       this.frSeasonSel.value = env.season;

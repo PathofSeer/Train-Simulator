@@ -836,12 +836,19 @@ class HighlandSteamApp implements GameLifecycle {
           2.6,
         );
       },
-      onBeforeOpen: () => this.accessibility.syncControls(this.audio.mixer, this.qualityId, {
-        timePreset: this.atmosphere.state.timePreset,
-        season: this.atmosphere.state.season,
-        weather: this.weather.state.preset,
-        inScriptedLevel: Boolean(this.session.activeLevelDef),
-      }),
+      onMinimalHudChange: (on) => this.hud.setMinimalMode(on),
+      onBackToHub: () => { if (!this.pauseMenu.isOpen) this.togglePauseMenu(); },
+      onBeforeOpen: () => this.accessibility.syncControls(
+        this.audio.mixer,
+        this.qualityId,
+        {
+          timePreset: this.atmosphere.state.timePreset,
+          season: this.atmosphere.state.season,
+          weather: this.weather.state.preset,
+          inScriptedLevel: Boolean(this.session.activeLevelDef),
+        },
+        this.hud.isMinimalMode,
+      ),
       onTogglePause: syncPause,
       onResetCareer: () => {
         this.session.resetCareer();
