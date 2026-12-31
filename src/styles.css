@@ -935,21 +935,6 @@ html, body {
     padding: 0 5px;
     font-size: 10.5px;
   }
-
-  body.acc-larger-ui #top-right-chrome .brass-btn { min-height: 40px; min-width: 38px; padding: 4px 7px; font-size: 11px; }
-  body.acc-larger-ui #horizon-stack { top: calc(52px + var(--safe-top)); }
-  body.acc-larger-ui #horizon-bar { min-height: 40px; }
-  body.acc-larger-ui .hz-main { height: 40px; padding: 0 8px; gap: 5px; }
-  body.acc-larger-ui #hz-station { font-size: 12px; max-width: 96px; }
-  body.acc-larger-ui .hz-time { font-size: 12px; }
-  body.acc-larger-ui #speed-arc-wrap { width: 118px; height: 118px; }
-  body.acc-larger-ui #resource-rings { grid-template-columns: repeat(4, 42px); grid-template-rows: 42px; gap: 4px; }
-  body.acc-larger-ui .res-ring { width: 42px; height: 42px; }
-  body.acc-larger-ui #driving-cluster { bottom: calc(66px + var(--safe-bottom)); }
-  body.acc-larger-ui #touch-paddles { bottom: calc(66px + var(--safe-bottom)); }
-  body.acc-larger-ui .vfader-track.touch-paddle { width: 54px; height: min(156px, max(120px, 18vh)); }
-  body.acc-larger-ui #hud-feed { bottom: calc(max(270px, 18vh + 114px) + var(--safe-bottom)); }
-  body.acc-larger-ui #action-chips .action-chip { min-height: 48px; padding: 0 4px; font-size: 11px; }
 }
 
 /* Narrow Desktop (721px..1140px) keeps Horizon Stack centered cleanly below top-right chrome */
@@ -1403,6 +1388,17 @@ body.acc-high-contrast .action-chip.active {
   background: #ffe26a;
   color: #0e0a04;
 }
+body.acc-high-contrast .pm-card.pm-primary {
+  background: #ffe26a;
+  border-color: #fff6c2;
+  color: #0e0a04;
+}
+body.acc-high-contrast .pm-card.pm-primary .pm-card-sub { color: #2b1e06; }
+body.acc-high-contrast .pm-card.pm-primary kbd {
+  background: rgba(14, 10, 4, 0.16);
+  border-color: rgba(14, 10, 4, 0.42);
+  color: #0e0a04;
+}
 body.acc-high-contrast #speed-arc-wrap { filter: drop-shadow(0 0 2px #ffe26a); }
 body.acc-high-contrast .res-ring { filter: drop-shadow(0 0 1.5px #ffe26a); }
 
@@ -1420,6 +1416,22 @@ body.acc-larger-ui .vfader-track.desk-fader { width: 28px; height: 124px; }
 body.acc-larger-ui .alert-pill { font-size: 13.5px; padding: 7px 16px; }
 body.acc-larger-ui .callum-toast,
 body.acc-larger-ui .hud-toast { font-size: 13px; }
+@media (max-width: 720px) and (orientation: portrait) {
+  body.acc-larger-ui #top-right-chrome .brass-btn { min-height: 40px; min-width: 38px; padding: 4px 7px; font-size: 11px; }
+  body.acc-larger-ui #horizon-stack { top: calc(52px + var(--safe-top)); }
+  body.acc-larger-ui #horizon-bar { min-height: 40px; }
+  body.acc-larger-ui .hz-main { height: 40px; padding: 0 8px; gap: 5px; }
+  body.acc-larger-ui #hz-station { font-size: 12px; max-width: 96px; }
+  body.acc-larger-ui .hz-time { font-size: 12px; }
+  body.acc-larger-ui #speed-arc-wrap { width: 118px; height: 118px; }
+  body.acc-larger-ui #resource-rings { grid-template-columns: repeat(4, 42px); grid-template-rows: 42px; gap: 4px; }
+  body.acc-larger-ui .res-ring { width: 42px; height: 42px; }
+  body.acc-larger-ui #driving-cluster { bottom: calc(66px + var(--safe-bottom)); }
+  body.acc-larger-ui #touch-paddles { bottom: calc(66px + var(--safe-bottom)); }
+  body.acc-larger-ui .vfader-track.touch-paddle { width: 54px; height: min(156px, max(120px, 18vh)); }
+  body.acc-larger-ui #hud-feed { bottom: calc(max(270px, 18vh + 114px) + var(--safe-bottom)); }
+  body.acc-larger-ui #action-chips .action-chip { min-height: 48px; padding: 0 4px; font-size: 11px; }
+}
 
 body.acc-reduced-motion #speed-arc-svg.is-overspeed .arc-danger,
 body.acc-reduced-motion #speed-arc-svg.is-overspeed .arc-speed,
