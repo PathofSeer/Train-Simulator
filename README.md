@@ -1,104 +1,89 @@
 # Highland Steam 1936
 
-An atmospheric 1936 Scottish Highland steam train driving simulator built with **Vite**, **TypeScript**, **Three.js**, and **Web Audio** — zero runtime npm dependencies beyond `three`.
+A high-stakes 1936 Scottish Highland steam driving game built with **Vite**, **TypeScript**, **Three.js**, and **Web Audio** — zero runtime npm dependencies beyond `three`.
 
 **Live Demo (Google Cloud Run):**
 - https://highland-steam-express.cloud.run
-- https://highland-steam-1936-166629199558.asia-southeast1.run.app
+- https://highland-steam-1936-imayu56qiq-as.a.run.app
 
 Drive a hero 1936 **4-6-0 mixed-traffic locomotive** hauling a matching **6-wheel coal tender** and **5 articulated Crimson Lake & Cream corridor carriages** across a continuous **20.44 km Highland loop** featuring Loch Shore, Pine Forest, Peat Moor, the Glenmore & Kestrel Gorge stone viaducts, the Ben Kestrel Spiral Rock Tunnel, a coastal Fishing Harbour, and the Snowy Summit Pass.
 
-> *Read the line. Nurse the engine. Land the stop.*
+> *Feel the Speed. Respect the Machine. Survive the Mountain. Earn Your Keep.*
 
 ## Features
 
-### Hero 1936 Train, Consist & 3D Cab (`src/train/`)
-- **4-6-0 Locomotive (`src/train/locomotive.ts`)**: Tapered `LatheGeometry` boiler stepping into a curved-shoulder Belpaire firebox, flared copper-capped chimney (`4.00 m` British loading gauge), skirted steam dome, Ross Pop safety bonnet, twin chime whistle, unobstructed riveted black smokebox door with central dart handles, low `HIGHLAND EXPRESS` headboard, curved brass-beaded splashers, `TubeGeometry` handrails on brass stanchions, curved external steam pipes, vacuum hose/coupling/buffer beam detail, instanced spoked driving & bogie wheels with crescent balance weights, and mathematically linked Walschaerts valve gear on both sides.
-- **6-Wheel Tender & 5 Articulated Carriages (`src/train/consist.ts`)**: Panelled riveted tender with dynamic coal pile and matching Depot livery hook (`setLivery()`), hauling a **64.2 m** 5-carriage rake (`NO. 4201 • FIRST`, `NO. 4202 • THIRD`, `NO. 4203 • DINING`, `NO. 4204 • THIRD`, `NO. 4205 • BRAKE THIRD` with rear guard's tail lamp) featuring extruded curved tumblehome bodies, arched elliptical roofs, recessed multi-pane compartment windows with warm dusk/night glow, corrugated gangways, bogie sideframes/springs, underframe truss rods, and instanced spoked wheels.
-- **Interactive 3D Cab (`src/train/cab.ts`)**: Raycast-draggable controls, live brass gauges (Speed MPH, Boiler PSI, Brake Pipe PSI), grade-affected water sight glass, roaring firebox glow, builder's nameplate, rain droplets on spectacle windows, and smooth `Digit1` lean-out ↔ interior camera toggle.
-- **Instanced Steam & Smoke (`src/train/steam.ts`)**: Single-draw-call camera-facing billboard shader for billowing exhaust, safety blow-off, cylinder drains, and trapped tunnel smoke.
+### Modern Minimalist 1936 HUD & 5-Control Core
+- **Streamlined Modern Core (default):** Drive immediately with **Throttle + Redline Overdrive (`W/S`, `Shift+W`)**, **Air Brake (`Space`/`B`)**, **Stoke Coal (`F`)**, **Sand (`X`)**, **Whistle (`H`)**, and contextual **Water Injector (`I`)**. Automatic cutoff/damper regulation keeps driving brisk while real wet/steep wheelslip, finite coal/water, Westinghouse air depletion, and fusible-plug protection stay active.
+- **Redline Overdrive (`Shift+W` or drag > 100%):** When `boilerPSI > 135`, unlocks `+18%` tractive effort and `+14 MPH` speed envelope at `1.65×` coal & water burn.
+- **Optional Pro Steam Mode (`R/T`, `C/V`):** Toggle in Settings (`Esc`) or Gamepad `Y` to unlock manual Reverser/Cutoff & Damper micro-arcs and Mastery payouts.
+- **Smoked-Glass & Burnished-Brass HUD:** Thin top-center `#horizon-bar` (1.5 km slope/signal/marker/PB-ghost ribbon + expandable stop/boarding strip), curved Speed & Redline SVG arc with 2×2 radial rings (`PSI`, `COAL`, `WATER`, `SAND/AIR`), single prioritized `#alert-pill`, bottom-left Callum subtitle & sound-caption feed, Cruise Auto-Fade, Minimal Cinema HUD (`U`), unified **Pause & Operations Hub** (`Esc`), and `52 px` mobile touch paddles.
 
-### World, Lighting & Atmosphere (`src/world/`)
-- **20.44 km Banked Highland Loop (`src/world/routeData.ts`, `track.ts`, `structures.ts`)**: 5 leveled stations (`Braehead Halt`, `Glenmore Bridge`, `Cairn Moor Halt`, `Pinecrest Junction`, `Kestrel Falls`), sidings & points, viaducts, spiral rock tunnel, coastal harbour, and living village props (passengers, whisky casks, mail sacks).
-- **Grounded Permanent Way & PBR Textures (`src/world/track.ts`, `textures.ts`, `scripts/generate-pbr-textures.mjs`)**: 14 locally generated seamless `512×512` PBR texture sets (including Voronoi crushed granite ballast with centerline oil/soot stain, neutral tintable riveted steel livery base, `coach_crimson`, and `coach_cream`). Rail ribbons use vertex colors differentiating gleaming steel railheads from weathered rusty webs on both mainline and sidings.
-- **Shared PBR Lighting & Shadows (`src/world/atmosphere.ts`, `src/main.ts`)**: Cached sky-dome `PMREMGenerator` environment lighting (`scene.environment`, dimmed to `0.10` inside Ben Kestrel Tunnel) and train-following `1024×1024` `THREE.PCFShadowMap` shadows (`high`/`medium` tiers).
-- **Terrain, Clouds & GPU Weather (`src/world/terrain.ts`, `atmosphere.ts`, `weather.ts`, `vegetation.ts`)**: Full-loop biome coloring, triplanar granite cliffs with sign-aware normal blending & cavity shading, 2-octave wind-drifted procedural fBM sky-dome clouds, Aurora Borealis shader, Dawn/Golden/Dusk/Night presets, 4 seasonal palettes, GPU-advected instanced rain streaks & snowflakes, wet rail sheen, snow accumulation, and distance-culled instanced forest sectors.
+### Hero 1936 Train, World & Painterly HDR Pipeline
+- **4-6-0 Locomotive, Tender & 5 Coaches (`src/train/`):** Tapered boiler, Belpaire firebox, instanced spoked wheels & Walschaerts valve gear, 64.2 m articulated Crimson Lake & Cream rake, interactive raycast 3D cab with live brass gauges & grade-sloshed sight glass, and instanced billboard steam/smoke.
+- **20.44 km Highland Loop (`src/world/`):** 5 leveled stations, stone viaducts, spiral rock tunnel, coastal harbour, triplanar granite cliffs, height-pooled mist & shoreline water absorption/foam, 2-octave procedural sky-dome clouds, Aurora Borealis shader, 4 seasons & time presets, and GPU-advected rain/snow.
+- **Painterly Post-Processing (`src/world/postProcessing.ts`):** `EffectComposer` + `UnrealBloomPass` + `FilmGradeShader` (1936 split-tone, vignette, subtle grain respecting `reducedMotion`) on `high`/`medium` tiers, paired with texel-snapped `1024×1024` `PCFShadowMap` shadows.
 
-### Authentic Steam Physics & Career Loop (`src/train/physics.ts`, `src/game/`, `src/career/`)
-- **Physics & Stakes**: Fixed `1/60 s` accumulator, dynamic 300–360 t mass inertia, honest gradient gravity (`+2.56%` spiral climb, `-3.40%` harbour descent), firebox thermodynamics & overfiring, Ross Pop safety valve hysteresis, **Westinghouse main reservoir** air recharge/depletion, **grade-affected sight glass & fusible plug** protection, wet/snowy adhesion + sanders, and downhill runaway physics.
-- **3-State Driving Mode Cycle**: **Easy Mode** → **Driver + Callum** (AI fireman assisting) → **Full Manual** (advisory only), synced across HUD, Settings, and Gamepad `Y`.
-- **5 Scored Full-Loop Legs (`src/game/levels/`)**:
-  1. **The Glenmore Stopper** (`glenmore_stopper`) — Braehead → Glenmore Bridge (`4.1 km`)
-  2. **The Peat Moor Run** (`peat_moor_run`) — Glenmore → Cairn Moor (`4.2 km`, approach-controlled red signal + 1919 Ghost Signal mystery allowance)
-  3. **The Spiral Ascent** (`spiral_ascent`) — Cairn Moor → Pinecrest (`5.8 km`, spiral tunnel + approach-controlled red signal)
-  4. **The Summit Descent** (`summit_descent`) — Pinecrest → Kestrel Falls (`3.5 km`, winter rail & `-3.4%` bank)
-  5. **The Harbour Loop** (`harbour_loop`) — Kestrel Falls → Braehead (`2.8 km`, loop-seam wraparound & dusk rain)
-- **Career Progression (`src/career/`)**: **Driver Ranks** (`Relief Fireman` → `Shed Driver` → `Highland Express` → `Royal Mail Master`) with Depot discounts (`0%–20%`), 4 upgrades × 3 levels, 4 heritage locomotives (`Highland No. 42` in Brunswick Green, `Caledonian Express No. 123`, `Ben Nevis Mogul No. 88`, `Golden Sovereign No. 1`), **AI Fireman Callum**, **5 Scripted Highland Moments** (Red Deer Herd with batched leap animation, Snowdrift Breakthrough, Northern Lights, 1919 Ghost Signal, Sunrise Viaduct Piper), live signed `±M:SS` pace delta, comfort-drop pulse, dynamic 100-pt scoring rubric, and instant Retry.
-
-### Hybrid Web Audio & Accessibility (`src/audio/`, `src/ui/`)
-- **Soundscape**: Local bundled WAV loops + Web Audio DSP (`ConvolverNode` reverb, stereo valley-echo chime whistle, wheel-locked chuffs, 60-ft rail-joint clacks, flange squeal, firebox roar, separate rain/environment & steam/sander buses, procedural foley fallbacks, and synthesized Great Highland Bagpipes).
-- **UI & Tools**: Interactive 20 km SVG Route Map, Driver's Logbook, Locomotive Depot, async `toBlob()` **1936 Vintage Postcard** PNG exporter, Player Settings & Accessibility Suite (High Contrast, Reduced Motion, Larger UI, Visual Sound Captions, Colorblind-Safe `CLR`/`CAU`/`STP` Signals), Multi-Touch mobile controls, and Gamepad API support.
+### Authentic Physics, Career & Hybrid Audio
+- **Physics & Stakes (`src/train/physics.ts`):** Fixed `1/60 s` accumulator, 300–360 t mass inertia, honest gravity (`+2.56%` / `-3.40%`), firebox thermodynamics & overfiring, Ross Pop safety hysteresis, Westinghouse main reservoir, fusible-plug blowout, Prime Fire & Cutoff Groove bonuses, and downhill runaway physics.
+- **5 Scored Full-Loop Legs (`src/game/levels/`):** Glenmore Stopper, Peat Moor Run, Spiral Ascent, Summit Descent, and Harbour Loop — plus Special Services, Free Roam, PB Ghost pace traces, TPO Mail-Pouch catchers, Highland Whistle Salutes, Driver Ranks & Depot trade-offs, AI Fireman Callum, and 5 Highland Moments.
+- **Hybrid Web Audio (`src/audio/`):** Local bundled WAV loops + Web Audio DSP (`ConvolverNode` reverb, stereo valley-echo chime whistle, wheel-locked chuffs, 60-ft rail-joint clacks, procedural fallbacks, and synthesized Highland bagpipes).
 
 ## Controls
 
-| Action | Key / UI |
+| Action | Key / Input |
 | --- | --- |
-| Throttle / Regulator | `W` / `S` or slider / 3D lever |
-| Reverser / Cutoff | `R` / `T` |
-| Train Brake | `Space` / `B` |
-| Shovel Coal / Injector | `F` / `I` |
-| Sanders / Whistle | `X` / `H` |
-| Cameras 1–5 | `1` Cab (press `1` again to toggle lean-out ↔ interior) · `2` Chase · `3` Trackside · `4` Drone · `5` Coach Window |
-| Logbook / Depot / Map / Photo | `L` · `D` · `M` · `P` |
-| Close Active Modal | `Esc` |
+| Throttle / Redline Overdrive | `W` / `S` · `Shift+W` (Redline) · drag paddle > 100% |
+| Air Brake Apply / Release | `Space` / `B` · `Shift+E` (Emergency) |
+| Coal / Sand / Whistle / Injector | `F` · `X` (hold) · `H` (hold) · `I` |
+| Pro Steam *(optional)* | `R` / `T` (Reverser) · `C` / `V` (Damper) |
+| Cameras 1–5 | `1` Cab (press again: lean-out ↔ inside) · `2` Chase · `3` Side · `4` Drone · `5` Coach |
+| Interface & Modals | `Esc` Pause Hub · `U` Minimal HUD · `L` Logbook · `D` Depot · `M` Map · `P` Photo |
 
 ## Development, Testing & Verification
 
 ```bash
-npm install
-npm run dev           # Start local Vite dev server (http://localhost:5173/)
-npm run typecheck:all # Type-check src/, tests/, and scripts/ (tsconfig.check.json)
+npm ci
+npm run dev           # Local Vite dev server (http://localhost:5173/)
+npm run audit         # Architecture audit (main.ts budget, cycles, orphans, unused exports, dead CSS)
+npm run typecheck:all # Strict type-check src/, tests/, and scripts/
 npm run build         # Type-check & build production bundle to dist/
-npm test              # Run all 50 headless unit, route, physics & autopilot tests
-npm run sim           # Run deterministic physics & full-loop simulation audit
+npm test              # 6 domain test suites (route, physics, gameplay, rendering, audio, server)
+npm run sim           # Deterministic headless physics & full-loop simulation audit
 npm run preview       # Preview production build locally (http://localhost:4173/)
 npm start             # Serve dist/ via zero-dependency server.mjs (Cloud Run entrypoint)
 ```
 
-Dev inspection parameters (append to URL): `?dev=1&s=<meters>&cam=<cab|chase|trackside|drone|passenger>&time=<dawn|golden|dusk|night>&wx=<clear|mist|rain|snow>&quality=<high|medium|low|mobile>`.
+Dev inspection parameters: `?dev=1&s=<meters>&cam=<cab|chase|trackside|drone|passenger>&time=<dawn|golden|dusk|night>&wx=<clear|mist|rain|snow>&quality=<high|medium|low|mobile>`.
 
-## Project Structure
+## Architecture Overview
+
+See [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) for the full diagram and Phase 21–22 hooks.
 
 ```text
 src/
-  app/      cameraRig, inputBinder, session, devTools
-  audio/    acoustics, bagpipes, layers, whistle
-  career/   fireman (Callum), moments, runs (ranks, liveries, upgrades)
-  config/   quality presets
-  core/     lifecycle, storage, time, types
+  main.ts   Thin composition root (< 220 lines), rAF loop, context recovery
+  core/     events (typed EventBus), storage, time, lifecycle, html, types
+  world/    worldManager, postProcessing, operations, operationsLogic, routeData, terrain, track, structures, vegetation, atmosphere, weather, textures, shadowSnap, geometryMerge, noise
+  train/    trainController, controls (modern/pro), physics, locomotive, consist, cab, steam
+  app/      runDirector, session (persistence-only), cameraRig, inputBinder, devTools
+  ui/       uiManager, titleCurtain, hud, hudGauges, pauseMenu, accessibility, logbook, depot, routeMap, resultsModal, photoMode, devDrawer
   game/     levelTypes, runner, scoring, levels/ (5 full-loop legs)
-  train/    cab, consist, controls, locomotive, physics, steam
-  ui/       accessibility, depot, devDrawer, hud, hudGauges, logbook, photoMode, resultsModal, routeMap
-  world/    atmosphere, geometryMerge, noise, operations, routeData, structures, terrain, textures, track, vegetation, weather
-scripts/    generate-pbr-textures.mjs, generate-audio-assets.mjs, sim.ts
-tests/      phase0..phase11 headless contract, physics, route & autopilot suites (50 tests)
-docs/       BASELINE.md, PROGRESS.md (full phase-by-phase metrics & commit log)
-public/     assets/textures/ (14 PBR sets), assets/audio/ (6 WAV loops/oneshots)
-server.mjs  Zero-dependency static HTTP server for Cloud Run
+  career/   fireman (Callum), moments, runs
+  audio/    index, layers, acoustics, whistle, bagpipes
+  config/   quality presets
+scripts/    audit-architecture.mjs, generate-pbr-textures.mjs, generate-audio-assets.mjs, sim.ts
+tests/      route, physics, gameplay, rendering, audio, server (.test.ts) + helpers.ts
+docs/       PROGRESS.md, ARCHITECTURE.md, HISTORY.md, BASELINE.md
+public/     assets/textures/ (14 PBR sets), assets/audio/ (6 WAV loops/one-shots)
 ```
 
-## Asset Regeneration
+## Hybrid Asset Pipeline
 
-All textures and audio files are bundled locally in `public/assets/` with zero external hotlinks (documented in [ASSETS.md](./ASSETS.md)):
-
-```bash
-npm run assets
-node scripts/generate-audio-assets.mjs
-```
+Local procedural generators provide guaranteed offline CC0 defaults, and local CC0 drop-in textures, WAVs, or `.glb` models are supported via `--preserve-custom`, `custom-manifest.json`, and `<filename>.keep` sidecars. See [ASSETS.md](./ASSETS.md).
 
 ## Deployment
 
-`dist/` is a self-contained static site configured with `base: './'` and `${import.meta.env.BASE_URL}assets/...`. It runs cleanly on any static host (GitHub Pages, Netlify, Cloudflare Pages, Firebase Hosting, Cloud Storage) or on **Google Cloud Run** using the included zero-dependency [server.mjs](./server.mjs), `npm start`, and `.gcloudignore`:
+`dist/` builds with `base: './'` and deploys cleanly to any static host or **Google Cloud Run** via [server.mjs](./server.mjs) and `.gcloudignore`:
 
 ```bash
 npm run build
@@ -107,4 +92,4 @@ CLOUDSDK_CORE_INTERACTIVE_UX_STYLE=OFF gcloud alpha run deploy highland-steam-19
   --region=asia-southeast1 --allow-unauthenticated \
   --labels=managed-by=antigravity --quiet
 ```
-*(Add `--max=1 --no-cpu-boost` when deploying on Google Cloud Starter Tier.)*
+*(Add `--max=1 --no-cpu-boost` on Google Cloud Starter Tier.)*

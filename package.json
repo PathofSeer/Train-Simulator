@@ -2,7 +2,7 @@
   "name": "highland-steam-1936",
   "private": true,
   "version": "0.1.0",
-  "description": "1936 Scottish Highland Steam Train Simulator — Milestone 1: Track & Terrain",
+  "description": "Highland Steam 1936 — High-stakes 1936 Scottish Highland steam driving game",
   "type": "module",
   "scripts": {
     "dev": "vite --port 5173 --host 0.0.0.0",

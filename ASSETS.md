@@ -41,20 +41,20 @@ Generated locally via deterministic acoustic synthesis (`scripts/generate-audio-
 | `shovel_coal.wav` | 0.82 s | 35.4 KB | Coal shovel metallic scoop scrape & anthracite drop | `scripts/generate-audio-assets.mjs` | CC0 / Public Domain |
 | `lever_clank.wav` | 0.14 s | 6.1 KB | Tactile brass/cast-iron cab lever detent click | `scripts/generate-audio-assets.mjs` | CC0 / Public Domain |
 
-## Regenerating Assets & Custom CC0 Overrides
+## Hybrid Procedural + CC0 Drop-In Asset Pipeline
+
+Procedural generators provide clean, deterministic, offline-safe CC0 defaults out of the box, **and** local bundled CC0 real-world assets (textures, WAV audio, or future `.glb` models) are explicitly encouraged to elevate art and audio craft — zero external hotlinks.
 
 ```bash
 npm run assets
 npm run assets -- --preserve-custom
-node scripts/generate-audio-assets.mjs
+npm run audio:assets
 ```
 
-To substitute custom CC0 PNG textures (for example from Poly Haven or ambientCG) without `npm run assets` overwriting them:
-1. Drop your seamless `512×512` (or higher power-of-two) PNG into `public/assets/textures/` using the exact filename above (keep OpenGL `+Y` normals and grayscale roughness maps).
-2. Protect the file using **either**:
-   - a sidecar marker file `<filename>.keep` (e.g., `stone_masonry_albedo.png.keep`), **or**
-   - an entry in `public/assets/textures/custom-manifest.json` (accepts `["stone_masonry_albedo.png"]` or `{"files": ["stone_masonry_albedo.png"]}`).
-3. Run `npm run assets -- --preserve-custom` (or `node scripts/generate-pbr-textures.mjs --preserve-custom`). Optional flags: `--out-dir=<path>` and `--only=<mat1,mat2>`.
+### Protecting Custom Drop-In Assets
+- **Textures (`public/assets/textures/`):** Drop a seamless `512×512` (or power-of-two) PNG using the exact filename above (OpenGL `+Y` normals, grayscale roughness). Protect it with **either** a sidecar `<filename>.keep` file **or** an entry in `public/assets/textures/custom-manifest.json` (`["stone_masonry_albedo.png"]` or `{"files": ["stone_masonry_albedo.png"]}`), then run `npm run assets -- --preserve-custom` (optional flags: `--out-dir=<path>`, `--only=<mat1,mat2>`).
+- **Audio WAVs (`public/assets/audio/`):** Replace any 16-bit PCM WAV (`steam_chuff.wav`, `firebox_loop.wav`, etc.) with a local CC0 field recording matching the filename; the Web Audio engine hot-swaps decoded buffers automatically over procedural fallbacks. Track provenance and license in this file before committing.
+- **Future 3D Models (`.glb`):** Place CC0 `.glb` props/structures locally under `public/assets/models/` (record source URL & CC0 license in this manifest) so Vite bundles them cleanly with `base: './'`.
 
 ## Runtime Canvas Textures (Self-Contained, Zero External Hotlinks)
 - Live 3D cab gauge faces (Speed MPH, Boiler PSI, Brake Pipe PSI), builder's nameplate (`HIGHLAND NO. 42`), headboard, and billowing smoke/steam alpha sprites generated in-memory via HTML5 `<canvas>` inside `src/train/cab.ts`, `src/train/locomotive.ts`, and `src/train/steam.ts`.
