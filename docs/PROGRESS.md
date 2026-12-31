@@ -1,8 +1,8 @@
 # Highland Steam 1936 — Progress Log
 
 ## Current Status
-- **Active phase:** Phase 19 — Kinetic Game Feel, Positive Mastery Loop, PB Ghost & "One More Run" Payoff + Phase 18 Screenshot Polish (**complete**)
-- **Next phase:** User hardware-GPU / audio / driving-feel / touch / gamepad review (and optional push/Cloud Run redeploy when requested)
+- **Active phase:** Phase 20 — Modern Minimalist 1936 HUD & Streamlined 5-Control Core (**complete**)
+- **Next phase:** User hardware-GPU / audio / Redline & Modern Core feel / physical touch paddles / gamepad review (and optional push/Cloud Run redeploy when requested)
 
 ## Phase History
 
@@ -455,6 +455,39 @@
 - **Audio feel & mix:** verify `Prime Fire` firebox draft swell, `Cutoff Groove` chuff brightness punch, `playMailCatch()` clang/whoosh, `playStationArrivalFanfare()` station bell + pea-whistle trill + steam release hiss, and Web Audio unlock on first click of `All Aboard`.
 - **Kinetic driving feel:** verify inertia pitch kick on departure/braking, `60-ft` rail-joint micro-jolt feel synced to clacks, dynamic speed/tunnel FOV transitions, viaduct/heavy-brake shudder, and `reducedMotion` damping.
 - **Real-device FPS, physical touch controls, and gamepad**, plus checking live `v2` `localStorage` PB ghost trace persistence across repeat runs.
+
+### Phase 20: Modern Minimalist 1936 HUD & Streamlined 5-Control Core
+- **Streamlined 5-Control Modern Core, `proSteam` & Redline Overdrive (`14fea26`):** Added `proSteam: boolean` (default `false`, persisted in `highland_steam_1936_access_v1`) to `AccessibilityModal` (`src/ui/accessibility.ts`), optional `modernCore?: boolean` and `overdrive?: boolean` (both defaulting to `false` so `scripts/sim.ts` and Phases 0–19 tests stay untouched) to `PhysicsInput` (`src/train/physics.ts`), and `overdriveActive` on `SteamPhysicsState`. When `proSteam === false`, players drive with **Throttle (`W/S`)**, **Air Brake (`Space`/`B`)**, **Stoke Coal (`F`)**, **Sand (`X`)**, **Whistle (`H`)**, and contextual **Water Injector (`I`)**, with automatic cutoff notching and damper regulation while preserving real wet/steep wheelslip, finite coal/water, and stationary `S` hold Set Back (`>= 0.35 s`, capped `<= 10 MPH`). Pushing Redline Overdrive (`Shift+W`, dragging Throttle past `100%`, or Gamepad `RT+W`) while `boilerPSI > 135` adds `+18%` tractive effort, `+14 MPH` valve envelope, and `1.65×` coal & water consumption. Preserved `TrainControls.mode` (`'easy' | 'driver'`), all bindings, and auto-enabled `proSteam` if dragging 3D cab Reverser/Damper (`src/main.ts`); Mastery bonuses require `proSteam === true`.
+- **Modern Minimalist Smoked-Glass & Brass HUD (`037e9d9`):** Replaced the boxed mahogany dashboard with a translucent 1936 driving HUD (`src/ui/hud.ts`, `src/ui/hudGauges.ts`, `src/styles.css`, `src/world/operationsLogic.ts`, `src/app/session.ts`, `src/game/scoring.ts`): razor-thin top-center `#horizon-bar` (`36 px`, next station & distance, 1.5 km upcoming slope/marker/signal/PB-ghost ribbon via `collectHorizonMarkers()`, booked clock/pace delta), bottom-right `#driving-cluster` (`148×148` desktop / `112×112` mobile curved Speed & Redline SVG Arc + 2×2 radial rings for `PSI`, `COAL`, `WATER` w/ slosh, `SAND/AIR` + conditional Pro Steam `CUT`/`DMP` micro-arcs), bottom-left `#action-chips` (contextual pulsing `[I] Water` `< 32%`), vertical desktop faders, and `52 px` (`>= 44 px`) mobile/coarse vertical touch paddles. Preserved `?dev=1` `DevDrawer`.
+- **Unified Operations & Pause Hub (`b561e47`):** Created `src/ui/pauseMenu.ts` (`PauseMenu` with 7 cards: Resume, Restart, Logbook, Depot, Route Map, Photo Mode, Settings & Pro Steam badge) and stripped `#top-right-chrome` down to `£`, Camera cycle pill (+ `Inside` toggle in `cab`), conditional `?dev=1` `Inspect` / Free Roam `Repair`, and `Esc` Menu button while preserving `L`, `D`, `M`, `P`, `1–5`, and `Esc`.
+- **Cruise Auto-Fade & Minimal Cinema Mode (`ad43781`):** Added pure `shouldCruiseAutoFade()` (`src/ui/hudGauges.ts`) dimming `#top-right-chrome` to `0.36` opacity after `3.5 s` idle at `> 8 MPH` with zero warnings/approach/prompt/hover/pause (never dimming Speed Arc or active warnings), `U` Minimal Cinema Mode (`body.hud-minimal`, `src/app/inputBinder.ts`, `src/ui/hud.ts`), and updated the `Controls & Gamepad` Settings tab.
+- **Browser-Caught Defect & Polish Pass (`c77ff63`):** Restored `.brass-btn.hidden { display: none; }` in `src/styles.css` (fixing `#btn-shed-repair`, `#btn-cab-view`, `#btn-dev-toggle`, and `#res-next` staying visible when hidden), tightened `#horizon-bar` width/padding (`max-width: min(580px, calc(100vw - 560px))`, widened narrow-desktop breakpoint `960 → 1140 px`) to eliminate desktop overlap against `#top-right-chrome`, added `text-shadow` contrast & `5 px` gap on paddle labels, shrank radial ring value font (`8.0` inner-air / `9.0` single-arc at `y=34.0`) so `100%` fits inside `40×40` mobile rings, and moved `Escape` (`e.code`/`e.key`, `!e.repeat`, `e.preventDefault()`) above the input-element guard in `src/app/inputBinder.ts` (plus `!e.repeat` on `P/L/D/M`).
+- **Tests (`tests/phase20.test.ts`, Phase 20.5):** Added 5 test blocks covering `PhysicsInput.overdrive` (measured steady-state on pinned `185 PSI` level track: stock `rev=0.40` `28.26 m/s`, overdrive `31.51 m/s` @ 35 s → `33.24 m/s` @ 60 s → `34.09 m/s / 76.3 MPH` @ 120 s; overdrive `modernCore` `33.61 m/s` @ 120 s), Modern Core auto-cutoff/auto-damper/real wheelslip/Set Back cap/`Shift+W`, pure HUD helpers (`computeSpeedArcAngles`, `shouldCruiseAutoFade`, `computeMobileHudLayout`, `collectHorizonMarkers`), `PauseMenu` open/close/dispose, and `InputBinder` `Escape` focus-bypass & repeat suppression.
+
+#### Before → After Metrics
+| Metric | Before Phase 20 (`f6a63ee`) | After Phase 20 | Delta |
+| --- | ---: | ---: | --- |
+| Automated tests (`npm test`) | `97/97` | **`102/102`** (`0` failed/skipped) | **+5 tests** |
+| App JS bundle (`dist/assets/index-*.js`) | `434.83 kB` (`130.40 kB` gzip) | **`446.46 kB` (`133.38 kB` gzip)** | `+11.63 kB` (`+2.98 kB` gzip) |
+| Vendor JS chunk (`dist/assets/three-*.js`) | `615.23 kB` (`154.04 kB` gzip) | **`615.23 kB` (`154.04 kB` gzip)** | Unchanged |
+| Production CSS (`dist/assets/index-*.css`) | `32.61 kB` (`7.90 kB` gzip) | **`35.05 kB` (`8.33 kB` gzip)** | `+2.44 kB` (`+0.43 kB` gzip) |
+| `dist/index.html` | `1.24 kB` (`0.71 kB` gzip) | **`1.24 kB` (`0.71 kB` gzip)** | Unchanged |
+| `npm run sim` Full-Power Easy Lap | `840.7 s`, `20440.8 m`, `54.4 / 87.5 MPH`, `0.0%` blow-off | **`840.7 s`, `20440.8 m`, `54.4 / 87.5 MPH`, `0.0%` blow-off** | Identical |
+| Autopilots (`phase4` & `phase6`) | `93 / 95 / 94 / 93 / 93 / 93 Gold`, `0` SPADs | **`93 / 95 / 94 / 93 / 93 / 93 Gold`, `0` SPADs** | Identical |
+
+#### Browser Verification (`http://localhost:4173`, `BROWSER_HOST_FACTS`: `visited_origins: http://localhost:4173`, `blocked_origins: none`)
+- **Console / WebGL / GLSL Shaders:** **0 non-audio console errors, 0 JS exceptions, and 0 WebGL/GLSL errors** across `?level=glenmore_stopper&quality=low` and `?dev=1&quality=low` at `1280×720` and `390×844` (only the 6 expected sandbox HTTP `403` responses on `/assets/audio/*.wav`).
+- **Desktop `1280×720` DOM Checks (post-`c77ff63`):** `#btn-shed-repair` hidden (`false`), `#horizon-bar` (`x=350..930`) vs `#top-right-chrome` (`x=1018.41..1268`) **`+88.41 px` gap** (`0 px` overlap); `?dev=1` with `Inspect` visible (`x=369.25..910.75` vs `x=942.5..1268`) **`+31.75 px` gap** (`0 px` overlap); `Escape` toggle sequence deterministic (`open: true → false → true → false`); `#btn-cab-view` hidden after switching to Chase. Earlier pass confirmed `Shift+W` Redline Overdrive glow (`is-overdrive`), Pause Hub 7 cards, Pro Steam `#pro-steam-arcs`, `U` Minimal Cinema Mode (`body.hud-minimal`), and `?dev=1` `DevDrawer`. *(SwiftShader software WebGL timed out `capturePage` at `1280×720`, so desktop screenshots could not be written.)*
+- **Host-verified mobile screenshots (`390×844`, `quality=low`):**
+  - `final_step_52.png` (pre-`c77ff63` driving HUD): exposed the missing `.brass-btn.hidden` rule (red `Repair` pill visible) and slightly tight `100%` text inside the `40×40` Sand/Air ring.
+  - `final_step_70.png` (post-`c77ff63` driving HUD): clean 4-pill top row (`£100`, `Cab`, `Inside`, `≡ Esc`), smoked-glass `#horizon-bar` on Row 2, banner cleanly below at `y=90 px`, zero horizontal overflow (`scrollWidth <= 390`), `52 px` vertical `THR`/`BRK` paddles with crisp shadowed labels flanking the `112×112` Speed Arc + 4×`40×40` radial rings (`100%` fits cleanly inside inner air ring), and `44 px` `#action-chips`.
+
+## Manual Checks Still Needed (User — Phase 20)
+- **Desktop `1280×720` visual review on hardware GPU:** inspect smoked-glass backdrop blur, `#horizon-bar` readability, Speed & Redline Overdrive arc glow (`Shift+W` / dragging past `100%`), Pro Steam micro-arcs, Pause Hub blur overlay, Cruise Auto-Fade (`3.5 s` idle `> 8 MPH`), and `U` Minimal Cinema Mode (SwiftShader timed out desktop screenshots).
+- **Audio & driving feel:** verify Modern Core vs Pro Steam driving feel, Redline Overdrive boiler-pressure drain tension, stationary `S` hold Set Back feel, and Web Audio mix (not verifiable in headless sandbox).
+- **Real-device frame rate (`high`/`medium`/`mobile`):** confirm `backdrop-filter: blur(...)` + SVG arc updates hold smooth FPS alongside `EffectComposer`.
+- **Physical mobile touch paddles & gamepad:** verify thumb-drag ergonomics and pointer-capture feel on `THR`/`BRK` vertical paddles + `44 px` action chips on real iOS/Android hardware, plus Gamepad `RT+W` overdrive, `Y` mode cycle, and `Esc`/pause flow.
+
 
 
 
