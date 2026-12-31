@@ -2,11 +2,11 @@ import type { BiomeBookmark } from '../world/routeData';
 import type { QualityTierId } from '../config/quality';
 import type { ControlMode, SteamPhysicsState } from '../train/physics';
 import type { OperationsTelemetry, SignalAspect } from '../world/operations';
+import { formatSignedStationDistance, type HorizonMarker } from '../world/operationsLogic';
 import type { AudioMixerSettings, AudioTelemetry } from '../audio/index';
 import type { SeasonId, TimeOfDayPreset } from '../world/atmosphere';
 import type { WeatherPreset } from '../world/weather';
 import type { MomentId } from '../career/moments';
-import { formatSignedStationDistance } from '../world/operationsLogic';
 import type { FiremanMode } from '../career/fireman';
 import type { LevelHudSnapshot } from '../game/runner';
 import type { GradientStripSample } from '../game/scoring';
@@ -15,16 +15,22 @@ import type { Disposable } from '../core/lifecycle';
 import type { CameraMode } from '../core/types';
 export type { CameraMode };
 import {
-  buildBrassGaugeSVG,
-  createGradientStrip,
+  buildProMicroArcSVG,
+  buildRadialRingSVG,
+  buildSpeedArcSVG,
+  createHorizonRibbon,
   setClassName,
   setInputValue,
   setText,
   setWidthPct,
-  updateGauge,
-  updateGradientStrip,
-  type BrassGaugeHandle,
-  type GradientStripHandle,
+  updateHorizonRibbon,
+  updateProMicroArc,
+  updateRadialRing,
+  updateSpeedArc,
+  type HorizonRibbonHandle,
+  type ProMicroArcHandle,
+  type RadialRingHandle,
+  type SpeedArcHandle,
 } from './hudGauges';
 import { DevDrawer } from './devDrawer';
 
@@ -48,6 +54,7 @@ export interface HudCallbacks {
   onQualityChange(tier: QualityTierId): void;
   onModeToggle(): void;
   onEasyLever(val: number): void;
+  onThrottle(val: number): void;
   onSetBackToggle(): void;
   onLevelRetry(): void;
   onShedRepair(): void;
@@ -71,6 +78,8 @@ export interface HudUpdateData {
   audio: AudioTelemetry;
   audioMixer: AudioMixerSettings;
   mode: ControlMode;
+  proSteam: boolean;
+  overdrive: boolean;
   easyLever: number;
   easySetBack: boolean;
   regulator: number;
@@ -93,6 +102,61 @@ export interface HudUpdateData {
   cameraMode: CameraMode;
   level: LevelHudSnapshot | null;
   gradientAhead: GradientStripSample[];
+  horizonMarkers: HorizonMarker[];
+}
+
+interface VerticalFaderHandle {
+  track: HTMLElement;
+  fill: HTMLElement;
+  thumb: HTMLElement;
+  valEl: HTMLElement;
+  min: number;
+  max: number;
+}
+
+function bindVerticalFader(
+  track: HTMLElement,
+  min: number,
+  max: number,
+  onValue: (v: number) => void,
+): void {
+  let activeId: number | null = null;
+  const applyFromY = (clientY: number) => {
+    const rect = track.getBoundingClientRect();
+    if (rect.height <= 0) return;
+    const rawFrac = 1 - (clientY - rect.top) / rect.height;
+    const frac = Math.max(0, Math.min(1, rawFrac));
+    const v = min + frac * (max - min);
+    onValue(v);
+  };
+  track.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    track.setPointerCapture?.(e.pointerId);
+    activeId = e.pointerId;
+    track.classList.add('dragging');
+    applyFromY(e.clientY);
+  });
+  track.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== activeId) return;
+    applyFromY(e.clientY);
+  });
+  const end = (e: PointerEvent) => {
+    if (e.pointerId !== activeId) return;
+    activeId = null;
+    track.classList.remove('dragging');
+  };
+  track.addEventListener('pointerup', end);
+  track.addEventListener('pointercancel', end);
+  track.addEventListener('lostpointercapture', end);
+}
+
+function updateVerticalFader(h: VerticalFaderHandle, value: number, label: string, overdrive = false): void {
+  const frac = Math.max(0, Math.min(1, (value - h.min) / (h.max - h.min)));
+  const pct = `${(frac * 100).toFixed(1)}%`;
+  if (h.fill.style.height !== pct) h.fill.style.height = pct;
+  if (h.thumb.style.bottom !== pct) h.thumb.style.bottom = pct;
+  setText(h.valEl, label);
+  h.track.classList.toggle('is-overdrive', overdrive);
 }
 
 export class DrivingHud implements Disposable {
@@ -100,33 +164,33 @@ export class DrivingHud implements Disposable {
   private callbacks: HudCallbacks;
   private devDrawer: DevDrawer | null = null;
 
-  private ttCard: HTMLElement;
-  private ttStation: HTMLElement;
-  private ttPounds: HTMLElement;
-  private ttDist: HTMLElement;
-  private ttTime: HTMLElement;
-  private ttPace: HTMLElement;
-  private ttPb: HTMLElement;
-  private ttGrade: HTMLElement;
-  private ttBiome: HTMLElement;
-  private ttSigDot: HTMLElement;
-  private ttSigText: HTMLElement;
-  private ttCDist: HTMLElement;
-  private ttCSigDot: HTMLElement;
-  private ttCSigText: HTMLElement;
-  private limitPlaque: HTMLElement;
-  private hudLimit: HTMLElement;
+  private hzStation: HTMLElement;
+  private hzDist: HTMLElement;
+  private hzRibbon: HorizonRibbonHandle;
+  private hzSigDot: HTMLElement;
+  private hzSigText: HTMLElement;
+  private hzTime: HTMLElement;
+  private hzPace: HTMLElement;
+  private hzPb: HTMLElement;
+  private hzComfortWrap: HTMLElement;
+  private hzComfortLbl: HTMLElement;
+  private hzComfortFill: HTMLElement;
 
+  private hudPounds: HTMLElement;
   private btnMode: HTMLButtonElement;
   private btnCamCycle: HTMLButtonElement;
   private btnCabView: HTMLButtonElement;
   private btnMobileMenu: HTMLButtonElement;
   private topSecondaryWrap: HTMLElement;
+  private btnLevelRetry: HTMLButtonElement;
+  private btnShedRepair: HTMLButtonElement;
 
   private onboardingHint: HTMLElement;
-  private toastBanner: HTMLElement;
+  private approachBanner: HTMLElement;
+  private promptBanner: HTMLElement;
   private boilerBanner: HTMLElement;
   private slipBanner: HTMLElement;
+  private toastBanner: HTMLElement;
   private boardingPanel: HTMLElement;
   private boardingLabel: HTMLElement;
   private boardingFill: HTMLElement;
@@ -134,49 +198,28 @@ export class DrivingHud implements Disposable {
   private callumText: HTMLElement;
   private soundCaption: HTMLElement;
 
-  private gSpeed: BrassGaugeHandle;
-  private gradStrip: GradientStripHandle;
-  private vitalPills: HTMLElement;
-  private pillBoiler: HTMLElement;
-  private pillBoilerVal: HTMLElement;
-  private pillBrake: HTMLElement;
-  private pillBrakeVal: HTMLElement;
-  private pillFire: HTMLElement;
-  private pillTempVal: HTMLElement;
-  private barWater: HTMLElement;
-  private barCoal: HTMLElement;
-  private barSand: HTMLElement;
-  private lblWater: HTMLElement;
-  private lblCoal: HTMLElement;
-  private lblSand: HTMLElement;
-
-  private easyPane: HTMLElement;
-  private driverPane: HTMLElement;
-  private easyLever: HTMLInputElement;
-  private easyLabel: HTMLElement;
-  private regSlider: HTMLInputElement;
+  private speedArc: SpeedArcHandle;
+  private ringPsi: RadialRingHandle;
+  private ringCoal: RadialRingHandle;
+  private ringWater: RadialRingHandle;
+  private ringSand: RadialRingHandle;
+  private proArcsWrap: HTMLElement;
+  private proCutoffArc: ProMicroArcHandle;
+  private proDamperArc: ProMicroArcHandle;
   private revSlider: HTMLInputElement;
-  private brkSlider: HTMLInputElement;
   private dmpSlider: HTMLInputElement;
-  private regVal: HTMLElement;
-  private revVal: HTMLElement;
-  private cutoffGroove: HTMLElement;
-  private brkVal: HTMLElement;
-  private dmpVal: HTMLElement;
-  private btnSandersEasy: HTMLButtonElement;
-  private btnSandersDrv: HTMLButtonElement;
+
+  private faderThrottleDesk: VerticalFaderHandle;
+  private faderBrakeDesk: VerticalFaderHandle;
+  private faderThrottleTouch: VerticalFaderHandle;
+  private faderBrakeTouch: VerticalFaderHandle;
+
+  private btnCoal: HTMLButtonElement;
+  private btnSand: HTMLButtonElement;
+  private btnWhistle: HTMLButtonElement;
+  private btnWater: HTMLButtonElement;
   private btnSetBack: HTMLButtonElement;
-  private btnLevelRetry: HTMLButtonElement;
-  private btnShedRepair: HTMLButtonElement;
-  private levelStrip: HTMLElement;
-  private comfortFill: HTMLElement;
-  private comfortLbl: HTMLElement;
-  private approachBanner: HTMLElement;
-  private promptBanner: HTMLElement;
-  private btnInjector: HTMLButtonElement;
   private btnEmergency: HTMLButtonElement;
-  private btnWhistleEasy: HTMLButtonElement;
-  private btnWhistleDrv: HTMLButtonElement;
   private tooltip: HTMLElement;
 
   private tipTimer: number | null = null;
@@ -185,11 +228,9 @@ export class DrivingHud implements Disposable {
   private colorblindSignals = false;
   private visualCaptionsOn = false;
   private lastSandersOn = false;
+  private proSteamOn = false;
 
   private readonly onWindowPointerDown: (e: PointerEvent) => void;
-  private readonly onWindowResize = (): void => {
-    if (window.innerWidth < 600) this.ttCard.classList.add('collapsed');
-  };
 
   constructor(
     root: HTMLElement,
@@ -197,203 +238,189 @@ export class DrivingHud implements Disposable {
     bookmarks: BiomeBookmark[],
     initialQuality: QualityTierId,
     initialMode: ControlMode,
-    isMobile: boolean,
+    _isMobile: boolean,
     devMode: boolean,
-    callbacks: HudCallbacks
+    callbacks: HudCallbacks,
   ) {
     this.root = root;
     this.callbacks = callbacks;
 
     root.innerHTML = `
-      <div id="hud-top">
-        <div id="top-left-cluster">
-          <div id="timetable-card" class="panel${isMobile ? ' collapsed' : ''}" data-tip="Pocket-Watch Timetable — tap header to collapse or expand">
-            <div id="tt-header">
-              <div class="tt-title-wrap">
-                <span class="tt-eyebrow">Next Station</span>
-                <span id="tt-station">Glenmore Bridge</span>
-              </div>
-              <div class="tt-right-head">
-                <span id="tt-pounds">£100</span>
-                <span id="tt-chev">▾</span>
-              </div>
-            </div>
-            <div id="tt-collapsed-strip">
-              <span id="tt-c-dist" class="tt-v">4.14 km</span>
-              <span class="tt-c-sep">•</span>
-              <span id="tt-c-sig-dot" class="sig-dot green"></span>
-              <span id="tt-c-sig-text">Line Clear</span>
-            </div>
-            <div id="tt-body">
-              <div class="tt-kv"><span class="tt-k">Distance</span><span id="tt-dist" class="tt-v">4.14 km</span></div>
-              <div class="tt-kv"><span class="tt-k">Due In</span><span class="tt-v"><span id="tt-time">4:10</span><span id="tt-pace" class="pace-delta"></span><span id="tt-pb" class="pb-delta"></span></span></div>
-              <div class="tt-kv"><span class="tt-k">Grade</span><span id="tt-grade" class="tt-v">LEVEL</span></div>
-              <div class="tt-kv"><span class="tt-k">Biome</span><span id="tt-biome" class="tt-v">Loch Shore</span></div>
-              <div id="tt-signal-row"><span id="tt-sig-dot" class="sig-dot green"></span><span id="tt-sig-text">Signal Clear</span></div>
-            </div>
-          </div>
-          <div id="limit-plaque" data-tip="Current Trackside Speed Limit (turns red if >3 MPH over)">
-            <span id="hud-limit">20</span>
-            <span class="limit-sub">MPH</span>
-          </div>
+      <div id="horizon-bar" class="glass-pill" data-tip="Line Horizon — station, next 1.5 km slopes, speed drops, signals & PB ghost">
+        <div class="hz-left">
+          <span id="hz-station">Glenmore Bridge</span>
+          <span id="hz-dist" class="hz-dist">4.14 km</span>
         </div>
+        <div class="hz-center">
+          <svg id="hz-ribbon-svg" viewBox="0 0 220 26" aria-label="Upcoming 1.5 km line ribbon"></svg>
+          <span class="hz-sig">
+            <span id="hz-sig-dot" class="sig-dot green"></span>
+            <span id="hz-sig-text">CLR</span>
+          </span>
+        </div>
+        <div class="hz-right">
+          <span id="hz-time" class="hz-time">5:00</span>
+          <span id="hz-pace" class="pace-delta"></span>
+          <span id="hz-pb" class="pb-delta"></span>
+          <span id="hz-comfort-wrap" class="hz-comfort hidden" data-tip="Passenger comfort">
+            <span id="hz-comfort-lbl">100%</span>
+            <span class="hz-comfort-track"><span id="hz-comfort-fill"></span></span>
+          </span>
+        </div>
+      </div>
 
-        <div id="top-right-bar">
-          <button id="btn-mode-toggle" class="brass-btn active" type="button" data-tip="Cycle driving mode: Easy → Driver + Callum → Full Manual">Easy Mode</button>
-          <button id="btn-level-retry" class="brass-btn compact hidden" type="button" data-tip="Restart current level cleanly">Retry</button>
-          <button id="btn-shed-repair" class="brass-btn danger compact hidden" type="button" data-tip="Call shed fitters to replace melted fusible plug and re-light boiler">Shed Repair</button>
-          <button id="btn-cam-cycle" class="brass-btn compact" type="button" data-tip="Cycle Camera (1–5)">Cam</button>
-          <button id="btn-mobile-menu" class="brass-btn compact" type="button" aria-label="More options" aria-expanded="false" aria-controls="top-secondary-wrap" data-tip="More options"><svg class="hud-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg></button>
-          <div id="top-secondary-wrap">
-            <button id="btn-logbook" class="brass-btn compact" type="button" data-tip="1936 Driver's Logbook & Career Runs (L)">Log</button>
-            <button id="btn-depot" class="brass-btn compact" type="button" data-tip="Locomotive Depot — Upgrades & Heritage Engines (D)">Depot</button>
-            <button id="btn-map" class="brass-btn compact" type="button" data-tip="Interactive 20 km Route Map (M)">Map</button>
-            <button id="btn-access" class="brass-btn compact" type="button" aria-label="Settings & Accessibility" data-tip="Settings: Graphics Quality, Audio Volume/Mute, Accessibility & AI Fireman"><svg class="hud-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg></button>
-            <button id="btn-photo" class="brass-btn compact" type="button" aria-label="Photo Mode" data-tip="Photo Mode & 1936 Vintage Postcard (P)"><svg class="hud-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></button>
-            <button id="btn-dev-toggle" class="brass-btn compact${devMode ? '' : ' hidden'}" type="button" data-tip="Inspect drawer: Cameras, Sky, Weather, Moments & Audio">Inspect</button>
-            <button id="btn-fullscreen" class="brass-btn compact" type="button" aria-label="Toggle Fullscreen" data-tip="Toggle Fullscreen"><svg class="hud-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg></button>
-          </div>
+      <div id="top-right-bar">
+        <span id="hud-pounds" class="glass-badge" data-tip="Railway Pounds balance">£100</span>
+        <button id="btn-mode-toggle" class="brass-btn compact" type="button" data-tip="Cycle Modern Core / Pro Steam + Callum / Pro Steam Manual">Core</button>
+        <button id="btn-level-retry" class="brass-btn compact hidden" type="button" data-tip="Restart current level cleanly">Retry</button>
+        <button id="btn-shed-repair" class="brass-btn danger compact hidden" type="button" data-tip="Call shed fitters to replace melted fusible plug">Repair</button>
+        <button id="btn-cam-cycle" class="brass-btn compact" type="button" data-tip="Cycle Camera (1–5)">Cab</button>
+        <button id="btn-cab-view" class="brass-btn compact" type="button" aria-pressed="false" data-tip="Switch inside 3D cab footplate (1)">Inside</button>
+        <button id="btn-mobile-menu" class="brass-btn compact" type="button" aria-label="More options" aria-expanded="false" aria-controls="top-secondary-wrap"><svg class="hud-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg></button>
+        <div id="top-secondary-wrap">
+          <button id="btn-logbook" class="brass-btn compact" type="button" data-tip="1936 Driver's Logbook & Career Runs (L)">Log</button>
+          <button id="btn-depot" class="brass-btn compact" type="button" data-tip="Locomotive Depot (D)">Depot</button>
+          <button id="btn-map" class="brass-btn compact" type="button" data-tip="20 km Route Map (M)">Map</button>
+          <button id="btn-access" class="brass-btn compact" type="button" aria-label="Settings & Pro Steam" data-tip="Settings & Pro Steam"><svg class="hud-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg></button>
+          <button id="btn-photo" class="brass-btn compact" type="button" aria-label="Photo Mode" data-tip="Photo Mode (P)"><svg class="hud-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></button>
+          <button id="btn-dev-toggle" class="brass-btn compact${devMode ? '' : ' hidden'}" type="button" data-tip="Inspect drawer">Inspect</button>
+          <button id="btn-fullscreen" class="brass-btn compact" type="button" aria-label="Toggle Fullscreen" data-tip="Toggle Fullscreen"><svg class="hud-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg></button>
         </div>
       </div>
 
       <div id="banner-stack">
-        <div id="level-hud-strip" class="panel hidden">
-          <div class="grad-strip-wrap" data-tip="Upcoming gradient over the next 1.5 km">
-            <span class="lvl-mini-lbl">Next 1.5 km</span>
-            <svg id="grad-strip-svg" viewBox="0 0 150 28" aria-label="Upcoming gradient strip"></svg>
-          </div>
-          <div class="comfort-wrap" data-tip="Passenger comfort — ease brakes smoothly before stopping">
-            <div class="vital-lbl"><span>Comfort</span><span id="comfort-lbl">100%</span></div>
-            <div class="vital-track"><div id="comfort-fill" class="vital-fill"></div></div>
-          </div>
-        </div>
         <div id="approach-banner" class="hud-banner approach hidden"></div>
         <div id="prompt-banner" class="hud-banner prompt hidden"></div>
-        <div id="onboarding-hint" class="hud-banner">Push lever forward to depart</div>
+        <div id="onboarding-hint" class="hud-banner">Hold W or drag Throttle up to depart</div>
         <div id="boiler-banner" class="hud-banner bad hidden"></div>
-        <div id="slip-banner" class="hud-banner warn hidden">WHEELSLIP! Ease power or engage Sanders</div>
+        <div id="slip-banner" class="hud-banner warn hidden">WHEELSLIP! Ease power or engage Sand (X)</div>
         <div id="toast-banner" class="hud-banner hidden"></div>
         <div id="boarding-panel" class="hidden">
           <div id="boarding-label">Boarding Passengers…</div>
           <div class="boarding-track"><div id="boarding-fill"></div></div>
         </div>
         <div id="callum-card" class="hidden">
-          <span class="callum-name">Callum (Fireman):</span>
+          <span class="callum-name">Callum:</span>
           <span id="callum-text"></span>
         </div>
         <div id="sound-caption" class="hidden"></div>
       </div>
 
-      <div id="hud-console" class="panel">
-        <button id="btn-cab-view" class="brass-btn compact" type="button" aria-pressed="false" data-tip="Switch inside 3D cab footplate (1)">Inside Cab</button>
-        <div id="gauges-row">
-          <div class="gauge-wrap" data-tip="Speedometer (MPH) — stay within trackside speed limits">
-            <svg id="g-speed" viewBox="0 0 100 100"></svg>
+      <div id="action-chips">
+        <button id="btn-coal" class="action-chip" type="button" data-tip="Stoke Coal into Firebox (F)">
+          <span class="key-badge">F</span><span class="chip-lbl">Coal</span>
+        </button>
+        <button id="btn-sand" class="action-chip" type="button" data-tip="Toggle Sanders for rail grip (X)">
+          <span class="key-badge">X</span><span class="chip-lbl">Sand</span>
+        </button>
+        <button id="btn-whistle" class="action-chip" type="button" data-tip="Hold Steam Whistle (H)">
+          <span class="key-badge">H</span><span class="chip-lbl">Whistle</span>
+        </button>
+        <button id="btn-injector" class="action-chip chip-water" type="button" data-tip="Water Injector — refills boiler sight glass (I)">
+          <span class="key-badge">I</span><span class="chip-lbl">Water</span>
+        </button>
+        <button id="btn-setback" class="action-chip hidden" type="button" data-tip="Reverse Set Back (≤10 MPH)">
+          <span class="chip-lbl">Set Back</span>
+        </button>
+        <button id="btn-estop" class="action-chip chip-danger hidden" type="button" data-tip="Emergency Brake (Shift+E)">
+          <span class="chip-lbl">E-Stop</span>
+        </button>
+      </div>
+
+      <div id="touch-paddles" aria-hidden="false">
+        <div class="paddle-col left">
+          <span class="paddle-lbl">THR</span>
+          <div id="touch-thr-track" class="vfader-track touch-paddle thr">
+            <div class="redline-zone"></div>
+            <div id="touch-thr-fill" class="vfader-fill thr"></div>
+            <div id="touch-thr-thumb" class="vfader-thumb thr"></div>
           </div>
-          <div id="vital-pills" class="vital-pills hidden">
-            <div id="pill-boiler" class="vital-pill" data-tip="Boiler Steam Pressure (PSI) — keep 140–195 PSI; vents at 195 PSI">
-              <span class="vp-lbl">BOILER</span><span id="pill-boiler-val" class="vp-val">185 PSI</span>
-            </div>
-            <div id="pill-brake" class="vital-pill" data-tip="Westinghouse Brake Pipe / Main Reservoir (PSI) — avoid rapid fanning or air runs low">
-              <span class="vp-lbl">BRAKE</span><span id="pill-brake-val" class="vp-val">90 / R110</span>
-            </div>
-            <div id="pill-fire" class="vital-pill" data-tip="Firebox Temperature (°F) — wait between shovels so green coal doesn't cool it">
-              <span class="vp-lbl">FIRE</span><span id="pill-temp-val" class="vp-val">880°F</span>
-            </div>
+          <span id="touch-thr-val" class="paddle-val">0%</span>
+        </div>
+        <div class="paddle-col right">
+          <span class="paddle-lbl">BRK</span>
+          <div id="touch-brk-track" class="vfader-track touch-paddle brk">
+            <div id="touch-brk-fill" class="vfader-fill brk"></div>
+            <div id="touch-brk-thumb" class="vfader-thumb brk"></div>
           </div>
-          <div class="vitals-col" data-tip="Sight-Glass Water (sloshes on grades — keep >10% or fusible plug blows!), Coal Bed, and Sand Supply">
-            <div class="vital-bar-wrap">
-              <div class="vital-lbl"><span>Water</span><span id="lbl-water">78%</span></div>
-              <div class="vital-track"><div id="bar-water" class="vital-fill"></div></div>
-            </div>
-            <div class="vital-bar-wrap">
-              <div class="vital-lbl"><span>Coal</span><span id="lbl-coal">76%</span></div>
-              <div class="vital-track"><div id="bar-coal" class="vital-fill"></div></div>
-            </div>
-            <div class="vital-bar-wrap">
-              <div class="vital-lbl"><span>Sand</span><span id="lbl-sand">100%</span></div>
-              <div class="vital-track"><div id="bar-sand" class="vital-fill"></div></div>
-            </div>
+          <span id="touch-brk-val" class="paddle-val">0%</span>
+        </div>
+      </div>
+
+      <div id="driving-cluster">
+        <div id="pro-steam-arcs" class="hidden" data-tip="Pro Steam manual Cutoff (R/T) and Damper (C/V)">
+          <div class="pro-micro-col">
+            <svg id="arc-cutoff" viewBox="0 0 44 44"></svg>
+            <input id="sl-rev" class="pro-mini-range" type="range" min="-0.75" max="0.75" step="0.01" value="0.6" aria-label="Reverser Cutoff" />
+          </div>
+          <div class="pro-micro-col">
+            <svg id="arc-damper" viewBox="0 0 44 44"></svg>
+            <input id="sl-dmp" class="pro-mini-range" type="range" min="0" max="1" step="0.01" value="0.55" aria-label="Firebox Damper" />
           </div>
         </div>
 
-        <div id="controls-area">
-          <div id="easy-controls" class="mode-pane">
-            <div class="easy-lever-wrap" data-tip="Combined Power / Coast / Brake Lever — push right to go, left to brake (W/S)">
-              <div class="lever-labels">
-                <span class="lbl-brake">◄ Brake</span>
-                <span id="easy-label" class="lbl-coast">COAST</span>
-                <span class="lbl-power">Power ►</span>
-              </div>
-              <input id="easy-lever" type="range" min="-1" max="1" step="0.01" value="0" aria-label="Power Coast Brake Lever" />
-            </div>
-            <div class="action-btns">
-              <button id="btn-setback" class="brass-btn hidden" type="button" data-tip="Reverse back to the stop mark (capped at 10 MPH)">Set Back</button>
-              <button id="btn-sand-easy" class="brass-btn" type="button" data-tip="Sanders — drop sand onto damp rails to stop wheelslip (X)">Sand <span class="key-badge">X</span></button>
-              <button id="btn-whistle-easy" class="brass-btn" type="button" data-tip="Steam Whistle — hold to blow (H)">Whistle <span class="key-badge">H</span></button>
-            </div>
-          </div>
+        <div id="resource-rings">
+          <svg id="ring-psi" class="res-ring" viewBox="0 0 48 48" data-tip="Boiler Steam Pressure (PSI)"></svg>
+          <svg id="ring-coal" class="res-ring" viewBox="0 0 48 48" data-tip="Firebox Coal Bed (%)"></svg>
+          <svg id="ring-water" class="res-ring" viewBox="0 0 48 48" data-tip="Boiler Sight-Glass Water (%) — sloshes on grades"></svg>
+          <svg id="ring-sand" class="res-ring" viewBox="0 0 48 48" data-tip="Sand Supply (%) & Main Air Reservoir (PSI)"></svg>
+        </div>
 
-          <div id="driver-controls" class="mode-pane hidden">
-            <div class="driver-sliders">
-              <label class="ctrl-slider" data-tip="Regulator (Throttle) — steam flow to cylinders (W/S)">
-                <span class="ctrl-head"><span>Reg <span class="key-badge">W/S</span></span><span id="val-reg">0%</span></span>
-                <input id="sl-reg" type="range" min="0" max="1" step="0.01" value="0" />
-              </label>
-              <label class="ctrl-slider rev-s" data-tip="Reverser / Cutoff (-75% rev to +75% fwd) — notch back at speed (R/T)">
-                <span class="ctrl-head"><span>Cutoff <span class="key-badge">R/T</span><span id="cutoff-groove" class="groove-tag hidden">GROOVE</span></span><span id="val-rev">+60%</span></span>
-                <input id="sl-rev" type="range" min="-0.75" max="0.75" step="0.01" value="0.6" />
-              </label>
-              <label class="ctrl-slider brake-s" data-tip="Train Brake — realistic Westinghouse air lag (Space/B)">
-                <span class="ctrl-head"><span>Brake <span class="key-badge">SPC/B</span></span><span id="val-brk">0%</span></span>
-                <input id="sl-brk" type="range" min="0" max="1" step="0.01" value="0" />
-              </label>
-              <label class="ctrl-slider" data-tip="Firebox Damper — controls air draft & boiler heat rate (C/V)">
-                <span class="ctrl-head"><span>Damper <span class="key-badge">C/V</span></span><span id="val-dmp">55%</span></span>
-                <input id="sl-dmp" type="range" min="0" max="1" step="0.01" value="0.55" />
-              </label>
+        <div id="desk-faders">
+          <div class="desk-fader-col" data-tip="Throttle (W/S) — drag past 100% or hold Shift+W for Redline Overdrive">
+            <span class="fader-lbl">THR</span>
+            <div id="desk-thr-track" class="vfader-track desk-fader thr">
+              <div class="redline-zone"></div>
+              <div id="desk-thr-fill" class="vfader-fill thr"></div>
+              <div id="desk-thr-thumb" class="vfader-thumb thr"></div>
             </div>
-            <div class="action-btns">
-              <button id="btn-coal" class="brass-btn" type="button" data-tip="Shovel Coal into Firebox (F)">Coal <span class="key-badge">F</span></button>
-              <button id="btn-injector" class="brass-btn" type="button" data-tip="Water Injector — refills boiler water level (I)">Inj <span class="key-badge">I</span></button>
-              <button id="btn-sand-drv" class="brass-btn" type="button" data-tip="Sanders — restores grip during wheelslip (X)">Sand <span class="key-badge">X</span></button>
-              <button id="btn-whistle-drv" class="brass-btn" type="button" data-tip="Steam Whistle — hold to blow (H)">Whst <span class="key-badge">H</span></button>
-              <button id="btn-estop" class="brass-btn danger" type="button" data-tip="Emergency Brake — dumps brake pipe immediately (Shift+E)">E-Stop</button>
-            </div>
+            <span id="desk-thr-val" class="fader-val">0%</span>
           </div>
+          <div class="desk-fader-col" data-tip="Westinghouse Air Brake (Space apply / B release)">
+            <span class="fader-lbl">BRK</span>
+            <div id="desk-brk-track" class="vfader-track desk-fader brk">
+              <div id="desk-brk-fill" class="vfader-fill brk"></div>
+              <div id="desk-brk-thumb" class="vfader-thumb brk"></div>
+            </div>
+            <span id="desk-brk-val" class="fader-val">0%</span>
+          </div>
+        </div>
+
+        <div id="speed-arc-wrap" data-tip="Speed (MPH), Speed Limit notch, inner Throttle/Redline & outer Brake Air arc">
+          <svg id="speed-arc-svg" viewBox="0 0 160 160" aria-label="Speedometer and Redline Arc"></svg>
         </div>
       </div>
 
       <div id="hud-tooltip"></div>
     `;
 
-    this.ttCard = root.querySelector('#timetable-card')!;
-    this.ttStation = root.querySelector('#tt-station')!;
-    this.ttPounds = root.querySelector('#tt-pounds')!;
-    this.ttDist = root.querySelector('#tt-dist')!;
-    this.ttTime = root.querySelector('#tt-time')!;
-    this.ttPace = root.querySelector('#tt-pace')!;
-    this.ttPb = root.querySelector('#tt-pb')!;
-    this.ttGrade = root.querySelector('#tt-grade')!;
-    this.ttBiome = root.querySelector('#tt-biome')!;
-    this.ttSigDot = root.querySelector('#tt-sig-dot')!;
-    this.ttSigText = root.querySelector('#tt-sig-text')!;
-    this.ttCDist = root.querySelector('#tt-c-dist')!;
-    this.ttCSigDot = root.querySelector('#tt-c-sig-dot')!;
-    this.ttCSigText = root.querySelector('#tt-c-sig-text')!;
-    this.limitPlaque = root.querySelector('#limit-plaque')!;
-    this.hudLimit = root.querySelector('#hud-limit')!;
+    this.hzStation = root.querySelector('#hz-station')!;
+    this.hzDist = root.querySelector('#hz-dist')!;
+    this.hzRibbon = createHorizonRibbon(root.querySelector('#hz-ribbon-svg')!, 15);
+    this.hzSigDot = root.querySelector('#hz-sig-dot')!;
+    this.hzSigText = root.querySelector('#hz-sig-text')!;
+    this.hzTime = root.querySelector('#hz-time')!;
+    this.hzPace = root.querySelector('#hz-pace')!;
+    this.hzPb = root.querySelector('#hz-pb')!;
+    this.hzComfortWrap = root.querySelector('#hz-comfort-wrap')!;
+    this.hzComfortLbl = root.querySelector('#hz-comfort-lbl')!;
+    this.hzComfortFill = root.querySelector('#hz-comfort-fill')!;
 
+    this.hudPounds = root.querySelector('#hud-pounds')!;
     this.btnMode = root.querySelector('#btn-mode-toggle')!;
     this.btnCamCycle = root.querySelector('#btn-cam-cycle')!;
     this.btnCabView = root.querySelector('#btn-cab-view')!;
     this.btnMobileMenu = root.querySelector('#btn-mobile-menu')!;
     this.topSecondaryWrap = root.querySelector('#top-secondary-wrap')!;
+    this.btnLevelRetry = root.querySelector('#btn-level-retry')!;
+    this.btnShedRepair = root.querySelector('#btn-shed-repair')!;
 
     this.onboardingHint = root.querySelector('#onboarding-hint')!;
-    this.toastBanner = root.querySelector('#toast-banner')!;
+    this.approachBanner = root.querySelector('#approach-banner')!;
+    this.promptBanner = root.querySelector('#prompt-banner')!;
     this.boilerBanner = root.querySelector('#boiler-banner')!;
     this.slipBanner = root.querySelector('#slip-banner')!;
+    this.toastBanner = root.querySelector('#toast-banner')!;
     this.boardingPanel = root.querySelector('#boarding-panel')!;
     this.boardingLabel = root.querySelector('#boarding-label')!;
     this.boardingFill = root.querySelector('#boarding-fill')!;
@@ -401,49 +428,56 @@ export class DrivingHud implements Disposable {
     this.callumText = root.querySelector('#callum-text')!;
     this.soundCaption = root.querySelector('#sound-caption')!;
 
-    this.gSpeed = buildBrassGaugeSVG(root.querySelector('#g-speed')!, 'spd', 'MPH', 70, 58, 10);
-    this.gradStrip = createGradientStrip(root.querySelector('#grad-strip-svg')!, 15);
-    this.vitalPills = root.querySelector('#vital-pills')!;
-    this.pillBoiler = root.querySelector('#pill-boiler')!;
-    this.pillBoilerVal = root.querySelector('#pill-boiler-val')!;
-    this.pillBrake = root.querySelector('#pill-brake')!;
-    this.pillBrakeVal = root.querySelector('#pill-brake-val')!;
-    this.pillFire = root.querySelector('#pill-fire')!;
-    this.pillTempVal = root.querySelector('#pill-temp-val')!;
-    this.barWater = root.querySelector('#bar-water')!;
-    this.barCoal = root.querySelector('#bar-coal')!;
-    this.barSand = root.querySelector('#bar-sand')!;
-    this.lblWater = root.querySelector('#lbl-water')!;
-    this.lblCoal = root.querySelector('#lbl-coal')!;
-    this.lblSand = root.querySelector('#lbl-sand')!;
-
-    this.easyPane = root.querySelector('#easy-controls')!;
-    this.driverPane = root.querySelector('#driver-controls')!;
-    this.easyLever = root.querySelector('#easy-lever') as HTMLInputElement;
-    this.easyLabel = root.querySelector('#easy-label')!;
-    this.regSlider = root.querySelector('#sl-reg') as HTMLInputElement;
+    this.speedArc = buildSpeedArcSVG(root.querySelector('#speed-arc-svg')!);
+    this.ringPsi = buildRadialRingSVG(root.querySelector('#ring-psi')!, 'psi', '#f5d88e');
+    this.ringCoal = buildRadialRingSVG(root.querySelector('#ring-coal')!, 'coal', '#ff9447');
+    this.ringWater = buildRadialRingSVG(root.querySelector('#ring-water')!, 'water', '#6cd0ff');
+    this.ringSand = buildRadialRingSVG(root.querySelector('#ring-sand')!, 'sand', '#e0c784', true);
+    this.proArcsWrap = root.querySelector('#pro-steam-arcs')!;
+    this.proCutoffArc = buildProMicroArcSVG(root.querySelector('#arc-cutoff')!, 'CUT', '#7fd8ff');
+    this.proDamperArc = buildProMicroArcSVG(root.querySelector('#arc-damper')!, 'DMP', '#ffb85c');
     this.revSlider = root.querySelector('#sl-rev') as HTMLInputElement;
-    this.brkSlider = root.querySelector('#sl-brk') as HTMLInputElement;
     this.dmpSlider = root.querySelector('#sl-dmp') as HTMLInputElement;
-    this.regVal = root.querySelector('#val-reg')!;
-    this.revVal = root.querySelector('#val-rev')!;
-    this.cutoffGroove = root.querySelector('#cutoff-groove')!;
-    this.brkVal = root.querySelector('#val-brk')!;
-    this.dmpVal = root.querySelector('#val-dmp')!;
-    this.btnSandersEasy = root.querySelector('#btn-sand-easy')!;
-    this.btnSandersDrv = root.querySelector('#btn-sand-drv')!;
+
+    this.faderThrottleDesk = {
+      track: root.querySelector('#desk-thr-track')!,
+      fill: root.querySelector('#desk-thr-fill')!,
+      thumb: root.querySelector('#desk-thr-thumb')!,
+      valEl: root.querySelector('#desk-thr-val')!,
+      min: 0,
+      max: 1.15,
+    };
+    this.faderBrakeDesk = {
+      track: root.querySelector('#desk-brk-track')!,
+      fill: root.querySelector('#desk-brk-fill')!,
+      thumb: root.querySelector('#desk-brk-thumb')!,
+      valEl: root.querySelector('#desk-brk-val')!,
+      min: 0,
+      max: 1.0,
+    };
+    this.faderThrottleTouch = {
+      track: root.querySelector('#touch-thr-track')!,
+      fill: root.querySelector('#touch-thr-fill')!,
+      thumb: root.querySelector('#touch-thr-thumb')!,
+      valEl: root.querySelector('#touch-thr-val')!,
+      min: 0,
+      max: 1.15,
+    };
+    this.faderBrakeTouch = {
+      track: root.querySelector('#touch-brk-track')!,
+      fill: root.querySelector('#touch-brk-fill')!,
+      thumb: root.querySelector('#touch-brk-thumb')!,
+      valEl: root.querySelector('#touch-brk-val')!,
+      min: 0,
+      max: 1.0,
+    };
+
+    this.btnCoal = root.querySelector('#btn-coal')!;
+    this.btnSand = root.querySelector('#btn-sand')!;
+    this.btnWhistle = root.querySelector('#btn-whistle')!;
+    this.btnWater = root.querySelector('#btn-injector')!;
     this.btnSetBack = root.querySelector('#btn-setback')!;
-    this.btnLevelRetry = root.querySelector('#btn-level-retry')!;
-    this.btnShedRepair = root.querySelector('#btn-shed-repair')!;
-    this.levelStrip = root.querySelector('#level-hud-strip')!;
-    this.comfortFill = root.querySelector('#comfort-fill')!;
-    this.comfortLbl = root.querySelector('#comfort-lbl')!;
-    this.approachBanner = root.querySelector('#approach-banner')!;
-    this.promptBanner = root.querySelector('#prompt-banner')!;
-    this.btnInjector = root.querySelector('#btn-injector')!;
     this.btnEmergency = root.querySelector('#btn-estop')!;
-    this.btnWhistleEasy = root.querySelector('#btn-whistle-easy')!;
-    this.btnWhistleDrv = root.querySelector('#btn-whistle-drv')!;
     this.tooltip = root.querySelector('#hud-tooltip')!;
 
     const btnDev = root.querySelector('#btn-dev-toggle') as HTMLButtonElement;
@@ -489,9 +523,6 @@ export class DrivingHud implements Disposable {
   }
 
   private bindEvents(closeMobileMenu: () => void): void {
-    this.root.querySelector('#tt-header')!.addEventListener('click', () => {
-      this.ttCard.classList.toggle('collapsed');
-    });
     this.btnMode.addEventListener('click', () => this.callbacks.onModeToggle());
 
     const btnFs = this.root.querySelector('#btn-fullscreen') as HTMLButtonElement;
@@ -527,6 +558,7 @@ export class DrivingHud implements Disposable {
     bindMenuBtn('#btn-depot', () => this.callbacks.onDepotToggle());
     bindMenuBtn('#btn-map', () => this.callbacks.onMapToggle());
     bindMenuBtn('#btn-access', () => this.callbacks.onAccessToggle());
+    bindMenuBtn('#btn-photo', () => this.callbacks.onPhotoModeToggle());
 
     this.btnCamCycle.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -537,40 +569,27 @@ export class DrivingHud implements Disposable {
       e.stopPropagation();
       this.callbacks.onCabLeanToggle();
     });
-    this.root.querySelector('#btn-photo')!.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.callbacks.onPhotoModeToggle();
-    });
+
+    bindVerticalFader(this.faderThrottleDesk.track, 0, 1.15, (v) => this.callbacks.onThrottle(v));
+    bindVerticalFader(this.faderThrottleTouch.track, 0, 1.15, (v) => this.callbacks.onThrottle(v));
+    bindVerticalFader(this.faderBrakeDesk.track, 0, 1.0, (v) => this.callbacks.onBrake(v));
+    bindVerticalFader(this.faderBrakeTouch.track, 0, 1.0, (v) => this.callbacks.onBrake(v));
 
     const stopProp = (e: Event) => e.stopPropagation();
-    for (const inp of [this.easyLever, this.regSlider, this.revSlider, this.brkSlider, this.dmpSlider]) {
+    for (const inp of [this.revSlider, this.dmpSlider]) {
       inp.addEventListener('pointerdown', stopProp);
     }
-    this.easyLever.addEventListener('input', () => this.callbacks.onEasyLever(Number(this.easyLever.value)));
-    this.regSlider.addEventListener('input', () => this.callbacks.onRegulator(Number(this.regSlider.value)));
     this.revSlider.addEventListener('input', () => this.callbacks.onReverser(Number(this.revSlider.value)));
-    this.brkSlider.addEventListener('input', () => this.callbacks.onBrake(Number(this.brkSlider.value)));
     this.dmpSlider.addEventListener('input', () => this.callbacks.onDamper(Number(this.dmpSlider.value)));
 
-    // Toggle from authoritative lastSandersOn so keyboard X / cab lever never desyncs HUD button
-    const toggleSand = () => this.callbacks.onSandersToggle(!this.lastSandersOn);
-    this.btnSandersEasy.addEventListener('click', toggleSand);
-    this.btnSandersDrv.addEventListener('click', toggleSand);
-    this.btnSetBack.addEventListener('click', () => this.callbacks.onSetBackToggle());
-    this.btnLevelRetry.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.callbacks.onLevelRetry();
-    });
-    this.btnShedRepair.addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.callbacks.onShedRepair();
-    });
-    this.btnInjector.addEventListener('click', () => this.callbacks.onInjectorToggle());
-    this.root.querySelector('#btn-coal')!.addEventListener('click', () => this.callbacks.onCoal());
-    this.btnEmergency.addEventListener('click', () => this.callbacks.onEmergency());
-
-    this.bindPointerHold(this.btnWhistleEasy, (down) => this.callbacks.onWhistle(down));
-    this.bindPointerHold(this.btnWhistleDrv, (down) => this.callbacks.onWhistle(down));
+    this.btnCoal.addEventListener('click', (e) => { e.stopPropagation(); this.callbacks.onCoal(); });
+    this.btnSand.addEventListener('click', (e) => { e.stopPropagation(); this.callbacks.onSandersToggle(!this.lastSandersOn); });
+    this.btnWater.addEventListener('click', (e) => { e.stopPropagation(); this.callbacks.onInjectorToggle(); });
+    this.btnSetBack.addEventListener('click', (e) => { e.stopPropagation(); this.callbacks.onSetBackToggle(); });
+    this.btnEmergency.addEventListener('click', (e) => { e.stopPropagation(); this.callbacks.onEmergency(); });
+    this.btnLevelRetry.addEventListener('click', (e) => { e.stopPropagation(); this.callbacks.onLevelRetry(); });
+    this.btnShedRepair.addEventListener('click', (e) => { e.stopPropagation(); this.callbacks.onShedRepair(); });
+    this.bindPointerHold(this.btnWhistle, (down) => this.callbacks.onWhistle(down));
 
     const hideTip = () => this.setFloatingTip(null, 0, 0);
     this.root.querySelectorAll<HTMLElement>('[data-tip]').forEach((el) => {
@@ -588,8 +607,6 @@ export class DrivingHud implements Disposable {
         }
       });
     });
-
-    window.addEventListener('resize', this.onWindowResize);
   }
 
   public setFloatingTip(text: string | null, x: number, y: number): void {
@@ -628,19 +645,22 @@ export class DrivingHud implements Disposable {
     this.capTimer = window.setTimeout(() => this.soundCaption.classList.add('hidden'), 2600);
   }
 
+  public setProSteam(on: boolean): void {
+    this.proSteamOn = on;
+    this.proArcsWrap.classList.toggle('hidden', !on);
+  }
+
   public setModeVisual(mode: ControlMode, firemanMode: FiremanMode = 'advisory'): void {
-    const isEasy = mode === 'easy';
-    this.easyPane.classList.toggle('hidden', !isEasy);
-    this.driverPane.classList.toggle('hidden', isEasy);
-    const label = isEasy
-      ? 'Easy Mode'
+    const isPro = this.proSteamOn || (mode === 'driver' && firemanMode === 'assisting' && this.proSteamOn);
+    const label = !this.proSteamOn
+      ? 'Core'
       : firemanMode === 'assisting'
-        ? 'Driver + Callum'
+        ? 'Pro+AI'
         : firemanMode === 'off'
-          ? 'Driver (No AI)'
-          : 'Full Manual';
+          ? 'Pro NoAI'
+          : 'Pro';
     setText(this.btnMode, label);
-    this.btnMode.classList.toggle('active', !isEasy);
+    this.btnMode.classList.toggle('active', isPro);
   }
 
   public setActiveCamera(mode: CameraMode): void {
@@ -658,7 +678,7 @@ export class DrivingHud implements Disposable {
 
   public setCabLeanOut(leaningOut: boolean): void {
     const inside = !leaningOut;
-    setText(this.btnCabView, inside ? 'Lean Out' : 'Inside Cab');
+    setText(this.btnCabView, inside ? 'Lean Out' : 'Inside');
     this.btnCabView.classList.toggle('active', inside);
     this.btnCabView.setAttribute('aria-pressed', inside ? 'true' : 'false');
     this.btnCabView.dataset.tip = inside
@@ -669,93 +689,77 @@ export class DrivingHud implements Disposable {
   public update(d: HudUpdateData): void {
     const p = d.physics;
     const ops = d.ops;
+    const lvl = d.level;
     this.lastSandersOn = d.sanders;
 
-    // Timetable card
-    setText(this.ttStation, ops.nextStation.name);
-    setText(this.ttPounds, `£${ops.pounds}`);
+    if (this.proSteamOn !== d.proSteam) {
+      this.setProSteam(d.proSteam);
+    }
+
+    // Top-center Line Horizon Bar
+    setText(this.hzStation, ops.nextStation.name);
     const distStr = formatSignedStationDistance(ops.signedDistanceToStationM);
-    setText(this.ttDist, distStr);
-    setText(this.ttCDist, distStr);
-    this.ttDist.classList.toggle('late', ops.overshootM > 0.5);
-    this.ttCDist.classList.toggle('late', ops.overshootM > 0.5);
-    const dueSec = d.level ? d.level.bookedTimeSec - d.level.elapsedSec : ops.countdownSec;
-    setText(this.ttTime, formatMMSS(dueSec));
-    this.ttTime.classList.toggle('late', dueSec < 0);
-    if (d.level && d.level.paceDeltaSec !== null) {
-      const pd = Math.round(d.level.paceDeltaSec);
+    setText(this.hzDist, distStr);
+    this.hzDist.classList.toggle('late', ops.overshootM > 0.5);
+
+    const dueSec = lvl ? lvl.bookedTimeSec - lvl.elapsedSec : ops.countdownSec;
+    setText(this.hzTime, formatMMSS(dueSec));
+    this.hzTime.classList.toggle('late', dueSec < 0);
+
+    if (lvl && lvl.paceDeltaSec !== null) {
+      const pd = Math.round(lvl.paceDeltaSec);
       const absPd = Math.abs(pd);
       const mm = Math.floor(absPd / 60);
       const ss = String(absPd % 60).padStart(2, '0');
       const sign = pd > 0 ? '+' : pd < 0 ? '-' : '±';
-      setText(this.ttPace, `${sign}${mm}:${ss}`);
-      setClassName(this.ttPace, `pace-delta ${pd > 10 ? 'behind' : pd <= 5 ? 'ahead' : 'even'}`);
+      setText(this.hzPace, `${sign}${mm}:${ss}`);
+      setClassName(this.hzPace, `pace-delta ${pd > 10 ? 'behind' : pd <= 5 ? 'ahead' : 'even'}`);
     } else {
-      setText(this.ttPace, '');
-      setClassName(this.ttPace, 'pace-delta');
-    }
-    if (d.level && d.level.pbDeltaSec !== null) {
-      const pbd = Math.round(d.level.pbDeltaSec);
-      const sign = pbd > 0 ? '+' : pbd < 0 ? '-' : '';
-      setText(this.ttPb, `PB ${sign}${pbd}s`);
-      setClassName(this.ttPb, `pb-delta ${pbd < 0 ? 'ahead' : pbd > 0 ? 'behind' : 'even'}`);
-    } else {
-      setText(this.ttPb, '');
-      setClassName(this.ttPb, 'pb-delta');
+      setText(this.hzPace, '');
+      setClassName(this.hzPace, 'pace-delta');
     }
 
-    if (Math.abs(d.gradePct) < 0.25) {
-      setText(this.ttGrade, 'LEVEL');
-      setClassName(this.ttGrade, 'tt-v');
-    } else if (d.gradePct > 0) {
-      setText(this.ttGrade, `▲ ${d.gradePct.toFixed(1)}%`);
-      setClassName(this.ttGrade, 'tt-v up');
+    if (lvl && lvl.pbDeltaSec !== null) {
+      const pbd = Math.round(lvl.pbDeltaSec);
+      const sign = pbd > 0 ? '+' : pbd < 0 ? '-' : '';
+      setText(this.hzPb, `PB ${sign}${pbd}s`);
+      setClassName(this.hzPb, `pb-delta ${pbd < 0 ? 'ahead' : pbd > 0 ? 'behind' : 'even'}`);
     } else {
-      setText(this.ttGrade, `▼ ${Math.abs(d.gradePct).toFixed(1)}%`);
-      setClassName(this.ttGrade, 'tt-v dn');
+      setText(this.hzPb, '');
+      setClassName(this.hzPb, 'pb-delta');
     }
-    setText(this.ttBiome, d.biomeLabel);
+
+    this.hzComfortWrap.classList.toggle('hidden', !lvl);
+    if (lvl) {
+      setText(this.hzComfortLbl, `${lvl.comfortPct}%`);
+      setWidthPct(this.hzComfortFill, lvl.comfortPct);
+      this.hzComfortFill.classList.toggle('low', lvl.comfortPct < 60);
+      this.hzComfortFill.classList.toggle('pulse', lvl.comfortDropPulse);
+    }
 
     if (ops.upcomingSignal) {
-      const sigCls = `sig-dot ${ops.upcomingSignal.aspect}`;
-      setClassName(this.ttSigDot, sigCls);
-      setClassName(this.ttCSigDot, sigCls);
+      setClassName(this.hzSigDot, `sig-dot ${ops.upcomingSignal.aspect}`);
       const cb = this.colorblindSignals
-        ? (ops.upcomingSignal.aspect === 'green' ? '[CLR] ' : ops.upcomingSignal.aspect === 'yellow' ? '[CAU] ' : '[STP] ')
-        : '';
-      const dist = Math.round(ops.upcomingSignal.distanceM);
-      const lbl = ops.upcomingSignal.aspect === 'red'
-        ? (ops.upcomingSignal.waitingSec > 0.1
-            ? `${cb}RED — Clearing ${(4 - ops.upcomingSignal.waitingSec).toFixed(1)}s`
-            : `${cb}STOP • ${dist} m`)
-        : ops.upcomingSignal.aspect === 'yellow'
-          ? `${cb}CAUTION • ${dist} m`
-          : `${cb}CLEAR • ${dist} m`;
-      setText(this.ttSigText, lbl);
-      setText(this.ttCSigText, lbl);
+        ? (ops.upcomingSignal.aspect === 'green' ? 'CLR' : ops.upcomingSignal.aspect === 'yellow' ? 'CAU' : 'STP')
+        : (ops.upcomingSignal.aspect === 'green' ? 'CLR' : ops.upcomingSignal.aspect === 'yellow' ? 'CAU' : 'STP');
+      const lbl = ops.upcomingSignal.aspect === 'red' && ops.upcomingSignal.waitingSec > 0.1
+        ? `${cb} ${(4 - ops.upcomingSignal.waitingSec).toFixed(0)}s`
+        : `${cb} ${Math.round(ops.upcomingSignal.distanceM)}m`;
+      setText(this.hzSigText, lbl);
     } else {
-      setClassName(this.ttSigDot, 'sig-dot green');
-      setClassName(this.ttCSigDot, 'sig-dot green');
-      const clrLbl = this.colorblindSignals ? '[CLR] Line Clear' : 'Line Clear';
-      setText(this.ttSigText, clrLbl);
-      setText(this.ttCSigText, clrLbl);
+      setClassName(this.hzSigDot, 'sig-dot green');
+      setText(this.hzSigText, 'CLR');
     }
 
-    setText(this.hudLimit, String(ops.speedLimitMPH));
-    this.limitPlaque.classList.toggle('overspeed', ops.overspeeding);
+    updateHorizonRibbon(this.hzRibbon, d.gradientAhead, d.horizonMarkers, lvl?.pbGhostDistAheadM);
 
-    // Level HUD widgets (cached SVG gradient strip — zero innerHTML churn)
-    const lvl = d.level;
+    // Top-right balance & contextual buttons
+    setText(this.hudPounds, `£${ops.pounds}`);
     this.btnLevelRetry.classList.toggle('hidden', !lvl);
     this.btnShedRepair.classList.toggle('hidden', Boolean(lvl) || !p.fusiblePlugBlown);
-    this.levelStrip.classList.toggle('hidden', !lvl);
-    if (lvl) {
-      setText(this.comfortLbl, `${lvl.comfortPct}%`);
-      setWidthPct(this.comfortFill, lvl.comfortPct);
-      this.comfortFill.classList.toggle('low', lvl.comfortPct < 60);
-      this.comfortFill.classList.toggle('pulse', lvl.comfortDropPulse);
-      updateGradientStrip(this.gradStrip, d.gradientAhead, lvl.pbGhostDistAheadM);
 
+    // Banners
+    if (lvl) {
       if (lvl.showApproachCountdown && !lvl.finished) {
         const off = lvl.signedDistToFinishM;
         this.approachBanner.classList.remove('hidden');
@@ -776,7 +780,7 @@ export class DrivingHud implements Disposable {
         this.promptBanner.classList.remove('hidden');
         setText(
           this.promptBanner,
-          `Mail Exchange (${Math.round(ma.distM)} m) — hold ${ma.minMPH}–${ma.maxMPH} MPH${ma.whistleTip ? ' & Whistle (H)' : ''}`,
+          `Mail Exchange (${Math.round(ma.distM)} m) — ${ma.minMPH}–${ma.maxMPH} MPH${ma.whistleTip ? ' & Whistle (H)' : ''}`,
         );
       } else {
         this.promptBanner.classList.add('hidden');
@@ -793,20 +797,20 @@ export class DrivingHud implements Disposable {
         this.boilerBanner,
         lvl
           ? 'FUSIBLE PLUG BLOWN — Boiler crown sheet ran dry!'
-          : 'FUSIBLE PLUG BLOWN — Tap Shed Repair to re-tube boiler',
+          : 'FUSIBLE PLUG BLOWN — Tap Repair to re-tube boiler',
       );
     } else if (p.dryCrownSec > 0.25) {
       setClassName(this.boilerBanner, 'hud-banner bad');
-      setText(this.boilerBanner, 'CROWN SHEET EXPOSED! Open Injector NOW!');
+      setText(this.boilerBanner, 'CROWN SHEET EXPOSED! Open Water Injector (I) NOW!');
     } else if (p.criticalWater || p.waterGlassPct < 10) {
       setClassName(this.boilerBanner, 'hud-banner bad');
-      setText(this.boilerBanner, 'CRITICAL LOW WATER GLASS! Engage Injector now!');
+      setText(this.boilerBanner, 'CRITICAL LOW WATER! Engage Injector (I) now!');
     } else if (p.lowWaterWarn || p.waterGlassPct < 20) {
       setClassName(this.boilerBanner, 'hud-banner warn');
-      setText(this.boilerBanner, 'Low water glass (<20%) — open Injector');
+      setText(this.boilerBanner, 'Low water glass (<20%) — open Injector (I)');
     } else if (p.lowAirWarn) {
       setClassName(this.boilerBanner, 'hud-banner warn');
-      setText(this.boilerBanner, 'LOW AIR RESERVOIR (<75 PSI) — release brake to recharge');
+      setText(this.boilerBanner, 'LOW AIR (<75 PSI) — release brake to recharge');
     } else {
       setClassName(this.boilerBanner, 'hud-banner bad hidden');
     }
@@ -815,7 +819,7 @@ export class DrivingHud implements Disposable {
       this.slipBanner.classList.remove('hidden');
       setText(
         this.slipBanner,
-        d.sanders ? 'SANDING RAILS — Easing wheelslip…' : 'WHEELSLIP! Ease power or engage Sanders',
+        d.sanders ? 'SANDING RAILS — Easing wheelslip…' : 'WHEELSLIP! Ease throttle or engage Sand (X)',
       );
     } else {
       this.slipBanner.classList.add('hidden');
@@ -835,64 +839,82 @@ export class DrivingHud implements Disposable {
       setWidthPct(this.boardingFill, pct);
     }
 
-    updateGauge(this.gSpeed, p.absSpeedMPH, String(Math.round(p.absSpeedMPH)));
-    this.vitalPills.classList.toggle('hidden', d.mode === 'easy');
-    setText(this.pillBoilerVal, `${Math.round(p.boilerPSI)} PSI`);
-    this.pillBoiler.classList.toggle('warn', p.safetyValveActive || p.boilerPSI < 140);
-    setText(this.pillBrakeVal, `${Math.round(p.brakePipePSI)} / R${Math.round(p.mainReservoirPSI)}`);
-    this.pillBrake.classList.toggle('warn', p.lowAirWarn);
-    setText(
-      this.pillTempVal,
-      p.safetyValveActive ? `VENT ${Math.round(p.fireboxTempF)}°F` : `${Math.round(p.fireboxTempF)}°F`,
-    );
-    this.pillFire.classList.toggle('prime-fire', p.primeFireSec > 0);
+    // Bottom-right Speed / Redline Arc
+    updateSpeedArc(this.speedArc, {
+      speedMPH: p.absSpeedMPH,
+      limitMPH: ops.speedLimitMPH,
+      regulator: d.overdrive ? 1.0 : d.regulator,
+      brakeCylinderPSI: p.brakeCylinderPSI,
+      overdriveActive: p.overdriveActive || d.overdrive,
+      setBackActive: d.easySetBack,
+      lowAirWarn: p.lowAirWarn,
+      emergencyBrake: d.emergencyBrake,
+    });
+
+    // 4 Radial Resource Rings
+    const psiFrac = (p.boilerPSI - 45) / (215 - 45);
+    const psiWarn = p.safetyValveActive || p.boilerPSI < 140;
+    const psiColor = p.safetyValveActive ? '#ff6b5e' : p.boilerPSI < 140 ? '#ffc93d' : '#f5d88e';
+    updateRadialRing(this.ringPsi, psiFrac, `${Math.round(p.boilerPSI)}`, psiColor, psiWarn);
+
+    const coalWarn = p.coalBed < 25;
+    const coalPrime = p.primeFireSec > 0;
+    const coalColor = coalPrime ? '#ffe07d' : coalWarn ? '#ff5f4d' : '#ff9447';
+    updateRadialRing(this.ringCoal, p.coalBed / 100, `${Math.round(p.coalBed)}%`, coalColor, coalWarn);
+    this.ringCoal.svg.classList.toggle('is-prime', coalPrime);
 
     const wGlassPct = Math.round(p.waterGlassPct);
-    const wSloshDiff = p.waterGlassPct - p.waterLevel;
-    const wArrow = wSloshDiff >= 4 ? ' ▴' : wSloshDiff <= -4 ? ' ▾' : '';
-    const cPct = Math.round(p.coalBed);
-    const sPct = Math.round(p.sandLevel);
-    setWidthPct(this.barWater, wGlassPct);
-    this.barWater.classList.toggle('low', p.lowWaterWarn || p.waterGlassPct < 20);
-    setText(this.lblWater, `${wGlassPct}%${wArrow}`);
-    setWidthPct(this.barCoal, cPct);
-    setText(this.lblCoal, `${cPct}%`);
-    setWidthPct(this.barSand, sPct);
-    setText(this.lblSand, `${sPct}%`);
+    const wSlosh = p.waterGlassPct - p.waterLevel;
+    const wArrow = wSlosh >= 4 ? '▴' : wSlosh <= -4 ? '▾' : '';
+    const waterWarn = p.lowWaterWarn || p.waterGlassPct < 32 || p.dryCrownSec > 0;
+    const waterColor = p.criticalWater || p.waterGlassPct < 15 ? '#ff453a' : waterWarn ? '#ffc93d' : '#6cd0ff';
+    updateRadialRing(this.ringWater, wGlassPct / 100, `${wGlassPct}${wArrow}`, waterColor, waterWarn);
 
-    setInputValue(this.easyLever, d.easyLever.toFixed(2));
-    if (d.easyLever > 0.04) {
-      const pct = Math.round(((d.easyLever - 0.04) / 0.96) * 100);
-      setText(this.easyLabel, d.easySetBack ? `SET BACK ${pct}%` : `POWER ${pct}%`);
-      setClassName(this.easyLabel, d.easySetBack ? 'lbl-brake' : 'lbl-power');
-    } else if (d.easyLever < -0.04) {
-      setText(this.easyLabel, `BRAKE ${Math.round(((-d.easyLever - 0.04) / 0.96) * 100)}%`);
-      setClassName(this.easyLabel, 'lbl-brake');
-    } else {
-      setText(this.easyLabel, d.easySetBack ? 'SET BACK READY' : 'COAST');
-      setClassName(this.easyLabel, 'lbl-coast');
+    const sandWarn = p.sandLevel < 20 || p.lowAirWarn;
+    const sandColor = p.sandLevel < 20 ? '#ffc93d' : '#e0c784';
+    updateRadialRing(
+      this.ringSand,
+      p.sandLevel / 100,
+      p.lowAirWarn ? `R${Math.round(p.mainReservoirPSI)}` : `${Math.round(p.sandLevel)}%`,
+      sandColor,
+      sandWarn,
+      (p.mainReservoirPSI - 40) / 75,
+      p.lowAirWarn ? '#ff5f4d' : '#89d4ff',
+    );
+
+    // Pro Steam micro-arcs
+    if (d.proSteam) {
+      const revFrac = (d.reverser + 0.75) / 1.5;
+      updateProMicroArc(
+        this.proCutoffArc,
+        revFrac,
+        `${d.reverser >= 0 ? '+' : ''}${Math.round(d.reverser * 100)}`,
+        p.inCutoffSweetSpot ? 'GRV' : 'CUT',
+        p.inCutoffSweetSpot ? '#ffe07d' : '#7fd8ff',
+        p.inCutoffSweetSpot,
+      );
+      updateProMicroArc(this.proDamperArc, d.damper, `${Math.round(d.damper * 100)}`, 'DMP', '#ffb85c', false);
+      setInputValue(this.revSlider, d.reverser.toFixed(2));
+      setInputValue(this.dmpSlider, d.damper.toFixed(2));
     }
 
-    const showSetBack = d.mode === 'easy' && (d.easySetBack || (ops.canSetBack && p.absSpeedMPH < 0.85));
+    // Vertical Throttle (+Redline) & Brake faders / touch paddles
+    const thrVal = d.overdrive ? 1.15 : d.regulator;
+    const thrLbl = d.overdrive ? 'RED' : d.easySetBack ? `R${Math.round(d.regulator * 100)}` : `${Math.round(d.regulator * 100)}%`;
+    const brkLbl = d.emergencyBrake ? 'E' : `${Math.round(d.brakeCmd * 100)}%`;
+    updateVerticalFader(this.faderThrottleDesk, thrVal, thrLbl, d.overdrive || p.overdriveActive);
+    updateVerticalFader(this.faderThrottleTouch, thrVal, thrLbl, d.overdrive || p.overdriveActive);
+    updateVerticalFader(this.faderBrakeDesk, d.brakeCmd, brkLbl, d.emergencyBrake);
+    updateVerticalFader(this.faderBrakeTouch, d.brakeCmd, brkLbl, d.emergencyBrake);
+
+    // Bottom-left / bottom action chips
+    this.btnSand.classList.toggle('active', d.sanders);
+    this.btnWater.classList.toggle('active', d.injector);
+    this.btnWater.classList.toggle('water-alert', p.waterGlassPct < 32 || p.waterLevel < 32 || p.dryCrownSec > 0);
+    const showSetBack = d.easySetBack || (p.absSpeedMPH < 0.85 && (ops.overshootM > 0.5 || ops.canSetBack));
     this.btnSetBack.classList.toggle('hidden', !showSetBack);
     this.btnSetBack.classList.toggle('active', d.easySetBack);
-    setText(this.btnSetBack, d.easySetBack ? 'Cancel Set Back' : 'Set Back (≤10 MPH)');
-
-    setInputValue(this.regSlider, d.regulator.toFixed(2));
-    setText(this.regVal, `${Math.round(d.regulator * 100)}%`);
-    setInputValue(this.revSlider, d.reverser.toFixed(2));
-    setText(this.revVal, `${d.reverser >= 0 ? '+' : ''}${Math.round(d.reverser * 100)}%`);
-    const inGroove = d.mode === 'driver' && p.inCutoffSweetSpot;
-    this.revVal.classList.toggle('groove', inGroove);
-    this.cutoffGroove.classList.toggle('hidden', !inGroove);
-    setInputValue(this.brkSlider, d.brakeCmd.toFixed(2));
-    setText(this.brkVal, `${Math.round(d.brakeCmd * 100)}%`);
-    setInputValue(this.dmpSlider, d.damper.toFixed(2));
-    setText(this.dmpVal, `${Math.round(d.damper * 100)}%`);
-
-    this.btnSandersEasy.classList.toggle('active', d.sanders);
-    this.btnSandersDrv.classList.toggle('active', d.sanders);
-    this.btnInjector.classList.toggle('active', d.injector);
+    this.btnEmergency.classList.toggle('hidden', !d.proSteam && !d.emergencyBrake);
     this.btnEmergency.classList.toggle('active', d.emergencyBrake);
 
     if (this.devDrawer) {
@@ -909,7 +931,6 @@ export class DrivingHud implements Disposable {
 
   public dispose(): void {
     window.removeEventListener('pointerdown', this.onWindowPointerDown);
-    window.removeEventListener('resize', this.onWindowResize);
     if (this.tipTimer !== null) window.clearTimeout(this.tipTimer);
     if (this.callumTimer !== null) window.clearTimeout(this.callumTimer);
     if (this.capTimer !== null) window.clearTimeout(this.capTimer);

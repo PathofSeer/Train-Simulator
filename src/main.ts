@@ -14,6 +14,7 @@ import { buildTrackSystem, type TrackSystem } from './world/track';
 import { buildStructures, type StructuresSystem } from './world/structures';
 import { buildVegetationAndLineFurniture, type VegetationSystem } from './world/vegetation';
 import { RailwayOperations } from './world/operations';
+import { collectHorizonMarkers } from './world/operationsLogic';
 import { buildLocomotive, type LocomotiveRig } from './train/locomotive';
 import { buildInteractiveCab, type CabControlId, type InteractiveCab } from './train/cab';
 import { buildArticulatedConsist, type ArticulatedConsist } from './train/consist';
@@ -872,12 +873,19 @@ class HighlandSteamApp implements GameLifecycle {
           if (v > 0) this.controls.emergencyBrake = false;
           this.controls.easyLever = v;
         },
+        onThrottle: (v) => {
+          if (v > 0) this.controls.emergencyBrake = false;
+          this.controls.regulator = clamp(v, 0, 1);
+          this.controls.uiOverdrive = v > 1.02;
+        },
         onSetBackToggle: () => {
           this.controls.easySetBack = !this.controls.easySetBack;
           if (this.controls.easySetBack) {
             this.controls.emergencyBrake = false;
+            this.controls.uiOverdrive = false;
             this.controls.easyLever = 0;
-            this.operations.showToast('Set Back engaged (reverse capped at 10 MPH). Push Power to back up.', 'info', 3.5);
+            this.controls.regulator = 0;
+            this.operations.showToast('Set Back engaged (reverse capped at 10 MPH). Push Throttle to back up.', 'info', 3.5);
           }
         },
         onLevelRetry: () => this.reset(),
@@ -895,11 +903,13 @@ class HighlandSteamApp implements GameLifecycle {
         },
         onRegulator: (v) => {
           if (v > 0) this.controls.emergencyBrake = false;
+          if (v < 0.98) this.controls.uiOverdrive = false;
           this.controls.regulator = v;
         },
         onReverser: (v) => { this.controls.reverser = v; },
         onBrake: (v) => {
           if (v < 0.95) this.controls.emergencyBrake = false;
+          if (v > 0.05) this.controls.uiOverdrive = false;
           this.controls.brakeCmd = v;
         },
         onDamper: (v) => { this.controls.damper = v; },
@@ -1602,12 +1612,27 @@ class HighlandSteamApp implements GameLifecycle {
     this.vegetation.update(this.camera.position);
     this.structures.update(this.camera.position);
 
+    const horizonMarkers = collectHorizonMarkers({
+      s: this.physics.state.s,
+      totalLength: this.route.totalLength,
+      speedZones: this.operations.speedZones,
+      defaultLimitMPH: this.session.activeLevelDef?.defaultLimitMPH ?? 55,
+      speedBonusMPH: this.physics.mods.locoSpeedBonusMPH ?? 0,
+      viaducts: this.route.viaducts,
+      tunnelStartS: this.route.tunnel.sStart,
+      mailCatchers: this.session.activeLevelDef?.mailCatchers,
+      upcomingSignal: opsTel.upcomingSignal,
+      signedDistToStationM: opsTel.signedDistanceToStationM,
+    });
+
     this.hud.update({
       physics: this.physics.state,
       ops: opsTel,
       audio: this.audio.getTelemetry(),
       audioMixer: this.audio.mixer,
       mode: ctrl.mode,
+      proSteam: this.accessibility.settings.proSteam,
+      overdrive: Boolean(ctrl.overdrive),
       easyLever: ctrl.easyLever,
       easySetBack: Boolean(ctrl.easySetBack),
       regulator: ctrl.regulator,
@@ -1629,7 +1654,8 @@ class HighlandSteamApp implements GameLifecycle {
       triangles: this.renderer.info.render.triangles,
       cameraMode: this.cameraRig.mode,
       level: this.session.lastLevelSnap,
-      gradientAhead: this.session.getGradientAhead(this.physics.state.s),
+      gradientAhead: this.session.getGradientAhead(this.physics.state.s, opsTel.nextStation.s),
+      horizonMarkers,
     });
   }
 

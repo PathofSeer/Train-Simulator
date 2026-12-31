@@ -105,3 +105,83 @@ export function buildScriptedSpeedBoardSpecs(
   }
   return dedup;
 }
+
+export interface HorizonMarker {
+  kind: 'speed_drop' | 'viaduct' | 'tunnel' | 'mail' | 'signal' | 'stop';
+  distM: number;
+  label?: string;
+  aspect?: 'green' | 'yellow' | 'red';
+}
+
+export interface CollectHorizonInput {
+  s: number;
+  totalLength: number;
+  speedZones: ReadonlyArray<SpeedZoneLike>;
+  defaultLimitMPH: number;
+  speedBonusMPH: number;
+  viaducts: ReadonlyArray<{ sStart: number; sEnd: number }>;
+  tunnelStartS: number;
+  mailCatchers?: ReadonlyArray<{ s: number; label: string }>;
+  upcomingSignal?: { distanceM: number; aspect: 'green' | 'yellow' | 'red' } | null;
+  signedDistToStationM: number;
+  rangeM?: number;
+}
+
+/**
+ * Collect upcoming markers within `rangeM` (default 1500 m) ahead of `s` for the compact Horizon Ribbon.
+ */
+export function collectHorizonMarkers(input: CollectHorizonInput): HorizonMarker[] {
+  const rangeM = input.rangeM ?? 1500;
+  const total = input.totalLength;
+  const markers: HorizonMarker[] = [];
+
+  // Speed-limit drop points (with bonus parity)
+  for (const z of input.speedZones) {
+    const distM = wrapMod(z.sStart - input.s, total);
+    if (distM <= 0 || distM > rangeM) continue;
+    const prevLimit = resolveSpeedLimitAtS(z.sStart - 10, input.speedZones, input.defaultLimitMPH, total, input.speedBonusMPH);
+    const nextLimit = applySpeedBonus(z.limitMPH, input.speedBonusMPH);
+    if (nextLimit < prevLimit) {
+      markers.push({ kind: 'speed_drop', distM, label: `▼${nextLimit}` });
+    }
+  }
+
+  for (const v of input.viaducts) {
+    const distM = wrapMod(v.sStart - input.s, total);
+    if (distM > 0 && distM <= rangeM) {
+      markers.push({ kind: 'viaduct', distM, label: 'V' });
+    }
+  }
+
+  const tunDist = wrapMod(input.tunnelStartS - input.s, total);
+  if (tunDist > 0 && tunDist <= rangeM) {
+    markers.push({ kind: 'tunnel', distM: tunDist, label: 'T' });
+  }
+
+  if (input.mailCatchers) {
+    for (const c of input.mailCatchers) {
+      const distM = wrapMod(c.s - input.s, total);
+      if (distM > 0 && distM <= rangeM) {
+        markers.push({ kind: 'mail', distM, label: 'M' });
+      }
+    }
+  }
+
+  if (input.upcomingSignal && input.upcomingSignal.distanceM > 0 && input.upcomingSignal.distanceM <= rangeM) {
+    markers.push({
+      kind: 'signal',
+      distM: input.upcomingSignal.distanceM,
+      aspect: input.upcomingSignal.aspect,
+    });
+  }
+
+  if (input.signedDistToStationM >= -60 && input.signedDistToStationM <= rangeM) {
+    markers.push({
+      kind: 'stop',
+      distM: Math.max(0, input.signedDistToStationM),
+      label: 'STOP',
+    });
+  }
+
+  return markers;
+}

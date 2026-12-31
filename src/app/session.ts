@@ -117,18 +117,20 @@ export class GameSession {
 
   /**
    * Only recomputes the 15-sample 1.5 km gradient strip when the loco moves >= 10 m or the finish changes.
+   * Accepts fallbackEndS so Free Roam can populate the top #horizon-bar ribbon too.
    */
-  public getGradientAhead(s: number): GradientStripSample[] {
+  public getGradientAhead(s: number, fallbackEndS?: number): GradientStripSample[] {
     const runner = this.activeLevelRunner;
-    if (!runner) return [];
+    const endS = runner ? runner.endS : fallbackEndS;
+    if (endS === undefined) return [];
     if (
       Math.abs(s - this.cachedGradS) >= 10
-      || runner.endS !== this.cachedGradEndS
+      || endS !== this.cachedGradEndS
       || this.cachedGrad.length === 0
     ) {
       this.cachedGradS = s;
-      this.cachedGradEndS = runner.endS;
-      this.cachedGrad = sampleGradientAhead(this.route, s, runner.endS, 1500, 15);
+      this.cachedGradEndS = endS;
+      this.cachedGrad = sampleGradientAhead(this.route, s, endS, 1500, 15);
     }
     return this.cachedGrad;
   }

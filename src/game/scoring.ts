@@ -380,6 +380,7 @@ export interface GradientStripSample {
   gradePct: number;
   onBridge: boolean;
   isStop: boolean;
+  inTunnel?: boolean;
 }
 
 /**
@@ -405,6 +406,7 @@ export function sampleGradientAhead(
       gradePct: smp.grade * 100,
       onBridge: smp.onBridge,
       isStop,
+      inTunnel: smp.inTunnel,
     });
   }
   return out;
