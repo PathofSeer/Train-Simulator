@@ -12,6 +12,7 @@ export interface AccessibilitySettings {
   visualCaptions: boolean;
   colorblindSignals: boolean;
   firemanMode: FiremanMode;
+  proSteam: boolean;
 }
 
 export interface FreeRoamEnvState {
@@ -32,6 +33,7 @@ export class AccessibilityModal {
     visualCaptions: false,
     colorblindSignals: false,
     firemanMode: 'advisory',
+    proSteam: false,
   };
 
   private root: HTMLElement;
@@ -147,6 +149,7 @@ export class AccessibilityModal {
               <option value="assisting">Assisting Fireman</option>
             </select>
           </div>
+          <label class="acc-row"><span>Pro Steam Mode (Manual Reverser &amp; Damper)</span><input id="acc-pro-steam" type="checkbox" /></label>
           <div style="border-top:1px solid rgba(197,151,62,0.35);padding-top:8px;display:flex;justify-content:flex-end;">
             <button id="acc-reset" class="brass-btn danger" type="button">Reset Career Save</button>
           </div>
@@ -266,6 +269,7 @@ export class AccessibilityModal {
     bindChk('#acc-lg', 'largerUI');
     bindChk('#acc-cap', 'visualCaptions');
     bindChk('#acc-cb', 'colorblindSignals');
+    bindChk('#acc-pro-steam', 'proSteam');
 
     const fm = this.root.querySelector('#acc-fireman') as HTMLSelectElement;
     fm.value = this.settings.firemanMode;
@@ -290,6 +294,8 @@ export class AccessibilityModal {
     this.muteChk.checked = mixer.muted;
     this.masterSlider.value = String(mixer.master.toFixed(2));
     this.masterVal.textContent = `${Math.round(mixer.master * 100)}%`;
+    const ps = this.root.querySelector('#acc-pro-steam') as HTMLInputElement | null;
+    if (ps) ps.checked = Boolean(this.settings.proSteam);
     if (env) {
       this.frTimeSel.value = env.timePreset;
       this.frSeasonSel.value = env.season;
@@ -307,6 +313,14 @@ export class AccessibilityModal {
     this.settings.firemanMode = mode;
     const fm = this.root.querySelector('#acc-fireman') as HTMLSelectElement | null;
     if (fm) fm.value = mode;
+    this.save();
+    this.onChange({ ...this.settings });
+  }
+
+  public setProSteam(on: boolean): void {
+    this.settings.proSteam = on;
+    const ps = this.root.querySelector('#acc-pro-steam') as HTMLInputElement | null;
+    if (ps) ps.checked = on;
     this.save();
     this.onChange({ ...this.settings });
   }

@@ -25,6 +25,10 @@ export interface PhysicsInput {
   emergencyBrake: boolean;
   /** Easy mode reverse set-back after overshooting a station (capped at 10 MPH) */
   easySetBack?: boolean;
+  /** Redline Overdrive engaged (boosts tractive effort & envelope at high fuel/water burn) */
+  overdrive?: boolean;
+  /** Streamlined 5-Control Modern Core (auto cutoff & damper, real slip & finite resources) */
+  modernCore?: boolean;
 }
 
 export interface PhysicsModifiers {
@@ -106,6 +110,7 @@ export interface SteamPhysicsState {
   primeFireSec: number;
   primeFireCount: number;
   inCutoffSweetSpot: boolean;
+  overdriveActive: boolean;
 }
 
 /**
@@ -210,6 +215,7 @@ export class SteamPhysics {
       primeFireSec: 0,
       primeFireCount: 0,
       inCutoffSweetSpot: false,
+      overdriveActive: false,
     };
   }
 
@@ -275,6 +281,7 @@ export class SteamPhysics {
     st.brakeCylinderPSI = 0;
     st.mainReservoirPSI = 110;
     st.lowAirWarn = false;
+    st.overdriveActive = false;
   }
 
   public resetSmoothStopTracker(): void {
@@ -296,6 +303,7 @@ export class SteamPhysics {
       this.state.lowAirWarn = false;
       this.state.dryCrownSec = 0;
       this.state.fusiblePlugBlown = false;
+      this.state.overdriveActive = false;
       this.resetSmoothStopTracker();
     }
   }
@@ -316,7 +324,7 @@ export class SteamPhysics {
     const absMPH = absV * MS_TO_MPH;
 
     // ------------------------------------------------------------------
-    // 1. Resolve effective controls (Easy Mode auto-fireman vs Driver Mode)
+    // 1. Resolve effective controls (Easy Mode vs Modern Core vs Pro Steam)
     // ------------------------------------------------------------------
     if (input.mode === 'easy') {
       const lev = clamp(input.easyLever, -1, 1);
@@ -339,6 +347,23 @@ export class SteamPhysics {
       if (st.coalBed < 56) st.coalBed = clamp(st.coalBed + 22 * dt, 0, 100);
       st.effDamper = st.boilerPSI < easySafetyPsi - 19 ? 0.78 : st.boilerPSI > easySafetyPsi - 5 ? 0.25 : 0.52;
       st.effInjector = st.waterLevel < 68 || (st.boilerPSI > easySafetyPsi - 5 && st.waterLevel < 88);
+    } else if (input.modernCore) {
+      // Modern 5-Control Core: auto cutoff & damper, real adhesion/wheelslip & finite coal/water
+      st.effRegulator = clamp(input.regulator, 0, 1);
+      st.effBrakeCmd = clamp(input.brakeCmd, 0, 1);
+      st.effInjector = input.injector;
+      st.effReverser = input.easySetBack
+        ? -0.55
+        : lerp(0.68, 0.30, clamp(absMPH / 45, 0, 1));
+      const coreSafetyPsi = SAFETY_VALVE_PSI + this.mods.boilerLvl * 10;
+      const wantOverdrive = Boolean(input.overdrive) && st.boilerPSI > 135 && st.effRegulator > 0.05 && !input.emergencyBrake;
+      st.effDamper = wantOverdrive
+        ? 0.95
+        : st.boilerPSI < coreSafetyPsi - 18
+          ? 0.82
+          : st.boilerPSI > coreSafetyPsi - 5
+            ? 0.22
+            : 0.52;
     } else {
       st.effRegulator = clamp(input.regulator, 0, 1);
       st.effReverser = clamp(input.reverser, -0.75, 0.75);
@@ -351,6 +376,8 @@ export class SteamPhysics {
       st.effRegulator = 0;
       st.effBrakeCmd = 1;
     }
+    const overdriveActive = Boolean(input.overdrive) && st.boilerPSI > 135 && st.effRegulator > 0.05 && !input.emergencyBrake;
+    st.overdriveActive = overdriveActive;
     st.cylinderCutoff = st.effReverser;
 
     // ------------------------------------------------------------------
@@ -359,6 +386,7 @@ export class SteamPhysics {
     const absCutoff = Math.abs(st.effReverser);
     const speedFactor = clamp(absV / 14, 0, 1.35);
     const draftBoost = 0.4 + st.effDamper * 0.9 + st.effRegulator * speedFactor * 0.85;
+    const overdriveBurnMul = overdriveActive ? 1.65 : 1.0;
 
     // Coal burn rate rises with damper and steam draft (tuned so ~5 min run needs <=14 timed shovels)
     st.timeSinceShovelSec += dt;
@@ -366,7 +394,7 @@ export class SteamPhysics {
     st.primeFireSec = Math.max(0, st.primeFireSec - dt);
     st.inCutoffSweetSpot = isInCutoffSweetSpot(absMPH, st.effRegulator, st.effReverser);
     const fireboxMul = Math.max(0.55, 1 - this.mods.fireboxLvl * 0.14) / Math.max(0.75, this.mods.locoEffMul);
-    const burnRate = (0.22 + draftBoost * 0.39) * (st.coalBed > 2 ? 1 : 0.15) * fireboxMul;
+    const burnRate = (0.22 + draftBoost * 0.39) * (st.coalBed > 2 ? 1 : 0.15) * fireboxMul * overdriveBurnMul;
     st.coalBed = clamp(st.coalBed - burnRate * dt, 0, 100);
 
     // Target firebox temperature driven by coal bed + air draft (Larger Boiler warms more slowly)
@@ -387,7 +415,7 @@ export class SteamPhysics {
     st.steamFlow = steamDraw;
 
     // Boil-off water consumption vs injector replenishment + grade-affected sight glass
-    const waterEvap = (steamDraw * 0.92 + (st.safetyValveActive ? 0.45 : 0));
+    const waterEvap = (steamDraw * 0.92 * overdriveBurnMul + (st.safetyValveActive ? 0.45 : 0));
     st.waterLevel = clamp(st.waterLevel + (injectRate - waterEvap) * dt, 0, 100);
     const gradeSloshPct = clamp(sample.grade * 260, -10, 10);
     st.waterGlassPct = clamp(st.waterLevel + gradeSloshPct, 0, 100);
@@ -498,12 +526,14 @@ export class SteamPhysics {
 
     // Starting TE (~210 kN at full PSI + full cutoff, tapers smoothly with piston velocity & valve back-pressure)
     const speedTaper = 1 / (1 + Math.pow(absV / 17.5, 1.35) * (0.45 + absCutoff * 0.65));
-    const envelopeMs = MAX_SPEED_MS + (this.mods.locoSpeedBonusMPH ?? 0) / MS_TO_MPH;
+    const overdriveEnvelopeMs = overdriveActive ? 14 / MS_TO_MPH : 0;
+    const envelopeMs = MAX_SPEED_MS + (this.mods.locoSpeedBonusMPH ?? 0) / MS_TO_MPH + overdriveEnvelopeMs;
     const valveTaper = 1 - smoothstep(envelopeMs - 3.2, envelopeMs, absV);
     // Low-cutoff efficiency boost at higher speeds
     const highSpeedBonus = absCutoff < 0.45 && absV > 8 ? 1.12 : 1.0;
+    const overdriveTeMul = overdriveActive ? 1.18 : 1.0;
     let rawTractiveN =
-      st.effRegulator * cutoffFactor * pFactor * speedTaper * highSpeedBonus * valveTaper * 218_000;
+      st.effRegulator * cutoffFactor * pFactor * speedTaper * highSpeedBonus * valveTaper * 218_000 * overdriveTeMul;
 
     // Climb-only tractive & adhesion bonus (keeps gravity honest uphill and downhill)
     const climbFactor = clamp(sample.grade / 0.015, 0, 1);
@@ -523,7 +553,7 @@ export class SteamPhysics {
 
     // Easy-mode gentle start: keep tractive effort below adhesion on dry/mist rail
     const gentleWeather = railWetness <= 0.25 && snowCover <= 0.05;
-    if (input.mode === 'easy' && gentleWeather && st.effRegulator > 0) {
+    if (input.mode === 'easy' && !input.modernCore && !overdriveActive && gentleWeather && st.effRegulator > 0) {
       const tePerUnitReg = cutoffFactor * pFactor * speedTaper * highSpeedBonus * valveTaper * 218_000 * Math.max(1, teScale);
       if (tePerUnitReg > 0) {
         const safeReg = (adhLimitN * 0.90) / tePerUnitReg;
@@ -586,7 +616,7 @@ export class SteamPhysics {
       const effectiveMassKg = massKg * ROTATIONAL_FACTOR;
       const rawA = totalN / effectiveMassKg;
       const prevV = st.speedMs;
-      const maxRevMs = input.mode === 'easy' && input.easySetBack ? -10 / MS_TO_MPH : -10.5;
+      const maxRevMs = (input.mode === 'easy' || input.modernCore) && input.easySetBack ? -10 / MS_TO_MPH : -10.5;
       const nextV = prevV + rawA * dt;
       if (prevV !== 0 && Math.sign(nextV) !== Math.sign(prevV) && staticHoldCapacityN >= Math.abs(driveNetN)) {
         st.speedMs = 0;

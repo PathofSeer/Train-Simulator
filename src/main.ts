@@ -326,7 +326,7 @@ class HighlandSteamApp implements GameLifecycle {
     this.hud.setCabLeanOut(this.cameraRig.cabLeanOut);
     this.reducedMotion = this.accessibility.settings.reducedMotion;
     this.callum.mode = this.accessibility.settings.firemanMode;
-    this.hud.setModeVisual(this.controls.mode, this.callum.mode);
+    this.applyControlCoreMode(this.accessibility.settings.proSteam, true);
     this.hud.setColorblindSignals(this.accessibility.settings.colorblindSignals);
     this.hud.setVisualCaptions(this.accessibility.settings.visualCaptions);
     this.routeMap.setColorblind(this.accessibility.settings.colorblindSignals);
@@ -448,7 +448,10 @@ class HighlandSteamApp implements GameLifecycle {
         }
       },
       onReverser: (v) => {
-        if (this.controls.mode === 'easy') this.controls.setMode('driver');
+        if (!this.accessibility.settings.proSteam) {
+          this.accessibility.setProSteam(true);
+          this.operations.showToast('Pro Steam enabled — manual Reverser & Damper active.', 'info', 3.0);
+        }
         this.controls.reverser = v;
       },
       onBrake: (v) => {
@@ -459,7 +462,10 @@ class HighlandSteamApp implements GameLifecycle {
         }
       },
       onDamper: (v) => {
-        if (this.controls.mode === 'easy') this.controls.setMode('driver');
+        if (!this.accessibility.settings.proSteam) {
+          this.accessibility.setProSteam(true);
+          this.operations.showToast('Pro Steam enabled — manual Reverser & Damper active.', 'info', 3.0);
+        }
         this.controls.damper = v;
       },
       onSanderToggle: () => {
@@ -505,30 +511,63 @@ class HighlandSteamApp implements GameLifecycle {
       },
       onModeChange: (mode) => {
         this.hud.setModeVisual(mode, this.callum.mode);
-        const desc = mode === 'easy'
-          ? 'Easy Mode — single lever & auto-fireman active.'
-          : this.callum.mode === 'assisting'
-            ? 'Driver + Callum — full levers while Callum tends fire & water.'
+        if (mode === 'driver' && this.controls.modernCore) {
+          this.operations.showToast('Modern Core — 5 controls active (auto cutoff & damper, real slip).', 'info', 3.0);
+        } else if (mode === 'easy') {
+          this.operations.showToast('Easy Mode — single lever & auto-fireman active.', 'info', 3.0);
+        } else {
+          const desc = this.callum.mode === 'assisting'
+            ? 'Pro Steam + Callum — full levers while Callum tends fire & water.'
             : this.callum.mode === 'off'
-              ? 'Driver (No AI) — full manual controls, Callum silent.'
-              : 'Full Manual — full regulator, cutoff, brake, coal & injector controls.';
-        this.operations.showToast(desc, 'info', 3.2);
+              ? 'Pro Steam (No AI) — full manual controls, Callum silent.'
+              : 'Pro Steam Manual — manual Reverser, Damper, Coal & Injector.';
+          this.operations.showToast(desc, 'info', 3.2);
+        }
       },
       onModeCycle: () => this.cycleDrivingMode(),
       onWhistleStart: () => this.audio.unlock(),
     });
   }
 
+  private applyControlCoreMode(proSteam: boolean, silent = false): void {
+    const prevCore = this.controls.modernCore;
+    this.controls.modernCore = !proSteam;
+    if (this.controls.mode !== 'driver') {
+      const prevCb = silent;
+      this.controls.mode = 'driver';
+      if (this.controls.easyLever > 0.04) {
+        this.controls.regulator = clamp((this.controls.easyLever - 0.04) / 0.96, 0, 1);
+        this.controls.brakeCmd = 0;
+      } else if (this.controls.easyLever < -0.04) {
+        this.controls.regulator = 0;
+        this.controls.brakeCmd = clamp((-this.controls.easyLever - 0.04) / 0.96, 0, 1);
+      }
+      if (!prevCb) this.hud.setModeVisual('driver', this.callum.mode);
+    }
+    this.hud.setModeVisual(this.controls.mode, this.callum.mode);
+    if (!silent && prevCore === proSteam) {
+      this.operations.showToast(
+        proSteam
+          ? 'Pro Steam enabled — manual Reverser & Damper unlocked.'
+          : 'Modern Core active — auto cutoff & damper, real slip & resources.',
+        'info',
+        3.0,
+      );
+    }
+  }
+
   private cycleDrivingMode(): void {
-    if (this.controls.mode === 'easy') {
+    if (!this.accessibility.settings.proSteam) {
       this.accessibility.setFiremanMode('assisting');
-      this.controls.setMode('driver');
+      this.accessibility.setProSteam(true);
+      this.operations.showToast('Pro Steam + Callum — manual levers with fireman assist.', 'info', 3.2);
     } else if (this.callum.mode === 'assisting') {
       this.accessibility.setFiremanMode('advisory');
       this.hud.setModeVisual('driver', 'advisory');
-      this.operations.showToast('Full Manual — Callum advisory only; tend fire & water yourself.', 'info', 3.2);
+      this.operations.showToast('Pro Steam Manual — Callum advisory only; full Mastery bonus active.', 'info', 3.2);
     } else {
-      this.controls.setMode('easy');
+      this.accessibility.setProSteam(false);
+      this.operations.showToast('Modern Core — 5-control driving (auto cutoff & damper).', 'info', 3.0);
     }
   }
 
@@ -727,7 +766,7 @@ class HighlandSteamApp implements GameLifecycle {
       onChange: (s) => {
         this.reducedMotion = s.reducedMotion;
         this.callum.mode = s.firemanMode;
-        this.hud.setModeVisual(this.controls.mode, s.firemanMode);
+        this.applyControlCoreMode(s.proSteam, false);
         this.hud.setColorblindSignals(s.colorblindSignals);
         this.hud.setVisualCaptions(s.visualCaptions);
         this.routeMap.setColorblind(s.colorblindSignals);
@@ -850,6 +889,8 @@ class HighlandSteamApp implements GameLifecycle {
           this.controls.brakeCmd = 0;
           this.controls.emergencyBrake = false;
           this.controls.easySetBack = false;
+          this.controls.uiOverdrive = false;
+          this.controls.overdrive = false;
           this.operations.showToast('Shed fitters replaced the fusible plug — boiler re-lit and ready!', 'good', 4.2);
         },
         onRegulator: (v) => {
@@ -1107,7 +1148,7 @@ class HighlandSteamApp implements GameLifecycle {
         );
       },
     }, {
-      controlMode: this.controls.mode,
+      controlMode: this.accessibility.settings.proSteam ? 'driver' : 'easy',
       firemanMode: this.callum.mode,
       whistleHeld: this.controls.whistle,
     });
@@ -1125,6 +1166,8 @@ class HighlandSteamApp implements GameLifecycle {
     this.controls.regulator = 0;
     this.controls.brakeCmd = 0;
     this.controls.emergencyBrake = false;
+    this.controls.uiOverdrive = false;
+    this.controls.overdrive = false;
     if (suggestedCam) this.setCameraMode(suggestedCam);
     else {
       this.cameraRig.resetChaseSmoothing();
@@ -1175,6 +1218,8 @@ class HighlandSteamApp implements GameLifecycle {
     this.controls.damper = 0.55;
     this.controls.injector = false;
     this.controls.emergencyBrake = false;
+    this.controls.uiOverdrive = false;
+    this.controls.overdrive = false;
     this.controls.uiSandersOn = false;
     this.controls.sanders = false;
 
@@ -1337,7 +1382,7 @@ class HighlandSteamApp implements GameLifecycle {
           this.operations.showToast(msg, 'info', 5.5);
           return true;
         };
-        if (pst.absSpeedMPH > 18 && pst.effReverser > 0.52) {
+        if (this.accessibility.settings.proSteam && pst.absSpeedMPH > 18 && pst.effReverser > 0.52) {
           tipOnce('drv_cutoff', 'Driver Tip: Notch reverser back (T) near 25–35% to save steam at cruise.');
         } else if (pst.coalBed < 52 && this.callum.mode !== 'assisting') {
           tipOnce('drv_fire', 'Driver Tip: Tap Shovel (F) when coal dips near 50% — avoid overfiring above 85%.');

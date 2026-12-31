@@ -28,6 +28,9 @@ export class TrainControls {
   public whistle = false;
   public emergencyBrake = false;
   public easySetBack = false;
+  public modernCore = false;
+  public overdrive = false;
+  public uiOverdrive = false;
   public onboardingComplete = false;
   public gamepadConnected = false;
   public gamepadName = '';
@@ -35,6 +38,8 @@ export class TrainControls {
   private heldKeys = new Set<string>();
   private keyLocked = false;
   private paused = false;
+  private setBackHoldSec = 0;
+  private reverseHoldActive = false;
   private onShovelCoal: () => void;
   private onModeChange?: (mode: ControlMode) => void;
   private onModeCycle?: () => void;
@@ -71,6 +76,13 @@ export class TrainControls {
     if (paused) {
       this.heldKeys.clear();
       this.whistle = false;
+      this.overdrive = false;
+      this.setBackHoldSec = 0;
+      if (this.reverseHoldActive) {
+        this.reverseHoldActive = false;
+        this.easySetBack = false;
+        this.regulator = 0;
+      }
     }
   }
 
@@ -80,6 +92,13 @@ export class TrainControls {
       this.heldKeys.clear();
       this.sanders = this.uiSandersOn;
       this.whistle = this.uiWhistleHeld;
+      this.overdrive = false;
+      this.setBackHoldSec = 0;
+      if (this.reverseHoldActive) {
+        this.reverseHoldActive = false;
+        this.easySetBack = false;
+        this.regulator = 0;
+      }
     }
   }
 
@@ -103,6 +122,10 @@ export class TrainControls {
     }
     this.mode = mode;
     this.easySetBack = false;
+    this.overdrive = false;
+    this.uiOverdrive = false;
+    this.setBackHoldSec = 0;
+    this.reverseHoldActive = false;
     writeStorageString(MODE_STORAGE_KEY, mode);
     this.onModeChange?.(mode);
   }
@@ -121,6 +144,10 @@ export class TrainControls {
       this.regulator = 0;
       this.easyLever = -1;
       this.brakeCmd = 1;
+      this.overdrive = false;
+      this.uiOverdrive = false;
+      this.setBackHoldSec = 0;
+      this.reverseHoldActive = false;
     }
   }
 
@@ -136,18 +163,25 @@ export class TrainControls {
 
     let keyWhistle = false;
     let keySanders = false;
+    let keyOverdrive = false;
     // Keyboard continuous adjustments (disabled while Drone WASD free-fly or modal pause is active)
     if (!this.isInputBlocked()) {
       const k = this.heldKeys;
+      const throttleUpKey = k.has('KeyW') || k.has('ArrowUp');
+      const throttleDownKey = k.has('KeyS') || k.has('ArrowDown');
+      const shiftHeld = k.has('ShiftLeft') || k.has('ShiftRight');
+
       if (this.mode === 'easy') {
-        if (k.has('KeyW') || k.has('ArrowUp')) {
+        if (throttleUpKey) {
           this.emergencyBrake = false;
           this.easyLever = clamp(this.easyLever + dt * 0.95, -1, 1);
         }
-        if (k.has('KeyS') || k.has('ArrowDown')) {
+        if (throttleDownKey) {
+          this.uiOverdrive = false;
           this.easyLever = clamp(this.easyLever - dt * 0.95, -1, 1);
         }
         if (k.has('Space')) {
+          this.uiOverdrive = false;
           this.easyLever = clamp(this.easyLever - dt * 1.4, -1, 1);
         }
         if (k.has('KeyB')) {
@@ -155,25 +189,67 @@ export class TrainControls {
           this.easyLever = Math.max(0, this.easyLever);
         }
       } else {
-        if (k.has('KeyW') || k.has('ArrowUp')) {
-          this.emergencyBrake = false;
-          this.regulator = clamp(this.regulator + dt * 0.72, 0, 1);
+        if (this.modernCore) {
+          if (throttleUpKey) {
+            if (this.reverseHoldActive) {
+              this.reverseHoldActive = false;
+              this.easySetBack = false;
+              this.regulator = 0;
+            }
+            this.setBackHoldSec = 0;
+            this.emergencyBrake = false;
+            this.regulator = clamp(this.regulator + dt * 0.72, 0, 1);
+          } else if (throttleDownKey) {
+            this.uiOverdrive = false;
+            if (this.reverseHoldActive) {
+              this.easySetBack = true;
+              this.regulator = clamp(this.regulator + dt * 0.62, 0, 0.55);
+            } else if (this.regulator <= 0.01 && absSpeedMPH < 0.85 && this.brakeCmd < 0.1 && !this.easySetBack) {
+              this.setBackHoldSec += dt;
+              if (this.setBackHoldSec >= 0.35) {
+                this.reverseHoldActive = true;
+                this.easySetBack = true;
+                this.emergencyBrake = false;
+                this.regulator = clamp(this.regulator + dt * 0.62, 0, 0.55);
+              }
+            } else {
+              this.setBackHoldSec = 0;
+              this.regulator = clamp(this.regulator - dt * 0.72, 0, 1);
+            }
+          } else {
+            this.setBackHoldSec = 0;
+            if (this.reverseHoldActive) {
+              this.regulator = 0;
+              this.reverseHoldActive = false;
+              this.easySetBack = false;
+            }
+          }
+        } else {
+          if (throttleUpKey) {
+            this.emergencyBrake = false;
+            this.regulator = clamp(this.regulator + dt * 0.72, 0, 1);
+          }
+          if (throttleDownKey) {
+            this.uiOverdrive = false;
+            this.regulator = clamp(this.regulator - dt * 0.72, 0, 1);
+          }
+          if (k.has('KeyR')) this.reverser = clamp(this.reverser + dt * 0.75, -0.75, 0.75);
+          if (k.has('KeyT')) this.reverser = clamp(this.reverser - dt * 0.75, -0.75, 0.75);
+          if (k.has('KeyV')) this.damper = clamp(this.damper + dt * 0.6, 0, 1);
+          if (k.has('KeyC')) this.damper = clamp(this.damper - dt * 0.6, 0, 1);
         }
-        if (k.has('KeyS') || k.has('ArrowDown')) {
-          this.regulator = clamp(this.regulator - dt * 0.72, 0, 1);
+        if (k.has('Space')) {
+          this.uiOverdrive = false;
+          this.brakeCmd = clamp(this.brakeCmd + dt * 1.15, 0, 1);
         }
-        if (k.has('KeyR')) this.reverser = clamp(this.reverser + dt * 0.75, -0.75, 0.75);
-        if (k.has('KeyT')) this.reverser = clamp(this.reverser - dt * 0.75, -0.75, 0.75);
-        if (k.has('Space')) this.brakeCmd = clamp(this.brakeCmd + dt * 1.15, 0, 1);
         if (k.has('KeyB')) {
           this.emergencyBrake = false;
           this.brakeCmd = clamp(this.brakeCmd - dt * 1.15, 0, 1);
         }
-        if (k.has('KeyV')) this.damper = clamp(this.damper + dt * 0.6, 0, 1);
-        if (k.has('KeyC')) this.damper = clamp(this.damper - dt * 0.6, 0, 1);
       }
       keyWhistle = k.has('KeyH');
       keySanders = k.has('KeyX');
+      keyOverdrive = shiftHeld && throttleUpKey;
     }
 
     // Gamepad API polling (control mutations skipped while keyLocked or paused)
@@ -182,9 +258,12 @@ export class TrainControls {
     // Combined pass so ui / keyboard / gamepad never fight or leave stuck toggles
     if (this.paused) {
       this.setWhistle(false);
+      this.overdrive = false;
     } else {
       this.setWhistle(this.uiWhistleHeld || keyWhistle || gpState.whistle);
       this.sanders = this.uiSandersOn || keySanders || gpState.sanders;
+      const atFull = this.mode === 'easy' ? this.easyLever >= 0.98 : this.regulator >= 0.98;
+      this.overdrive = !this.emergencyBrake && atFull && (this.uiOverdrive || keyOverdrive || gpState.overdrive);
     }
 
     return {
@@ -199,6 +278,8 @@ export class TrainControls {
       whistle: this.whistle,
       emergencyBrake: this.emergencyBrake,
       easySetBack: this.easySetBack,
+      overdrive: this.overdrive,
+      modernCore: this.modernCore,
       onboardingComplete: this.onboardingComplete,
       gamepadConnected: this.gamepadConnected,
       gamepadName: this.gamepadName,
@@ -208,12 +289,12 @@ export class TrainControls {
   public uiWhistleHeld = false;
   public uiSandersOn = false;
 
-  private pollGamepad(dt: number): { whistle: boolean; sanders: boolean } {
+  private pollGamepad(dt: number): { whistle: boolean; sanders: boolean; overdrive: boolean } {
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
     const gp = pads.find((p) => p && p.connected);
     if (!gp) {
       if (this.gamepadConnected) this.gamepadConnected = false;
-      return { whistle: false, sanders: false };
+      return { whistle: false, sanders: false, overdrive: false };
     }
     this.gamepadConnected = true;
     this.gamepadName = gp.id || 'Gamepad';
@@ -230,7 +311,7 @@ export class TrainControls {
     const edgeY = edge(3); // Y (Toggle Easy/Driver mode)
 
     if (this.isInputBlocked()) {
-      return { whistle: false, sanders: false };
+      return { whistle: false, sanders: false, overdrive: false };
     }
 
     const dz = (v: number) => (Math.abs(v) < 0.14 ? 0 : v);
@@ -244,19 +325,21 @@ export class TrainControls {
         this.easyLever = clamp(this.easyLever + ly * dt * 1.1, -1, 1);
       }
       if (rt > 0.1) { this.emergencyBrake = false; this.easyLever = clamp(this.easyLever + rt * dt * 0.9, -1, 1); }
-      if (lt > 0.1) { this.easyLever = clamp(this.easyLever - lt * dt * 1.2, -1, 1); }
+      if (lt > 0.1) { this.uiOverdrive = false; this.easyLever = clamp(this.easyLever - lt * dt * 1.2, -1, 1); }
     } else {
       if (ly !== 0) {
         if (ly > 0) this.emergencyBrake = false;
         this.regulator = clamp(this.regulator + ly * dt * 0.85, 0, 1);
       }
       if (rt > 0.1) { this.emergencyBrake = false; this.regulator = clamp(this.regulator + rt * dt * 0.85, 0, 1); }
-      if (lt > 0.1) this.brakeCmd = clamp(this.brakeCmd + lt * dt * 1.2, 0, 1);
+      if (lt > 0.1) { this.uiOverdrive = false; this.brakeCmd = clamp(this.brakeCmd + lt * dt * 1.2, 0, 1); }
       if (gp.buttons[4]?.pressed) this.brakeCmd = clamp(this.brakeCmd - dt * 1.1, 0, 1); // LB release
-      if (gp.buttons[12]?.pressed) this.reverser = clamp(this.reverser + dt * 0.75, -0.75, 0.75); // D-pad Up
-      if (gp.buttons[13]?.pressed) this.reverser = clamp(this.reverser - dt * 0.75, -0.75, 0.75); // D-pad Down
-      if (gp.buttons[15]?.pressed) this.damper = clamp(this.damper + dt * 0.6, 0, 1); // D-pad Right
-      if (gp.buttons[14]?.pressed) this.damper = clamp(this.damper - dt * 0.6, 0, 1); // D-pad Left
+      if (!this.modernCore) {
+        if (gp.buttons[12]?.pressed) this.reverser = clamp(this.reverser + dt * 0.75, -0.75, 0.75); // D-pad Up
+        if (gp.buttons[13]?.pressed) this.reverser = clamp(this.reverser - dt * 0.75, -0.75, 0.75); // D-pad Down
+        if (gp.buttons[15]?.pressed) this.damper = clamp(this.damper + dt * 0.6, 0, 1); // D-pad Right
+        if (gp.buttons[14]?.pressed) this.damper = clamp(this.damper - dt * 0.6, 0, 1); // D-pad Left
+      }
       if (edgeB) this.injector = !this.injector;
     }
 
@@ -265,9 +348,12 @@ export class TrainControls {
       if (this.onModeCycle) this.onModeCycle();
       else this.toggleMode();
     }
+    const wKey = this.heldKeys.has('KeyW') || this.heldKeys.has('ArrowUp');
+    const gpOverdrive = rt > 0.9 && (wKey || ly > 0.75);
     return {
       whistle: !!gp.buttons[0]?.pressed, // A
       sanders: !!gp.buttons[5]?.pressed, // RB
+      overdrive: gpOverdrive,
     };
   }
 
@@ -294,6 +380,13 @@ export class TrainControls {
     this.heldKeys.clear();
     if (!this.uiWhistleHeld) this.whistle = false;
     if (!this.uiSandersOn) this.sanders = false;
+    if (!this.uiOverdrive) this.overdrive = false;
+    this.setBackHoldSec = 0;
+    if (this.reverseHoldActive) {
+      this.reverseHoldActive = false;
+      this.easySetBack = false;
+      this.regulator = 0;
+    }
   };
 
   private handleGamepadConnected = (e: GamepadEvent): void => {
