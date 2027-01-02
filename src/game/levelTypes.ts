@@ -1,11 +1,11 @@
 import type { MedalId } from '../career/runs';
 import type { SeasonId, TimeOfDayPreset } from '../world/atmosphere';
 import type { WeatherPreset } from '../world/weather';
-import type { SignalAspect } from '../world/operations';
+import type { SignalAspect } from '../world/operationsLogic';
 
 export type LevelAnchor = 'start' | 'end' | 'viaduct0' | 'viaduct1' | 'tunnel' | 'harbour' | 'summit' | 'abs';
 
-export interface LevelSpeedZoneDef {
+interface LevelSpeedZoneDef {
   id: string;
   /** Arc-length start in meters relative to anchor (or absolute if anchor === 'abs'). */
   offsetStartM: number;
@@ -16,7 +16,7 @@ export interface LevelSpeedZoneDef {
   reason: string;
 }
 
-export interface LevelSignalDef {
+interface LevelSignalDef {
   id: string;
   label: string;
   anchor: LevelAnchor;
@@ -26,13 +26,13 @@ export interface LevelSignalDef {
   approachClearDistM?: number;
 }
 
-export interface LevelEventDef {
+interface LevelEventDef {
   id: 'deer' | 'piper' | 'snowdrift' | 'ghost' | 'aurora';
   s: number;
   description: string;
 }
 
-export interface LevelPromptDef {
+interface LevelPromptDef {
   id: 'start' | 'limit' | 'whistle' | 'brake';
   text: string;
 }

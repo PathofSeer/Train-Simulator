@@ -1,5 +1,5 @@
 import { createRouteSample, type RouteData } from '../world/routeData';
-import type { SignalAspect } from '../world/operations';
+import type { SignalAspect } from '../world/operationsLogic';
 
 /**
  * Interactive Vintage Parchment SVG Route Map of the entire 20.44 km Highland loop:

@@ -1,16 +1,16 @@
 import * as THREE from 'three';
 
-export interface PBRSet {
+interface PBRSet {
   map: THREE.Texture;
   normalMap: THREE.Texture;
   roughnessMap: THREE.Texture;
 }
 
-export interface AlbedoOnlySet {
+interface AlbedoOnlySet {
   map: THREE.Texture;
 }
 
-export interface AlbedoNormalSet {
+interface AlbedoNormalSet {
   map: THREE.Texture;
   normalMap: THREE.Texture;
 }

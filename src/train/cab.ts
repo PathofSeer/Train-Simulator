@@ -14,7 +14,7 @@ export type CabControlId =
   | 'whistle'
   | 'firebox';
 
-export interface CabCallbacks {
+interface CabCallbacks {
   onRegulator(v: number): void;
   onReverser(v: number): void;
   onBrake(v: number): void;

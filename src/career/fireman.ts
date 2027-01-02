@@ -1,15 +1,15 @@
 import type { SteamPhysics } from '../train/physics';
 import type { TrainControls } from '../train/controls';
-import type { SignalAspect } from '../world/operations';
+import type { SignalAspect } from '../world/operationsLogic';
 
 export type FiremanMode = 'off' | 'advisory' | 'assisting';
 
-export interface FiremanCallbacks {
+interface FiremanCallbacks {
   onSpeak(line: string): void;
   onShovel(): void;
 }
 
-export interface CutoffTipInput {
+interface CutoffTipInput {
   proSteam: boolean;
   absSpeedMPH: number;
   effReverser: number;

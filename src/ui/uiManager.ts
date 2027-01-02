@@ -31,7 +31,7 @@ export function setLoading(text: string, pct: number): void {
   if (f) f.style.width = `${pct}%`;
 }
 
-export interface UiManagerOptions {
+interface UiManagerOptions {
   bus: EventBus<GameEvents>;
   world: WorldManager;
   train: TrainController;
@@ -51,7 +51,7 @@ export interface UiManagerOptions {
   onRenderFrame(): HTMLCanvasElement;
 }
 
-export interface UiFrameContext {
+interface UiFrameContext {
   opsTel: OperationsTelemetry;
   horizonMarkers: HorizonMarker[];
   ctrl: ControlsSnapshot;

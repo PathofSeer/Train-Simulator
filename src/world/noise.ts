@@ -47,7 +47,7 @@ function hash2(ix: number, iy: number, seed: number): number {
   return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
 }
 
-export function valueNoise2D(x: number, z: number, seed = 1936): number {
+function valueNoise2D(x: number, z: number, seed = 1936): number {
   const x0 = Math.floor(x);
   const z0 = Math.floor(z);
   const fx = x - x0;

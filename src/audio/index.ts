@@ -26,7 +26,7 @@ export interface AudioTelemetry {
   fireboxAux: number;
 }
 
-export interface AudioUpdateParams {
+interface AudioUpdateParams {
   dt: number;
   phys: SteamPhysicsState;
   whistlePull: number;    // 0 .. 1 variable pull depth

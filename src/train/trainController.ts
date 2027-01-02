@@ -17,7 +17,7 @@ import { SteamParticleSystem } from './steam';
 const FIXED_DT = 1 / 60;
 const MAX_PHYSICS_SUBSTEPS = 6;
 
-export interface TrainControllerCallbacks {
+interface TrainControllerCallbacks {
   onRequestProSteam(): void;
   onModeCycle(): void;
   onHoverTip(tip: string | null, x: number, y: number): void;
@@ -25,14 +25,14 @@ export interface TrainControllerCallbacks {
   onLeverClank(pitch: number): void;
 }
 
-export interface TrainFixedStepContext {
+interface TrainFixedStepContext {
   isPaused: () => boolean;
   railWetness: number;
   snowCover: number;
   onFixedStep: (fixedDt: number) => void;
 }
 
-export interface TrainFixedStepResult {
+interface TrainFixedStepResult {
   ctrl: ControlsSnapshot;
   sp: RouteSample;
   renderS: number;
@@ -42,7 +42,7 @@ export interface TrainFixedStepResult {
   renderCabSway: number;
 }
 
-export interface TrainVisualContext {
+interface TrainVisualContext {
   isPaused: boolean;
   renderS: number;
   renderSp: RouteSample;
@@ -58,7 +58,7 @@ export interface TrainVisualContext {
   rainAmount: number;
 }
 
-export interface TrainControllerOptions {
+interface TrainControllerOptions {
   bus: EventBus<GameEvents>;
   route: RouteData;
   scene: THREE.Scene;

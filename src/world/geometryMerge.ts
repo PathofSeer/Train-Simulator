@@ -113,7 +113,7 @@ export class StaticMeshBatcher {
   }
 }
 
-export interface DisposeObjectOptions {
+interface DisposeObjectOptions {
   disposeTextures?: boolean;
   sharedTextures?: ReadonlySet<THREE.Texture>;
 }

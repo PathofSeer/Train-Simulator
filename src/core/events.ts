@@ -3,7 +3,7 @@ import type { LevelScoreBreakdown } from '../game/levelTypes';
 import type { CameraMode } from './types';
 
 export type ModalId = 'photo' | 'logbook' | 'depot' | 'map' | 'access' | 'results' | 'pause';
-export type ToastKind = 'info' | 'good' | 'warn' | 'bad';
+type ToastKind = 'info' | 'good' | 'warn' | 'bad';
 
 export interface GameEvents {
   'audio:unlock': void;

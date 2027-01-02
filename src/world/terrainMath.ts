@@ -148,51 +148,6 @@ export function isInsidePortalArch(
   return lat * lat + archDy * archDy <= 3.42 * 3.42;
 }
 
-/** Determine terrain biome color blend weights (meadow, peat, granite, snow) */
-export function sampleTerrainColor(wx: number, wz: number, y: number, slopeY: number): [number, number, number] {
-  // slopeY: normal.y (1 = flat, 0 = vertical cliff)
-  const rockMask = clamp(smoothstep(0.84, 0.58, slopeY) + smoothstep(170, 240, y) * 0.45, 0, 1);
-  const snowMask = smoothstep(142, 178, y) * smoothstep(0.55, 0.78, slopeY);
-
-  // Highland peat moor patch (north)
-  const moorDist = Math.hypot((wx + 500) * 0.68, wz + 2250);
-  const moorMask = (1 - smoothstep(450, 1550, moorDist)) * smoothstep(40, 68, y);
-
-  // Coastal sand / shingle shore near water lines
-  const nearLoch = Math.hypot((wx - LOCH_CENTER.x) / 1180, (wz - LOCH_CENTER.y) / 690) < 1.32 && y < LOCH_WATER_Y + 3.2;
-  const nearSea = Math.hypot((wx - SEA_CENTER.x) / 1280, (wz - SEA_CENTER.y) / 760) < 1.32 && y < SEA_WATER_Y + 4.0;
-
-  const macro = fbm2D(wx * 0.0028, wz * 0.0028, 2, 123);
-  // Base meadow green (rich Scottish moss/olive)
-  let r = lerp(0.32, 0.46, macro);
-  let g = lerp(0.45, 0.56, macro);
-  let b = lerp(0.20, 0.27, macro);
-
-  // Blend peat moorland heather bronze-purple
-  r = lerp(r, 0.42 + macro * 0.1, moorMask);
-  g = lerp(g, 0.29 + macro * 0.07, moorMask);
-  b = lerp(b, 0.26 + macro * 0.12, moorMask);
-
-  // Blend shoreline pebble/sand
-  if (nearLoch || nearSea) {
-    const shMask = nearSea ? (1 - smoothstep(SEA_WATER_Y, SEA_WATER_Y + 4.0, y)) : (1 - smoothstep(LOCH_WATER_Y, LOCH_WATER_Y + 3.2, y));
-    r = lerp(r, 0.50, shMask * 0.72);
-    g = lerp(g, 0.44, shMask * 0.72);
-    b = lerp(b, 0.34, shMask * 0.72);
-  }
-
-  // Blend exposed granite cliff rock
-  r = lerp(r, 0.44, rockMask);
-  g = lerp(g, 0.42, rockMask);
-  b = lerp(b, 0.39, rockMask);
-
-  // Blend crisp wind-blown alpine summit snow
-  r = lerp(r, 0.88, snowMask);
-  g = lerp(g, 0.91, snowMask);
-  b = lerp(b, 0.95, snowMask);
-
-  return [r, g, b];
-}
 
 /**
  * Pure height-based valley mist factor matching terrain.ts and water GLSL shaders.

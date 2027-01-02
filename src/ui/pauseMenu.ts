@@ -1,6 +1,6 @@
 import type { Disposable } from '../core/lifecycle';
 
-export interface PauseMenuCallbacks {
+interface PauseMenuCallbacks {
   onResume(): void;
   onRestart(): void;
   onOpenLogbook(): void;
@@ -11,7 +11,7 @@ export interface PauseMenuCallbacks {
   onTogglePause(paused: boolean): void;
 }
 
-export interface PauseMenuContext {
+interface PauseMenuContext {
   legTitle: string | null;
   pounds: number;
   proSteam: boolean;

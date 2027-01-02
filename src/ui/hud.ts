@@ -1,8 +1,8 @@
 import type { BiomeBookmark } from '../world/routeData';
 import type { QualityTierId } from '../config/quality';
 import type { SteamPhysicsState } from '../train/physics';
-import type { OperationsTelemetry, SignalAspect } from '../world/operations';
-import { formatSignedStationDistance, type HorizonMarker } from '../world/operationsLogic';
+import type { OperationsTelemetry } from '../world/operations';
+import { formatSignedStationDistance, type HorizonMarker, type SignalAspect } from '../world/operationsLogic';
 import type { AudioMixerSettings, AudioTelemetry } from '../audio/index';
 import type { SeasonId, TimeOfDayPreset } from '../world/atmosphere';
 import type { WeatherPreset } from '../world/weather';
@@ -34,7 +34,7 @@ import {
 } from './hudGauges';
 import { DevDrawer } from './devDrawer';
 
-export interface HudCallbacks {
+interface HudCallbacks {
   onCameraChange(mode: CameraMode): void;
   onCameraCycle(): void;
   onCabLeanToggle(): void;
@@ -65,7 +65,7 @@ export interface HudCallbacks {
   onAudioMixer(patch: Partial<AudioMixerSettings>): void;
 }
 
-export interface HudUpdateData {
+interface HudUpdateData {
   physics: SteamPhysicsState;
   ops: OperationsTelemetry;
   audio: AudioTelemetry;

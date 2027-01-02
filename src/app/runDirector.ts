@@ -11,8 +11,8 @@ import type { LevelDef, LevelScoreBreakdown } from '../game/levelTypes';
 import type { ControlsSnapshot } from '../train/controls';
 import type { TrainController } from '../train/trainController';
 import { wrapMod } from '../world/noise';
-import { RailwayOperations, type OperationsTelemetry, type SignalAspect } from '../world/operations';
-import { collectHorizonMarkers, type HorizonMarker } from '../world/operationsLogic';
+import { RailwayOperations, type OperationsTelemetry } from '../world/operations';
+import { collectHorizonMarkers, type HorizonMarker, type SignalAspect } from '../world/operationsLogic';
 import type { RouteSample } from '../world/routeData';
 import type { SeasonId, TimeOfDayPreset } from '../world/atmosphere';
 import type { WeatherPreset } from '../world/weather';
@@ -20,7 +20,7 @@ import type { WorldManager } from '../world/worldManager';
 import type { CameraRig } from './cameraRig';
 import type { GameSession } from './session';
 
-export interface RunDirectorOptions {
+interface RunDirectorOptions {
   bus: EventBus<GameEvents>;
   world: WorldManager;
   train: TrainController;
@@ -47,7 +47,7 @@ export interface RunDirectorOptions {
   onPlayArrivalFanfare(isPinpoint: boolean): void;
 }
 
-export interface RunFrameResult {
+interface RunFrameResult {
   opsTel: OperationsTelemetry;
   horizonMarkers: HorizonMarker[];
   auroraTarget: number;

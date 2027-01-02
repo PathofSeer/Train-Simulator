@@ -15,7 +15,7 @@ export interface AccessibilitySettings {
   proSteam: boolean;
 }
 
-export interface FreeRoamEnvState {
+interface FreeRoamEnvState {
   timePreset: TimeOfDayPreset;
   season: SeasonId;
   weather: WeatherPreset;

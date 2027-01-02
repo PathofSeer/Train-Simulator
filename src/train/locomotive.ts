@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { collectWorldTextures, createContactShadowMaterial, type WorldTextures } from '../world/textures';
 import { StaticMeshBatcher, mergeNormalizedGeometries, disposeObject3D, type MergeEntry } from '../world/geometryMerge';
 
-export interface ValveGearSide {
+interface ValveGearSide {
   side: -1 | 1;
   sideRod: THREE.Mesh;
   mainRod: THREE.Mesh;

@@ -1,7 +1,7 @@
 import { clamp, lerp, smoothstep } from '../world/noise';
 import type { RouteSample } from '../world/routeData';
 
-export type ControlMode = 'easy' | 'driver';
+type ControlMode = 'easy' | 'driver';
 
 export interface PhysicsInput {
   /** Optional headless simulation preset (defaults to 'driver'; 'easy' is used by scripts/sim.ts). */
@@ -32,7 +32,7 @@ export interface PhysicsInput {
   modernCore?: boolean;
 }
 
-export interface PhysicsModifiers {
+interface PhysicsModifiers {
   massTons: number;
   boilerLvl: number;
   brakesLvl: number;

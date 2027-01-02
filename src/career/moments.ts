@@ -38,7 +38,7 @@ export interface MomentsCallbacks {
   onCaption(text: string): void;
 }
 
-export interface MomentsState {
+interface MomentsState {
   auroraTarget: number;     // 0..1 fed to atmosphere.setAuroraOpacity
   snowdriftDragN: number;   // Extra drag when pushing through summit snowdrift
   activeLabel: string | null;

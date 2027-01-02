@@ -95,7 +95,7 @@ export const LOCO_CATALOG: LocoSpec[] = [
   },
 ];
 
-export interface UpgradeSpec {
+interface UpgradeSpec {
   id: keyof UpgradeLevels;
   name: string;
   desc: string;
@@ -441,7 +441,7 @@ export function getActiveLoco(save: CareerSave): LocoSpec {
   return LOCO_CATALOG.find((l) => l.id === save.activeLocoId) ?? LOCO_CATALOG[0];
 }
 
-export interface DriverRank {
+interface DriverRank {
   title: string;
   minRep: number;
   discountPct: number;

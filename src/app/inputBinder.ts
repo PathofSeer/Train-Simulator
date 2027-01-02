@@ -5,7 +5,7 @@ import type { Disposable } from '../core/lifecycle';
 import type { CameraMode } from '../core/types';
 import type { CameraRig } from './cameraRig';
 
-export interface InputBinderDeps {
+interface InputBinderDeps {
   canvas: HTMLCanvasElement;
   camera: THREE.PerspectiveCamera;
   renderer: THREE.WebGLRenderer;

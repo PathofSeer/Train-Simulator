@@ -18,7 +18,7 @@ interface ConsistVehicle {
   wheelRadius: number;
 }
 
-export interface CoachConfig {
+interface CoachConfig {
   name: string;
   len: number;
   isBrakeVan: boolean;

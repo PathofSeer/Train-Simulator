@@ -9,7 +9,7 @@ import type { CameraRig } from './cameraRig';
 import { wrapMod } from '../world/noise';
 import type { Disposable } from '../core/lifecycle';
 
-export interface DevToolsDeps {
+interface DevToolsDeps {
   devMode: boolean;
   renderer: THREE.WebGLRenderer;
   route: RouteData;

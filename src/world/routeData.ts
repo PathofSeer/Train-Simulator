@@ -39,7 +39,7 @@ export interface StationDef {
   isWaterStop?: boolean;
 }
 
-export interface ViaductDef {
+interface ViaductDef {
   name: string;
   sStart: number;
   sEnd: number;
@@ -55,13 +55,13 @@ export interface BiomeBookmark {
 }
 
 export const SPIRAL_CENTER = new THREE.Vector2(1550, -1650);
-export const SPIRAL_RADIUS = 220;
+const SPIRAL_RADIUS = 220;
 export const LOCH_CENTER = new THREE.Vector2(-350, 1540);
 export const LOCH_WATER_Y = 8.0;
 export const SEA_CENTER = new THREE.Vector2(1720, 3160);
 export const SEA_WATER_Y = 3.5;
 
-export interface RouteLandmarks {
+interface RouteLandmarks {
   deerS: number;
   piperS: number;
   ghostS: number;

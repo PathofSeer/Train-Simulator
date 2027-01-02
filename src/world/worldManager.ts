@@ -36,7 +36,7 @@ export function createWorldRenderer(canvas: HTMLCanvasElement, qualityId: Qualit
   return renderer;
 }
 
-export interface WorldUpdateContext {
+interface WorldUpdateContext {
   renderer: THREE.WebGLRenderer;
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
@@ -50,7 +50,7 @@ export interface WorldUpdateContext {
   auroraTarget: number;
 }
 
-export interface WorldUpdateResult {
+interface WorldUpdateResult {
   wx: WeatherState;
   atm: AtmosphereState;
 }

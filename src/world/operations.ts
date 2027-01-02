@@ -10,14 +10,13 @@ import {
   isLegPayEligible,
   isMissedStation,
   resolveSpeedLimitAtS,
+  type SignalAspect,
 } from './operationsLogic';
 import type { MailCatcherDef } from '../game/levelTypes';
 import { ComfortTracker } from '../game/scoring';
 import { disposeObject3D } from './geometryMerge';
 
-export type SignalAspect = 'green' | 'yellow' | 'red';
-
-export interface SemaphoreSignal {
+interface SemaphoreSignal {
   id: string;
   label: string;
   s: number;
@@ -30,7 +29,7 @@ export interface SemaphoreSignal {
   lampLight?: THREE.PointLight;
 }
 
-export interface SpeedZone {
+interface SpeedZone {
   sStart: number;
   sEnd: number;
   limitMPH: number;

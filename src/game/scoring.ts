@@ -60,7 +60,7 @@ export class ComfortTracker {
   }
 }
 
-export interface ScoreRunInput {
+interface ScoreRunInput {
   level: LevelDef;
   failed: boolean;
   failReason?: string;
@@ -81,13 +81,13 @@ export interface ScoreRunInput {
   mailCaught?: number;
 }
 
-export interface LevelRewardOptions {
+interface LevelRewardOptions {
   masteryTier?: 'none' | 'driver' | 'manual';
   priorCompletions?: number;
   prevMedal?: MedalId;
 }
 
-export const REPEAT_PAYOUT_SCALES = [1, 0.5, 0.25] as const;
+const REPEAT_PAYOUT_SCALES = [1, 0.5, 0.25] as const;
 
 export function resolveMedal(total: number, medals: LevelDef['medals'], failed: boolean): MedalId {
   if (failed) return 'none';
@@ -97,7 +97,7 @@ export function resolveMedal(total: number, medals: LevelDef['medals'], failed: 
   return 'none';
 }
 
-export const DEFAULT_REP_BY_MEDAL: RepByMedal = {
+const DEFAULT_REP_BY_MEDAL: RepByMedal = {
   gold: 40,
   silver: 25,
   bronze: 10,

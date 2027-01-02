@@ -5,7 +5,7 @@ import type { SeasonId, TimeOfDayPreset } from '../world/atmosphere';
 import type { WeatherPreset } from '../world/weather';
 import { escapeHtml } from '../core/html';
 
-export interface FreeRoamConditions {
+interface FreeRoamConditions {
   timePreset: TimeOfDayPreset;
   season: SeasonId;
   weather: WeatherPreset;

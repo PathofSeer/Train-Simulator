@@ -39,9 +39,9 @@ function setAttr(el: Element, name: string, val: string): void {
 
 export const SPEED_ARC_MIN_DEG = -135;
 export const SPEED_ARC_MAX_DEG = 135;
-export const SPEED_ARC_MAX_MPH = 85;
+const SPEED_ARC_MAX_MPH = 85;
 
-export interface SpeedArcAngles {
+interface SpeedArcAngles {
   speedDeg: number;
   limitDeg: number;
   dangerStartDeg: number;
@@ -73,7 +73,7 @@ export function computeSpeedArcAngles(
   };
 }
 
-export interface MobileHudLayout {
+interface MobileHudLayout {
   paddleW: number;
   paddleH: number;
   speedArcSize: number;
@@ -99,7 +99,7 @@ export function computeMobileHudLayout(viewportW: number, viewportH: number): Mo
   };
 }
 
-export interface CruiseFadeInput {
+interface CruiseFadeInput {
   absSpeedMPH: number;
   idleSec: number;
   isPaused: boolean;
@@ -293,7 +293,7 @@ export function buildSpeedArcSVG(svg: SVGSVGElement): SpeedArcHandle {
   };
 }
 
-export interface SpeedArcUpdate {
+interface SpeedArcUpdate {
   speedMPH: number;
   limitMPH: number;
   regulator: number;
@@ -373,7 +373,7 @@ export function updateSpeedArc(h: SpeedArcHandle, u: SpeedArcUpdate): void {
 // Compact Circular Radial Resource Rings (PSI, COAL, WATER, SAND/AIR)
 // ---------------------------------------------------------------------------
 
-export type RadialRingIcon = 'psi' | 'coal' | 'water' | 'sand';
+type RadialRingIcon = 'psi' | 'coal' | 'water' | 'sand';
 
 export interface RadialRingHandle {
   svg: SVGSVGElement;
@@ -700,7 +700,7 @@ export function updateHorizonRibbon(
 // Prioritized Single Critical Alert Pill Resolver (pure, Node-safe)
 // ---------------------------------------------------------------------------
 
-export type PrimaryAlertKind = 'bad' | 'warn' | 'prompt' | 'info';
+type PrimaryAlertKind = 'bad' | 'warn' | 'prompt' | 'info';
 
 export interface PrimaryAlertInput {
   fusiblePlugBlown: boolean;
@@ -717,7 +717,7 @@ export interface PrimaryAlertInput {
   onboardingText: string | null;
 }
 
-export interface PrimaryAlertResult {
+interface PrimaryAlertResult {
   id:
     | 'fusible_plug'
     | 'dry_crown'

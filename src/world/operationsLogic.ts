@@ -1,11 +1,13 @@
 import { wrapMod } from './noise';
 
-export const MIN_PAY_DRIVE_RATIO = 0.6;
-export const MIN_PAY_DRIVE_M = 100;
-export const MISSED_STATION_OVERSHOOT_M = 400;
+export type SignalAspect = 'green' | 'yellow' | 'red';
+
+const MIN_PAY_DRIVE_RATIO = 0.6;
+const MIN_PAY_DRIVE_M = 100;
+const MISSED_STATION_OVERSHOOT_M = 400;
 export const STOP_BOARD_LOCAL_Z = -9.0;
 
-export interface SpeedZoneLike {
+interface SpeedZoneLike {
   sStart: number;
   sEnd: number;
   limitMPH: number;
@@ -130,7 +132,7 @@ export interface HorizonMarker {
   aspect?: 'green' | 'yellow' | 'red';
 }
 
-export interface CollectHorizonInput {
+interface CollectHorizonInput {
   s: number;
   totalLength: number;
   speedZones: ReadonlyArray<SpeedZoneLike>;

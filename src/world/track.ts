@@ -4,7 +4,7 @@ import { collectWorldTextures, type WorldTextures } from './textures';
 import { SeededRNG } from './noise';
 import { StaticMeshBatcher, disposeObject3D } from './geometryMerge';
 
-export const STANDARD_GAUGE = 1.435;
+const STANDARD_GAUGE = 1.435;
 export const HALF_GAUGE = STANDARD_GAUGE * 0.5;
 
 /** Polished steel running railhead vs. weathered rusty rail web/foot (zero extra draw calls). */

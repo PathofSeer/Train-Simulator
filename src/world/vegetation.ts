@@ -37,8 +37,8 @@ export const POLE_MAX_TRACK_DROP_M = 4.5;
 
 export const GROUND_COVER_MIN_DIST_M = 3.6;
 export const GROUND_COVER_MAX_DIST_M = 19.0;
-export const GROUND_COVER_MAX_SLOPE = 0.65;
-export const GROUND_COVER_COUNTS: Record<QualityTierId, number> = {
+const GROUND_COVER_MAX_SLOPE = 0.65;
+const GROUND_COVER_COUNTS: Record<QualityTierId, number> = {
   high: 2800,
   medium: 1800,
   low: 800,

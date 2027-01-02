@@ -13,7 +13,8 @@
     "audio:assets": "node scripts/generate-audio-assets.mjs",
     "test": "node --import tsx --test tests/*.test.ts",
     "typecheck:all": "tsc -p tsconfig.check.json",
-    "sim": "tsx scripts/sim.ts"
+    "sim": "tsx scripts/sim.ts",
+    "audit": "node scripts/audit-architecture.mjs"
   },
   "dependencies": {
     "three": "^0.188.0"

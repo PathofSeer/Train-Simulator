@@ -76,7 +76,7 @@ export interface LevelHudSnapshot {
   result: LevelScoreBreakdown | null;
 }
 
-export interface LevelRunnerCallbacks {
+interface LevelRunnerCallbacks {
   onCallumSay(line: string): void;
   onPromptSeen(promptId: string): void;
   onFinish(result: LevelScoreBreakdown): void;
@@ -85,13 +85,13 @@ export interface LevelRunnerCallbacks {
   onMailCatch?(catcher: MailCatcherDef, withWhistleFlair: boolean): void;
 }
 
-export interface LevelModeContext {
+interface LevelModeContext {
   controlScheme: ControlScheme;
   firemanMode: 'off' | 'advisory' | 'assisting';
   whistleHeld?: boolean;
 }
 
-export interface LevelRewardContext {
+interface LevelRewardContext {
   priorCompletions?: number;
   prevMedal?: MedalId;
   pbTrace?: number[];

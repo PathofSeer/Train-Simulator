@@ -1,6 +1,6 @@
 import type { BiomeBookmark } from '../world/routeData';
 import type { QualityTierId } from '../config/quality';
-import type { SignalAspect } from '../world/operations';
+import type { SignalAspect } from '../world/operationsLogic';
 import type { AudioMixerSettings, AudioTelemetry } from '../audio/index';
 import type { SeasonId, TimeOfDayPreset } from '../world/atmosphere';
 import type { WeatherPreset } from '../world/weather';
@@ -9,7 +9,7 @@ import type { Disposable } from '../core/lifecycle';
 import type { CameraMode } from '../core/types';
 import { setClassName, setInputValue, setText, setWidthPct } from './hudGauges';
 
-export interface DevDrawerCallbacks {
+interface DevDrawerCallbacks {
   onCameraChange(mode: CameraMode): void;
   onTriggerMoment(id: MomentId): void;
   onTimePreset(preset: TimeOfDayPreset): void;
@@ -25,7 +25,7 @@ export interface DevDrawerCallbacks {
   onAudioMixer(patch: Partial<AudioMixerSettings>): void;
 }
 
-export interface DevDrawerUpdateData {
+interface DevDrawerUpdateData {
   s: number;
   fps: number;
   drawCalls: number;

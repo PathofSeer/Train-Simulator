@@ -1,6 +1,6 @@
 import type { CameraMode } from '../core/types';
 
-export interface PhotoCaptionInfo {
+interface PhotoCaptionInfo {
   landmark: string;
   timeLabel: string;
   season: string;

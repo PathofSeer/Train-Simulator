@@ -2,21 +2,11 @@
  * Safe localStorage helpers shared across career, audio, controls, and session modules.
  * Gracefully degrades when storage is unavailable (private browsing, SSR, Node tests).
  */
-export function readStorageString(key: string): string | null {
+function readStorageString(key: string): string | null {
   try {
     return typeof localStorage === 'undefined' ? null : localStorage.getItem(key);
   } catch {
     return null;
-  }
-}
-
-export function writeStorageString(key: string, value: string): void {
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(key, value);
-    }
-  } catch {
-    /* ignore quota/security errors */
   }
 }
 

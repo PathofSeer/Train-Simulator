@@ -2,7 +2,7 @@ import type { LevelDef } from '../game/levelTypes';
 import { escapeHtml } from '../core/html';
 import type { Disposable } from '../core/lifecycle';
 
-export interface TitleCurtainCallbacks {
+interface TitleCurtainCallbacks {
   onDismiss(action: 'start' | 'freeroam', level: LevelDef): void;
 }
 

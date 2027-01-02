@@ -10,7 +10,7 @@ export interface LayerBuffers {
   leverClank: AudioBuffer | null;
 }
 
-export interface LayerMeters {
+interface LayerMeters {
   chuff: number;
   railJoints: number;
   flange: number;
