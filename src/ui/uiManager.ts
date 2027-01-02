@@ -6,12 +6,10 @@ import type { GameSession } from '../app/session';
 import type { CameraRig } from '../app/cameraRig';
 import type { TrainController } from '../train/trainController';
 import type { ControlsSnapshot } from '../train/controls';
-import type { ControlMode } from '../train/physics';
 import { BIOME_LABELS, type WorldManager } from '../world/worldManager';
-import type { OperationsTelemetry, SignalAspect } from '../world/operations';
+import type { OperationsTelemetry } from '../world/operations';
 import type { HorizonMarker } from '../world/operationsLogic';
 import type { RouteSample } from '../world/routeData';
-import type { FiremanMode } from '../career/fireman';
 import type { LevelDef, LevelScoreBreakdown } from '../game/levelTypes';
 import type { EventBus, GameEvents, ModalId } from '../core/events';
 import type { Disposable } from '../core/lifecycle';
@@ -169,6 +167,7 @@ export class UiManager implements Disposable {
       initialMixer: audio.mixer,
       onChange: (s) => {
         this.reducedMotion = s.reducedMotion;
+        this.hud.setProSteam(s.proSteam);
         this.hud.setColorblindSignals(s.colorblindSignals);
         this.hud.setVisualCaptions(s.visualCaptions);
         this.routeMap.setColorblind(s.colorblindSignals);
@@ -211,7 +210,6 @@ export class UiManager implements Disposable {
       world.route.totalLength,
       world.route.bookmarks,
       opts.getQualityId(),
-      train.controls.mode,
       opts.isMobile,
       opts.devMode,
       {
@@ -228,7 +226,6 @@ export class UiManager implements Disposable {
         onJumpToS: (s, cam) => run.jumpToS(s, cam),
         onScrubS: (s) => run.jumpToS(s),
         onQualityChange: (id) => opts.onQualityChange(id),
-        onEasyLever: (v) => train.setEasyLever(v),
         onThrottle: (v) => train.setThrottle(v),
         onSetBackToggle: () => train.toggleSetBack(),
         onShedRepair: () => run.repairBoiler(),
@@ -254,6 +251,7 @@ export class UiManager implements Disposable {
     );
 
     this.reducedMotion = this.accessibility.settings.reducedMotion;
+    this.hud.setProSteam(this.accessibility.settings.proSteam);
     this.hud.setColorblindSignals(this.accessibility.settings.colorblindSignals);
     this.hud.setVisualCaptions(this.accessibility.settings.visualCaptions);
     this.routeMap.setColorblind(this.accessibility.settings.colorblindSignals);
@@ -426,16 +424,12 @@ export class UiManager implements Disposable {
       this.bus.emit('ui:toast', { text: 'Pro Steam + Callum — manual levers with fireman assist.', kind: 'info', durationSec: 3.2 });
     } else if (this.opts.run.callum.mode === 'assisting') {
       this.accessibility.setFiremanMode('advisory');
-      this.setModeVisual('driver', 'advisory');
+      this.hud.setProSteam(true);
       this.bus.emit('ui:toast', { text: 'Pro Steam Manual — Callum advisory only; full Mastery bonus active.', kind: 'info', durationSec: 3.2 });
     } else {
       this.accessibility.setProSteam(false);
       this.bus.emit('ui:toast', { text: 'Modern Core — 5-control driving (auto cutoff & damper).', kind: 'info', durationSec: 3.0 });
     }
-  }
-
-  public setModeVisual(mode: ControlMode, firemanMode: FiremanMode): void {
-    this.hud.setModeVisual(mode, firemanMode);
   }
 
   public dismissLoaderSoon(): void {
@@ -452,11 +446,9 @@ export class UiManager implements Disposable {
       ops: ctx.opsTel,
       audio: audio.getTelemetry(),
       audioMixer: audio.mixer,
-      mode: ctx.ctrl.mode,
       proSteam: this.accessibility.settings.proSteam,
       overdrive: Boolean(ctx.ctrl.overdrive),
-      easyLever: ctx.ctrl.easyLever,
-      easySetBack: Boolean(ctx.ctrl.easySetBack),
+      setBack: Boolean(ctx.ctrl.setBack),
       regulator: ctx.ctrl.regulator,
       reverser: ctx.ctrl.reverser,
       brakeCmd: ctx.ctrl.brakeCmd,
@@ -499,5 +491,3 @@ export class UiManager implements Disposable {
     this.pauseMenu.dispose();
   }
 }
-
-export type { SignalAspect };

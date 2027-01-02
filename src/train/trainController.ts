@@ -9,18 +9,17 @@ import { createRouteSample, type RouteData, type RouteSample } from '../world/ro
 import type { WorldTextures } from '../world/textures';
 import { buildInteractiveCab, type CabControlId, type InteractiveCab } from './cab';
 import { buildArticulatedConsist, type ArticulatedConsist } from './consist';
-import { TrainControls, type ControlsSnapshot } from './controls';
+import { TrainControls, type ControlScheme, type ControlsSnapshot } from './controls';
 import { buildLocomotive, type LocomotiveRig } from './locomotive';
-import { SteamPhysics, type ControlMode } from './physics';
+import { SteamPhysics } from './physics';
 import { SteamParticleSystem } from './steam';
 
-export const FIXED_DT = 1 / 60;
+const FIXED_DT = 1 / 60;
 const MAX_PHYSICS_SUBSTEPS = 6;
 
 export interface TrainControllerCallbacks {
   onRequestProSteam(): void;
   onModeCycle(): void;
-  onModeChangeToast(mode: ControlMode): void;
   onHoverTip(tip: string | null, x: number, y: number): void;
   onSoundCaption(key: string, text: string, cooldownSec: number): void;
   onLeverClank(pitch: number): void;
@@ -153,33 +152,24 @@ export class TrainController implements Disposable {
           });
         }
       },
-      onModeChange: (mode) => this.callbacks.onModeChangeToast(mode),
-      onModeCycle: () => this.callbacks.onModeCycle(),
+      onSchemeCycle: () => this.callbacks.onModeCycle(),
       onWhistleStart: () => this.bus.emit('audio:unlock'),
     });
 
     this.cab = buildInteractiveCab(opts.textures, {
       onRegulator: (v) => {
-        if (this.controls.mode === 'easy') {
-          this.controls.easyLever = v > 0.02 ? v : 0;
-        } else {
-          if (v > 0) this.controls.emergencyBrake = false;
-          if (v < 0.98) this.controls.uiOverdrive = false;
-          this.controls.regulator = v;
-        }
+        if (v > 0) this.controls.emergencyBrake = false;
+        if (v < 0.98) this.controls.uiOverdrive = false;
+        this.controls.regulator = v;
       },
       onReverser: (v) => {
         this.callbacks.onRequestProSteam();
         this.controls.reverser = v;
       },
       onBrake: (v) => {
-        if (this.controls.mode === 'easy') {
-          this.controls.easyLever = -v;
-        } else {
-          if (v < 0.95) this.controls.emergencyBrake = false;
-          if (v > 0.05) this.controls.uiOverdrive = false;
-          this.controls.brakeCmd = v;
-        }
+        if (v < 0.95) this.controls.emergencyBrake = false;
+        if (v > 0.05) this.controls.uiOverdrive = false;
+        this.controls.brakeCmd = v;
       },
       onDamper: (v) => {
         this.callbacks.onRequestProSteam();
@@ -251,41 +241,18 @@ export class TrainController implements Disposable {
   public resetForJump(wrappedS: number): void {
     this.physics.jumpToS(wrappedS, true);
     this.resetAccumulator();
-    this.controls.easyLever = 0;
-    this.controls.easySetBack = false;
-    this.controls.regulator = 0;
-    this.controls.brakeCmd = 0;
-    this.controls.emergencyBrake = false;
-    this.controls.uiOverdrive = false;
-    this.controls.overdrive = false;
+    this.controls.resetForStart(false);
   }
 
   public resetForLevelStart(startS: number): void {
     this.physics.resetForLevelStart(startS);
     this.resetAccumulator();
-    this.controls.easyLever = 0;
-    this.controls.easySetBack = false;
-    this.controls.regulator = 0;
-    this.controls.reverser = 0.6;
-    this.controls.brakeCmd = 0;
-    this.controls.damper = 0.55;
-    this.controls.injector = false;
-    this.controls.emergencyBrake = false;
-    this.controls.uiOverdrive = false;
-    this.controls.overdrive = false;
-    this.controls.uiSandersOn = false;
-    this.controls.sanders = false;
+    this.controls.resetForStart(true);
   }
 
   public repairBoiler(): void {
     this.physics.repairFusiblePlug();
-    this.controls.easyLever = 0;
-    this.controls.regulator = 0;
-    this.controls.brakeCmd = 0;
-    this.controls.emergencyBrake = false;
-    this.controls.easySetBack = false;
-    this.controls.uiOverdrive = false;
-    this.controls.overdrive = false;
+    this.controls.resetForStart(false);
   }
 
   public applyLocoVisuals(spec: LocoSpec): void {
@@ -460,11 +427,6 @@ export class TrainController implements Disposable {
     );
   }
 
-  public setEasyLever(v: number): void {
-    if (v > 0) this.controls.emergencyBrake = false;
-    this.controls.easyLever = v;
-  }
-
   public setThrottle(v: number): void {
     if (v > 0) this.controls.emergencyBrake = false;
     this.controls.regulator = clamp(v, 0, 1);
@@ -484,11 +446,10 @@ export class TrainController implements Disposable {
   }
 
   public toggleSetBack(): void {
-    this.controls.easySetBack = !this.controls.easySetBack;
-    if (this.controls.easySetBack) {
+    this.controls.setBack = !this.controls.setBack;
+    if (this.controls.setBack) {
       this.controls.emergencyBrake = false;
       this.controls.uiOverdrive = false;
-      this.controls.easyLever = 0;
       this.controls.regulator = 0;
       this.bus.emit('ui:toast', {
         text: 'Set Back engaged (reverse capped at 10 MPH). Push Throttle to back up.',
@@ -521,19 +482,10 @@ export class TrainController implements Disposable {
   }
 
   public applyProSteamMode(proSteam: boolean, silent = false): boolean {
-    const prevCore = this.controls.modernCore;
-    this.controls.modernCore = !proSteam;
-    if (this.controls.mode !== 'driver') {
-      this.controls.mode = 'driver';
-      if (this.controls.easyLever > 0.04) {
-        this.controls.regulator = clamp((this.controls.easyLever - 0.04) / 0.96, 0, 1);
-        this.controls.brakeCmd = 0;
-      } else if (this.controls.easyLever < -0.04) {
-        this.controls.regulator = 0;
-        this.controls.brakeCmd = clamp((-this.controls.easyLever - 0.04) / 0.96, 0, 1);
-      }
-    }
-    if (!silent && prevCore === proSteam) {
+    const target: ControlScheme = proSteam ? 'pro' : 'modern';
+    const changed = this.controls.controlScheme !== target;
+    this.controls.setControlScheme(target, true);
+    if (!silent && changed) {
       this.bus.emit('ui:toast', {
         text: proSteam
           ? 'Pro Steam enabled — manual Reverser & Damper unlocked.'
@@ -542,7 +494,7 @@ export class TrainController implements Disposable {
         durationSec: 3.0,
       });
     }
-    return prevCore === proSteam;
+    return changed;
   }
 
   private readonly dopplerVec = new THREE.Vector3();

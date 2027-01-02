@@ -1,19 +1,17 @@
 import type { BiomeBookmark } from '../world/routeData';
 import type { QualityTierId } from '../config/quality';
-import type { ControlMode, SteamPhysicsState } from '../train/physics';
+import type { SteamPhysicsState } from '../train/physics';
 import type { OperationsTelemetry, SignalAspect } from '../world/operations';
 import { formatSignedStationDistance, type HorizonMarker } from '../world/operationsLogic';
 import type { AudioMixerSettings, AudioTelemetry } from '../audio/index';
 import type { SeasonId, TimeOfDayPreset } from '../world/atmosphere';
 import type { WeatherPreset } from '../world/weather';
 import type { MomentId } from '../career/moments';
-import type { FiremanMode } from '../career/fireman';
 import type { LevelHudSnapshot } from '../game/runner';
 import type { GradientStripSample } from '../game/scoring';
 import { formatMMSS } from '../core/time';
 import type { Disposable } from '../core/lifecycle';
 import type { CameraMode } from '../core/types';
-export type { CameraMode };
 import {
   buildProMicroArcSVG,
   buildRadialRingSVG,
@@ -50,7 +48,6 @@ export interface HudCallbacks {
   onJumpToS(s: number, suggestedCam?: CameraMode): void;
   onScrubS(s: number): void;
   onQualityChange(tier: QualityTierId): void;
-  onEasyLever(val: number): void;
   onThrottle(val: number): void;
   onSetBackToggle(): void;
   onShedRepair(): void;
@@ -73,11 +70,9 @@ export interface HudUpdateData {
   ops: OperationsTelemetry;
   audio: AudioTelemetry;
   audioMixer: AudioMixerSettings;
-  mode: ControlMode;
   proSteam: boolean;
   overdrive: boolean;
-  easyLever: number;
-  easySetBack: boolean;
+  setBack: boolean;
   regulator: number;
   reverser: number;
   brakeCmd: number;
@@ -230,7 +225,6 @@ export class DrivingHud implements Disposable {
     totalLength: number,
     bookmarks: BiomeBookmark[],
     initialQuality: QualityTierId,
-    initialMode: ControlMode,
     _isMobile: boolean,
     devMode: boolean,
     callbacks: HudCallbacks,
@@ -466,7 +460,7 @@ export class DrivingHud implements Disposable {
     }
 
     this.bindEvents();
-    this.setModeVisual(initialMode);
+    this.setProSteam(false);
   }
 
   private bindPointerHold(btn: HTMLButtonElement, onChange: (down: boolean) => void): void {
@@ -611,10 +605,6 @@ export class DrivingHud implements Disposable {
   public toggleMinimalMode(): boolean {
     this.setMinimalMode(!this.minimalMode);
     return this.minimalMode;
-  }
-
-  public setModeVisual(_mode: ControlMode, _firemanMode: FiremanMode = 'advisory'): void {
-    this.proArcsWrap.classList.toggle('hidden', !this.proSteamOn);
   }
 
   public setActiveCamera(mode: CameraMode): void {
@@ -783,7 +773,7 @@ export class DrivingHud implements Disposable {
       regulator: d.overdrive ? 1.0 : d.regulator,
       brakeCylinderPSI: p.brakeCylinderPSI,
       overdriveActive: p.overdriveActive || d.overdrive,
-      setBackActive: d.easySetBack,
+      setBackActive: d.setBack,
       lowAirWarn: p.lowAirWarn,
       emergencyBrake: d.emergencyBrake,
     });
@@ -837,7 +827,7 @@ export class DrivingHud implements Disposable {
 
     // Vertical Throttle (+Redline) & Brake faders / touch paddles
     const thrVal = d.overdrive ? 1.15 : d.regulator;
-    const thrLbl = d.overdrive ? 'RED' : d.easySetBack ? `R${Math.round(d.regulator * 100)}` : `${Math.round(d.regulator * 100)}%`;
+    const thrLbl = d.overdrive ? 'RED' : d.setBack ? `R${Math.round(d.regulator * 100)}` : `${Math.round(d.regulator * 100)}%`;
     const brkLbl = d.emergencyBrake ? 'E' : `${Math.round(d.brakeCmd * 100)}%`;
     updateVerticalFader(this.faderThrottleDesk, thrVal, thrLbl, d.overdrive || p.overdriveActive);
     updateVerticalFader(this.faderThrottleTouch, thrVal, thrLbl, d.overdrive || p.overdriveActive);
@@ -848,9 +838,9 @@ export class DrivingHud implements Disposable {
     this.btnSand.classList.toggle('active', d.sanders);
     this.btnWater.classList.toggle('active', d.injector);
     this.btnWater.classList.toggle('water-alert', p.waterGlassPct < 32 || p.waterLevel < 32 || p.dryCrownSec > 0);
-    const showSetBack = d.easySetBack || (p.absSpeedMPH < 0.85 && (ops.overshootM > 0.5 || ops.canSetBack));
+    const showSetBack = d.setBack || (p.absSpeedMPH < 0.85 && (ops.overshootM > 0.5 || ops.canSetBack));
     this.btnSetBack.classList.toggle('hidden', !showSetBack);
-    this.btnSetBack.classList.toggle('active', d.easySetBack);
+    this.btnSetBack.classList.toggle('active', d.setBack);
     this.btnEmergency.classList.toggle('hidden', !d.proSteam && !d.emergencyBrake);
     this.btnEmergency.classList.toggle('active', d.emergencyBrake);
 

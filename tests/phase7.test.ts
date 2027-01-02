@@ -149,7 +149,7 @@ test('TrainControls isolates Drone lock, clears RB/A on lock, and handles Driver
   let controls: TrainControls | null = null;
   try {
     controls = new TrainControls({ onShovelCoal: () => { coals++; } });
-    controls.setMode('driver');
+    controls.setControlScheme('pro');
 
     // Hold RB (sanders) and A (whistle), verify active while unlocked
     gp.buttons[5].pressed = true;
@@ -196,22 +196,23 @@ test('TrainControls isolates Drone lock, clears RB/A on lock, and handles Driver
     assert.equal(snap.injector, injBefore, 'Held B must not fire stale edge after unlocking');
     assert.equal(coals, 0, 'Held X must not fire stale edge after unlocking');
 
-    // Fresh release then press of B toggles injector in Driver mode
+    // Fresh release then press of B toggles injector in Pro mode
     gp.buttons[1].pressed = false;
     controls.update(0.05, 0);
     gp.buttons[1].pressed = true;
     snap = controls.update(0.05, 0);
-    assert.equal(snap.injector, true, 'Fresh B press must toggle injector on in Driver mode');
+    assert.equal(snap.injector, true, 'Fresh B press must toggle injector on in Pro mode');
 
-    // Switching to Easy mode while B is held and back must not fire a stale edge
+    // Switching between Modern and Pro while B is held must toggle once on press and NOT re-fire B edge
     gp.buttons[1].pressed = false;
     controls.update(0.05, 0);
-    controls.setMode('easy');
+    controls.setControlScheme('modern');
     gp.buttons[1].pressed = true;
-    controls.update(0.05, 0);
-    controls.setMode('driver');
+    const afterPress = controls.update(0.05, 0);
+    assert.equal(afterPress.injector, false, 'Fresh B press must toggle injector off in Modern mode');
+    controls.setControlScheme('pro');
     snap = controls.update(0.05, 0);
-    assert.equal(snap.injector, true, 'Mode switch must not re-fire B edge');
+    assert.equal(snap.injector, false, 'Control scheme switch must not re-fire B edge');
 
     // Verify Driver Mode RT (regulator), D-pad cutoff & damper, and RB release
     gp.buttons[1].pressed = false;

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { CabControlId } from '../train/cab';
 import type { SteamPhysicsState } from '../train/physics';
 import type { Disposable } from '../core/lifecycle';
-import type { CameraMode } from '../ui/hud';
+import type { CameraMode } from '../core/types';
 import type { CameraRig } from './cameraRig';
 
 export interface InputBinderDeps {

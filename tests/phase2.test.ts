@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { buildRoute } from '../src/world/routeData';
 import { SteamPhysics, type PhysicsInput } from '../src/train/physics';
 import { HighlandMoments, type MomentId } from '../src/career/moments';
-import { UPGRADE_CATALOG } from '../src/career/runs';
 import {
   applySpeedBonus,
   computeSignedStationOffset,
@@ -50,12 +49,12 @@ test('signed overshoot distance formats past marks and detects missed stations (
   assert.equal(isMissedStation(-500, 300), false); // leg shorter than 400 m guard
 });
 
-test('Easy mode Set Back reverses and caps reverse speed at 10 MPH', () => {
+test('Modern Core Set Back reverses and caps reverse speed at 10 MPH', () => {
   const level = makeLevelSample();
   const p = new SteamPhysics(1000);
   p.state.boilerPSI = 185;
   for (let i = 0; i < 60 * 35; i++) {
-    p.step(1 / 60, makeInput({ mode: 'easy', easyLever: 1.0, easySetBack: true }), level, 20_000, 0, 0);
+    p.step(1 / 60, makeInput({ mode: 'driver', modernCore: true, regulator: 1.0, setBack: true }), level, 20_000, 0, 0);
   }
   assert.ok(p.state.speedMs < -2, `expected reverse motion, got ${p.state.speedMs}`);
   assert.ok(p.state.absSpeedMPH <= 10.01, `expected <= 10 MPH reverse cap, got ${p.state.absSpeedMPH}`);
@@ -118,10 +117,6 @@ test('Depot upgrades and locomotive speedBonusMPH apply advertised effects', () 
   }
   assert.ok(f0.state.speedMs <= 30.0, `expected baseline capped at 30 m/s, got ${f0.state.speedMs}`);
   assert.ok(f15.state.speedMs > 30.1, `expected >30.1 m/s with +15 MPH loco bonus, got ${f15.state.speedMs}`);
-
-  // 5. Firebox description clarifies Easy mode auto-fire
-  const firebox = UPGRADE_CATALOG.find((u) => u.id === 'firebox');
-  assert.ok(firebox && /easy/i.test(firebox.desc) && /driver/i.test(firebox.desc));
 });
 
 test('moments only reward player actions and hitting deer costs reputation', () => {

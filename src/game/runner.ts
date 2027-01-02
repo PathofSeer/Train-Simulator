@@ -1,7 +1,8 @@
 import { wrapMod } from '../world/noise';
 import type { RouteData } from '../world/routeData';
+import type { ControlScheme } from '../train/controls';
 import type { SteamPhysicsState } from '../train/physics';
-import { computeSignedStationOffset, resolveSpeedLimitAtS } from '../world/operationsLogic';
+import { computeSignedStationOffset, detectSignalCrossing, resolveSpeedLimitAtS } from '../world/operationsLogic';
 import type {
   LevelDef,
   LevelScoreBreakdown,
@@ -85,7 +86,7 @@ export interface LevelRunnerCallbacks {
 }
 
 export interface LevelModeContext {
-  controlMode: 'easy' | 'driver';
+  controlScheme: ControlScheme;
   firemanMode: 'off' | 'advisory' | 'assisting';
   whistleHeld?: boolean;
 }
@@ -286,7 +287,7 @@ export class LevelRunner {
       }
       if (modeCtx) {
         this.sawModeCtx = true;
-        if (modeCtx.controlMode === 'easy') this.usedEasyMode = true;
+        if (modeCtx.controlScheme === 'modern') this.usedEasyMode = true;
         if (modeCtx.firemanMode === 'assisting') this.usedAssistingFireman = true;
       }
       if (this.started) {
@@ -315,9 +316,7 @@ export class LevelRunner {
           cb.onSignalAspect?.(sig.id, 'yellow');
           this.callOnce(`sig_clear_${sig.id}`, `${sig.label} cleared to Caution — carry on carefully!`, cb);
         }
-        const prevD = wrapMod(sig.s - prevS, total);
-        const crossed = prevD < 60 && currD > total - 60 && phys.speedMs > 0.2;
-        if (crossed && sig.aspect === 'red') {
+        if (detectSignalCrossing(prevS, phys.s, sig.s, total, phys.speedMs, 60) && sig.aspect === 'red') {
           this.recordSpad(sig.id);
         }
       }
@@ -421,14 +420,14 @@ export class LevelRunner {
               distM,
               minMPH: c.minMPH,
               maxMPH: c.maxMPH,
-              whistleTip: modeCtx?.controlMode === 'driver',
+              whistleTip: modeCtx?.controlScheme === 'pro',
             };
           }
           if (this.started && prevDist > 0 && distM <= 0 && (prevDist - distM) < 80 && phys.speedMs > 0.2) {
             const inWindow = phys.absSpeedMPH >= c.minMPH && phys.absSpeedMPH <= c.maxMPH;
             const whistled = this.whistledMailIds.has(c.id);
-            const isDriver = modeCtx?.controlMode === 'driver';
-            const caught = isDriver ? (inWindow || (whistled && phys.absSpeedMPH >= 8)) : inWindow;
+            const isPro = modeCtx?.controlScheme === 'pro';
+            const caught = isPro ? (inWindow || (whistled && phys.absSpeedMPH >= 8)) : inWindow;
             if (caught) {
               this.caughtMailIds.add(c.id);
               this.mailCaught += 1;

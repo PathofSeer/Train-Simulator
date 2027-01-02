@@ -22,6 +22,23 @@ export function computeSignedStationOffset(s: number, targetS: number, totalLeng
 }
 
 /**
+ * Wrap-safe forward signal-crossing check shared by RailwayOperations and LevelRunner.
+ */
+export function detectSignalCrossing(
+  prevS: number,
+  currS: number,
+  sigS: number,
+  totalLength: number,
+  speedMs: number,
+  windowM = 60,
+): boolean {
+  if (speedMs <= 0.2) return false;
+  const prevD = wrapMod(sigS - prevS, totalLength);
+  const currD = wrapMod(sigS - currS, totalLength);
+  return prevD < windowM && currD > totalLength - windowM;
+}
+
+/**
  * Format signed distance for timetable display (e.g. "4.14 km", "120 m", "12 m past").
  */
 export function formatSignedStationDistance(signedOffsetM: number): string {

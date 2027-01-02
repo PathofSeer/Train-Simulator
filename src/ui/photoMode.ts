@@ -1,4 +1,4 @@
-import type { CameraMode } from './hud';
+import type { CameraMode } from '../core/types';
 
 export interface PhotoCaptionInfo {
   landmark: string;

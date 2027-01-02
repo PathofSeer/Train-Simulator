@@ -106,7 +106,7 @@ export interface UpgradeSpec {
 export const UPGRADE_CATALOG: UpgradeSpec[] = [
   { id: 'boiler', name: 'Larger Boiler', desc: '+10 PSI safety valve & +12% steam generation per level.', tradeOff: '+6 t water mass & slower firebox warm-up (-12%/lvl).', costs: [120, 280, 550] },
   { id: 'brakes', name: 'Westinghouse Brakes', desc: '+14% braking force & +22% faster pipe release per level.', tradeOff: 'Sharper bite (+15%/lvl) — feather gently to keep comfort.', costs: [120, 280, 550] },
-  { id: 'firebox', name: 'Efficient Firebox', desc: '-14% coal burn rate (Driver mode; Easy mode auto-fires).', tradeOff: 'Tighter overfire window (-3% bed, -10°F extra chill/lvl).', costs: [120, 280, 550] },
+  { id: 'firebox', name: 'Efficient Firebox', desc: '-14% coal burn rate across Modern Core & Pro Steam.', tradeOff: 'Tighter overfire window (-3% bed, -10°F extra chill/lvl).', costs: [120, 280, 550] },
   { id: 'superheater', name: 'Superheater', desc: '+8% tractive effort & +7% high-speed steam efficiency per level.', tradeOff: 'Softer starts below 10 MPH (-6%/lvl condensate lag).', costs: [160, 360, 700] },
 ];
 

@@ -123,7 +123,7 @@ test('Modern Core automates cutoff/damper while keeping real wheelslip, finite c
   // Set Back reverse caps speed <= 10 MPH
   const rev = new SteamPhysics(1640);
   for (let i = 0; i < 60 * 18; i++) {
-    rev.step(DT, makeInput({ mode: 'driver', modernCore: true, easySetBack: true, regulator: 1.0 }), makeLevelSample(), 20_000);
+    rev.step(DT, makeInput({ mode: 'driver', modernCore: true, setBack: true, regulator: 1.0 }), makeLevelSample(), 20_000);
   }
   assert.ok(rev.state.speedMs < -2, 'Modern Core Set Back must reverse');
   assert.ok(rev.state.absSpeedMPH <= 10.05, `Modern Core Set Back must cap <= 10 MPH, got ${rev.state.absSpeedMPH.toFixed(2)}`);
@@ -148,21 +148,19 @@ test('Modern Core automates cutoff/damper while keeping real wheelslip, finite c
   let controls: TrainControls | null = null;
   try {
     controls = new TrainControls({ onShovelCoal: () => {} });
-    controls.setMode('driver');
-    controls.modernCore = true;
     controls.regulator = 0;
     controls.brakeCmd = 0;
 
     dispatch('keydown', { code: 'KeyS', repeat: false, shiftKey: false, target: null, preventDefault: () => {} });
     let snap = controls.update(0.2, 0);
-    assert.equal(snap.easySetBack, false, 'Short tap of S must not enter Set Back yet');
+    assert.equal(snap.setBack, false, 'Short tap of S must not enter Set Back yet');
     snap = controls.update(0.25, 0);
-    assert.equal(snap.easySetBack, true, 'Holding S >= 0.35 s while stopped must enter Set Back');
+    assert.equal(snap.setBack, true, 'Holding S >= 0.35 s while stopped must enter Set Back');
     snap = controls.update(0.2, 1.5);
     assert.ok(snap.regulator > 0.05, 'Holding S in Set Back should apply backing throttle');
     dispatch('keyup', { code: 'KeyS' });
     snap = controls.update(0.05, 1.5);
-    assert.equal(snap.easySetBack, false, 'Releasing S must exit hold Set Back');
+    assert.equal(snap.setBack, false, 'Releasing S must exit hold Set Back');
     assert.equal(snap.regulator, 0);
 
     controls.regulator = 1.0;

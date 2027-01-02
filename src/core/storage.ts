@@ -39,3 +39,13 @@ export function writeStorageJSON(key: string, value: unknown): void {
     /* ignore quota/security errors */
   }
 }
+
+export function removeStorageKey(key: string): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(key);
+    }
+  } catch {
+    /* ignore security errors */
+  }
+}

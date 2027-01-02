@@ -79,7 +79,6 @@ class HighlandSteamApp implements GameLifecycle {
       callbacks: {
         onRequestProSteam: () => { if (!this.ui.settings.proSteam) this.ui.accessibility.setProSteam(true); },
         onModeCycle: () => this.ui.cycleDrivingMode(),
-        onModeChangeToast: (m) => { this.ui.setModeVisual(m, this.run.callum.mode); this.run.announceModeChange(m); },
         onHoverTip: (tip, x, y) => this.ui.hud.setFloatingTip(tip, x, y),
         onSoundCaption: (k, t, c) => this.ui.triggerSoundCaption(k, t, c),
         onLeverClank: (p) => this.audio.playLeverClank(p),
@@ -110,14 +109,13 @@ class HighlandSteamApp implements GameLifecycle {
       onCameraCycle: () => this.setCameraMode(CAM_ORDER[(CAM_ORDER.indexOf(this.cameraRig.mode) + 1) % CAM_ORDER.length]),
       onCabLeanToggle: () => { const l = this.cameraRig.toggleCabLeanOut(); this.ui.hud.setCabLeanOut(l); this.ui.showCabLeanToast(l); },
       onTitleDismiss: (action, lvl) => { this.audio.unlock(); this.cameraRig.dismissTitleOrbit(this.ui.reducedMotion); this.run.handleTitleDismiss(action, lvl); },
-      onSettingsChange: (s) => { this.run.callum.mode = s.firemanMode; this.train.applyProSteamMode(s.proSteam, false); this.ui.setModeVisual(this.train.controls.mode, this.run.callum.mode); },
+      onSettingsChange: (s) => { this.run.callum.mode = s.firemanMode; this.train.applyProSteamMode(s.proSteam, false); },
       onRenderFrame: () => { this.render(); return this.canvas; },
     });
     this.ui.hud.setActiveCamera(this.cameraRig.mode);
     this.ui.hud.setCabLeanOut(this.cameraRig.cabLeanOut);
     this.run.callum.mode = this.ui.settings.firemanMode;
     this.train.applyProSteamMode(this.ui.settings.proSteam, true);
-    this.ui.setModeVisual(this.train.controls.mode, this.run.callum.mode);
     this.run.applyLocoAndUpgrades();
     const { initialLevel, hasBypassParam } = this.run.bootInitialMode(new URLSearchParams(window.location.search), this.devMode);
     if (initialLevel && !hasBypassParam) this.ui.openTitleCurtain(initialLevel, () => this.cameraRig.startTitleOrbit());

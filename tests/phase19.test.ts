@@ -214,13 +214,13 @@ test('TPO Mail-Pouch catcher rewards speed window with zero miss penalty and Whi
   phys.distanceDrivenM = 1600;
   phys.speedMs = 13.5; // ~30.2 MPH
   phys.absSpeedMPH = 30.2;
-  hitRunner.step(0.1, phys, cb, { controlMode: 'easy', firemanMode: 'advisory', whistleHeld: false });
+  hitRunner.step(0.1, phys, cb, { controlScheme: 'modern', firemanMode: 'advisory', whistleHeld: false });
   phys.s = 3255;
-  hitRunner.step(0.1, phys, cb, { controlMode: 'easy', firemanMode: 'advisory', whistleHeld: false });
+  hitRunner.step(0.1, phys, cb, { controlScheme: 'modern', firemanMode: 'advisory', whistleHeld: false });
   assert.equal(hitRunner.mailCaught, 1);
   assert.equal(caughtLabels.length, 1);
   // Crossing again does not double-count
-  hitRunner.step(0.1, phys, cb, { controlMode: 'easy', firemanMode: 'advisory', whistleHeld: false });
+  hitRunner.step(0.1, phys, cb, { controlScheme: 'modern', firemanMode: 'advisory', whistleHeld: false });
   assert.equal(hitRunner.mailCaught, 1);
 
   const hitScore = scoreLevelRun({ ...baseInput, mailCaught: hitRunner.mailCaught });
@@ -237,9 +237,9 @@ test('TPO Mail-Pouch catcher rewards speed window with zero miss penalty and Whi
   missPhys.distanceDrivenM = 1600;
   missPhys.speedMs = 22.0; // ~49 MPH (too fast)
   missPhys.absSpeedMPH = 49.2;
-  missRunner.step(0.1, missPhys, cb, { controlMode: 'easy', firemanMode: 'advisory', whistleHeld: false });
+  missRunner.step(0.1, missPhys, cb, { controlScheme: 'modern', firemanMode: 'advisory', whistleHeld: false });
   missPhys.s = 3255;
-  missRunner.step(0.1, missPhys, cb, { controlMode: 'easy', firemanMode: 'advisory', whistleHeld: false });
+  missRunner.step(0.1, missPhys, cb, { controlScheme: 'modern', firemanMode: 'advisory', whistleHeld: false });
   assert.equal(missRunner.mailCaught, 0);
 
   // Whistle Salute within 180 m approaching Glenmore Viaduct fires once (+5 Rep)
@@ -247,8 +247,8 @@ test('TPO Mail-Pouch catcher rewards speed window with zero miss penalty and Whi
   const salPhys = new SteamPhysics(v0s - 100).state;
   salPhys.distanceDrivenM = 2000;
   salPhys.absSpeedMPH = 25;
-  hitRunner.step(0.1, salPhys, cb, { controlMode: 'easy', firemanMode: 'advisory', whistleHeld: true });
-  hitRunner.step(0.1, salPhys, cb, { controlMode: 'easy', firemanMode: 'advisory', whistleHeld: true });
+  hitRunner.step(0.1, salPhys, cb, { controlScheme: 'modern', firemanMode: 'advisory', whistleHeld: true });
+  hitRunner.step(0.1, salPhys, cb, { controlScheme: 'modern', firemanMode: 'advisory', whistleHeld: true });
   assert.equal(hitRunner.saluteCount, 1);
   assert.equal(saluted.length, 1);
   const salScore = scoreLevelRun({ ...baseInput, saluteCount: hitRunner.saluteCount });

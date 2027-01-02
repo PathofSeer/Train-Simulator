@@ -112,20 +112,21 @@ test('Easy Mode Space ramps smoothly without snapping to 0 and setPaused(true) b
   let controls: TrainControls | null = null;
   try {
     controls = new TrainControls({ onShovelCoal: () => { shovels++; } });
-    controls.setMode('easy');
-    controls.easyLever = 0.85;
+    controls.setControlScheme('modern');
+    controls.brakeCmd = 0;
 
-    // Hold Space for 0.1 s -> should ease smoothly to ~0.71, NOT snap to 0
+    // Hold Space for 0.1 s -> air brake ramps smoothly, NOT snapping straight to 1.0
     dispatch('keydown', { code: 'Space', repeat: false, shiftKey: false, target: null, preventDefault: () => {} });
     controls.update(0.1, 25);
     assert.ok(
-      Math.abs(controls.easyLever - 0.71) < 0.02,
-      `Expected Easy Space smooth ramp near 0.71, got ${controls.easyLever}`,
+      controls.brakeCmd > 0.05 && controls.brakeCmd < 0.5,
+      `Expected Modern Space smooth brake ramp in (0.05, 0.5), got ${controls.brakeCmd}`,
     );
     dispatch('keyup', { code: 'Space' });
 
     // Pause blocks KeyF, KeyI, KeyW, and Space
-    const leverBefore = controls.easyLever;
+    const regBefore = controls.regulator;
+    const brakeBefore = controls.brakeCmd;
     const injBefore = controls.injector;
     controls.setPaused(true);
     dispatch('keydown', { code: 'KeyF', repeat: false, shiftKey: false, target: null, preventDefault: () => {} });
@@ -136,7 +137,8 @@ test('Easy Mode Space ramps smoothly without snapping to 0 and setPaused(true) b
 
     assert.equal(shovels, 0, 'Paused KeyF must not shovel coal');
     assert.equal(snap.injector, injBefore, 'Paused KeyI must not toggle injector');
-    assert.equal(snap.easyLever, leverBefore, 'Paused KeyW/Space must not move easyLever');
+    assert.equal(snap.regulator, regBefore, 'Paused KeyW must not move regulator');
+    assert.equal(snap.brakeCmd, brakeBefore, 'Paused Space must not move brakeCmd');
   } finally {
     controls?.dispose();
     if (prevWindow === undefined) delete (globalThis as Record<string, unknown>).window;
@@ -159,7 +161,7 @@ test('CallumFireman assisting mode respects 6.5 s shovel cooldown to prevent dou
   let controls: TrainControls | null = null;
   try {
     controls = new TrainControls({ onShovelCoal: () => {} });
-    controls.setMode('driver');
+    controls.setControlScheme('pro');
     const callum = new CallumFireman();
     callum.mode = 'assisting';
 

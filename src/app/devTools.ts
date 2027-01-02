@@ -4,7 +4,7 @@ import type { SteamPhysics } from '../train/physics';
 import type { TrainControls } from '../train/controls';
 import type { AtmosphereSystem, TimeOfDayPreset } from '../world/atmosphere';
 import type { WeatherPreset, WeatherSystem } from '../world/weather';
-import type { CameraMode } from '../ui/hud';
+import type { CameraMode } from '../core/types';
 import type { CameraRig } from './cameraRig';
 import { wrapMod } from '../world/noise';
 import type { Disposable } from '../core/lifecycle';
@@ -88,7 +88,7 @@ export class DevTools implements Disposable {
       },
       setTime: (preset: TimeOfDayPreset) => deps.atmosphere.setTimePreset(preset),
       setWeather: (w: WeatherPreset) => deps.weather.setPreset(w),
-      setMode: (mode: 'easy' | 'driver') => deps.controls.setMode(mode),
+      setControlScheme: (scheme: 'modern' | 'pro') => deps.controls.setControlScheme(scheme),
       getStations: () => deps.route.stations.map((st) => ({ id: st.id, s: st.s })),
     };
   }

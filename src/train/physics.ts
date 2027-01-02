@@ -4,14 +4,15 @@ import type { RouteSample } from '../world/routeData';
 export type ControlMode = 'easy' | 'driver';
 
 export interface PhysicsInput {
-  mode: ControlMode;
-  /** Easy mode combined lever: -1 (full brake) .. 0 (coast) .. +1 (full power) */
-  easyLever: number;
-  /** Driver mode regulator: 0 .. 1 */
+  /** Optional headless simulation preset (defaults to 'driver'; 'easy' is used by scripts/sim.ts). */
+  mode?: ControlMode;
+  /** Optional combined lever for the 'easy' headless sim preset (-1 .. +1). */
+  easyLever?: number;
+  /** Regulator / throttle: 0 .. 1 */
   regulator: number;
-  /** Driver mode reverser/cutoff: -0.75 .. +0.75 */
+  /** Reverser / cutoff: -0.75 .. +0.75 */
   reverser: number;
-  /** Driver mode train brake command: 0 (released) .. 1 (full service) */
+  /** Train brake command: 0 (released) .. 1 (full service) */
   brakeCmd: number;
   /** Sanders active (improves adhesion on low-grip rail) */
   sanders: boolean;
@@ -23,8 +24,8 @@ export interface PhysicsInput {
   whistle: boolean;
   /** Emergency brake active (from SPAD or emergency button) */
   emergencyBrake: boolean;
-  /** Easy mode reverse set-back after overshooting a station (capped at 10 MPH) */
-  easySetBack?: boolean;
+  /** Reverse Set Back after overshooting a station (capped at 10 MPH in Modern Core / Easy preset) */
+  setBack?: boolean;
   /** Redline Overdrive engaged (boosts tractive effort & envelope at high fuel/water burn) */
   overdrive?: boolean;
   /** Streamlined 5-Control Modern Core (auto cutoff & damper, real slip & finite resources) */
@@ -327,7 +328,7 @@ export class SteamPhysics {
     // 1. Resolve effective controls (Easy Mode vs Modern Core vs Pro Steam)
     // ------------------------------------------------------------------
     if (input.mode === 'easy') {
-      const lev = clamp(input.easyLever, -1, 1);
+      const lev = clamp(input.easyLever ?? 0, -1, 1);
       if (lev > 0.04) {
         st.effRegulator = clamp((lev - 0.04) / 0.96, 0, 1);
         st.effBrakeCmd = 0;
@@ -339,7 +340,7 @@ export class SteamPhysics {
         st.effBrakeCmd = 0;
       }
       // Auto-cutoff notches back smoothly with speed for effortless power & economy (reverse when Set Back is active)
-      st.effReverser = input.easySetBack
+      st.effReverser = input.setBack
         ? -0.55
         : lerp(0.68, 0.30, clamp(absMPH / 45, 0, 1));
       // Auto-fireman keeps coal, damper, and water safely in the sweet spot (scales with Larger Boiler headroom)
@@ -352,7 +353,7 @@ export class SteamPhysics {
       st.effRegulator = clamp(input.regulator, 0, 1);
       st.effBrakeCmd = clamp(input.brakeCmd, 0, 1);
       st.effInjector = input.injector;
-      st.effReverser = input.easySetBack
+      st.effReverser = input.setBack
         ? -0.55
         : lerp(0.68, 0.30, clamp(absMPH / 45, 0, 1));
       const coreSafetyPsi = SAFETY_VALVE_PSI + this.mods.boilerLvl * 10;
@@ -616,7 +617,7 @@ export class SteamPhysics {
       const effectiveMassKg = massKg * ROTATIONAL_FACTOR;
       const rawA = totalN / effectiveMassKg;
       const prevV = st.speedMs;
-      const maxRevMs = (input.mode === 'easy' || input.modernCore) && input.easySetBack ? -10 / MS_TO_MPH : -10.5;
+      const maxRevMs = (input.mode === 'easy' || input.modernCore) && input.setBack ? -10 / MS_TO_MPH : -10.5;
       const nextV = prevV + rawA * dt;
       if (prevV !== 0 && Math.sign(nextV) !== Math.sign(prevV) && staticHoldCapacityN >= Math.abs(driveNetN)) {
         st.speedMs = 0;

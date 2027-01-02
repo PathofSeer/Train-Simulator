@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { createRouteSample, type RouteData, type RouteSample } from '../world/routeData';
 import type { SteamPhysicsState } from '../train/physics';
-import type { CameraMode } from '../ui/hud';
+import type { CameraMode } from '../core/types';
 import { clamp, expLerpFactor, lerp, wrapMod } from '../world/noise';
 import { sampleTerrainHeight } from '../world/terrainMath';
 import { RAIL_JOINT_LEN_M } from '../audio/layers';

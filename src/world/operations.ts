@@ -6,6 +6,7 @@ import {
   STOP_BOARD_LOCAL_Z,
   buildScriptedSpeedBoardSpecs,
   computeSignedStationOffset,
+  detectSignalCrossing,
   isLegPayEligible,
   isMissedStation,
   resolveSpeedLimitAtS,
@@ -895,10 +896,8 @@ export class RailwayOperations {
         sig.redWaitTimer = 0;
       }
 
-      // Detect passing signal (wrapped delta from prevS to s)
-      const prevD = this.signedForwardDist(this.prevS, sig.s);
-      const currD = this.signedForwardDist(s, sig.s);
-      const crossed = prevD < 60 && currD > total - 60 && physics.state.speedMs > 0.2;
+      // Detect passing signal (shared wrap-safe helper)
+      const crossed = detectSignalCrossing(this.prevS, s, sig.s, total, physics.state.speedMs, 60);
       if (crossed && sig.aspect === 'red' && !sig.spadTriggered) {
         sig.spadTriggered = true;
         onSpadEmergency(sig.id);

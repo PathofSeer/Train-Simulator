@@ -204,7 +204,7 @@ export class RunDirector implements Disposable {
         );
       },
     }, {
-      controlMode: opts.getProSteam() ? 'driver' : 'easy',
+      controlScheme: opts.getProSteam() ? 'pro' : 'modern',
       firemanMode: this.callum.mode,
       whistleHeld: train.controls.whistle,
     });
@@ -227,19 +227,19 @@ export class RunDirector implements Disposable {
         session.activeLevelRunner?.recordSpad(sigId);
         opts.onTriggerSoundCaption('spad', '[SPAD ALARM — Emergency Brake!]', 2);
       },
-      () => { train.controls.easyLever = 0; train.controls.regulator = 0; train.controls.easySetBack = false; },
-      () => { train.controls.easySetBack = false; },
+      () => { train.controls.regulator = 0; train.controls.setBack = false; },
+      () => { train.controls.setBack = false; },
       true,
     );
-    if (train.controls.easySetBack && opsTel.signedDistanceToStationM >= 0) {
-      train.controls.easySetBack = false;
-      train.controls.easyLever = 0;
+    if (train.controls.setBack && opsTel.signedDistanceToStationM >= 0) {
+      train.controls.setBack = false;
+      train.controls.regulator = 0;
       this.operations.showToast('Back at stop mark — Set Back disengaged.', 'info', 2.6);
     }
 
     if (!isPaused) {
       const pst = train.physics.state;
-      if (train.controls.mode === 'driver' && !session.lastLevelSnap?.activePrompt) {
+      if (!session.lastLevelSnap?.activePrompt) {
         const tipOnce = (id: string, msg: string) => {
           if (session.seenPrompts.has(id)) return false;
           session.persistPromptSeen(id);
@@ -507,19 +507,6 @@ export class RunDirector implements Disposable {
       this.exitLevelToFreeRoam();
       this.bus.emit('ui:toast', { text: 'Free Roam — 20.4 km Highland loop open.', kind: 'info', durationSec: 3.0 });
     }
-  }
-
-  public announceModeChange(mode: 'easy' | 'driver'): void {
-    const text = mode === 'driver' && this.opts.train.controls.modernCore
-      ? 'Modern Core — 5 controls active (auto cutoff & damper, real slip).'
-      : mode === 'easy'
-        ? 'Assisted Driving — single throttle/brake control active.'
-        : this.callum.mode === 'assisting'
-          ? 'Pro Steam + Callum — full levers while Callum tends fire & water.'
-          : this.callum.mode === 'off'
-            ? 'Pro Steam (No AI) — full manual controls, Callum silent.'
-            : 'Pro Steam Manual — manual Reverser, Damper, Coal & Injector.';
-    this.bus.emit('ui:toast', { text, kind: 'info', durationSec: 3.1 });
   }
 
   public dispose(): void {
