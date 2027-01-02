@@ -460,6 +460,102 @@ export class TrainController implements Disposable {
     );
   }
 
+  public setEasyLever(v: number): void {
+    if (v > 0) this.controls.emergencyBrake = false;
+    this.controls.easyLever = v;
+  }
+
+  public setThrottle(v: number): void {
+    if (v > 0) this.controls.emergencyBrake = false;
+    this.controls.regulator = clamp(v, 0, 1);
+    this.controls.uiOverdrive = v > 1.02;
+  }
+
+  public setRegulator(v: number): void {
+    if (v > 0) this.controls.emergencyBrake = false;
+    if (v < 0.98) this.controls.uiOverdrive = false;
+    this.controls.regulator = v;
+  }
+
+  public setBrake(v: number): void {
+    if (v < 0.95) this.controls.emergencyBrake = false;
+    if (v > 0.05) this.controls.uiOverdrive = false;
+    this.controls.brakeCmd = v;
+  }
+
+  public toggleSetBack(): void {
+    this.controls.easySetBack = !this.controls.easySetBack;
+    if (this.controls.easySetBack) {
+      this.controls.emergencyBrake = false;
+      this.controls.uiOverdrive = false;
+      this.controls.easyLever = 0;
+      this.controls.regulator = 0;
+      this.bus.emit('ui:toast', {
+        text: 'Set Back engaged (reverse capped at 10 MPH). Push Throttle to back up.',
+        kind: 'info',
+        durationSec: 3.5,
+      });
+    }
+  }
+
+  public setSandersOn(on: boolean): void {
+    this.controls.uiSandersOn = on;
+    this.controls.sanders = on;
+  }
+
+  public setWhistleHeld(down: boolean): void {
+    this.controls.uiWhistleHeld = down;
+    this.controls.setWhistle(down);
+  }
+
+  public toggleEmergencyBrake(): void {
+    this.controls.triggerEmergencyBrake(!this.controls.emergencyBrake);
+    if (this.controls.emergencyBrake) {
+      this.callbacks.onSoundCaption('brake_hiss', '[Heavy Air Brake Exhaust — E-Stop]', 4);
+    }
+    this.bus.emit('ui:toast', {
+      text: this.controls.emergencyBrake ? 'EMERGENCY BRAKE APPLIED!' : 'Emergency brake released.',
+      kind: this.controls.emergencyBrake ? 'bad' : 'info',
+      durationSec: 3.0,
+    });
+  }
+
+  public applyProSteamMode(proSteam: boolean, silent = false): boolean {
+    const prevCore = this.controls.modernCore;
+    this.controls.modernCore = !proSteam;
+    if (this.controls.mode !== 'driver') {
+      this.controls.mode = 'driver';
+      if (this.controls.easyLever > 0.04) {
+        this.controls.regulator = clamp((this.controls.easyLever - 0.04) / 0.96, 0, 1);
+        this.controls.brakeCmd = 0;
+      } else if (this.controls.easyLever < -0.04) {
+        this.controls.regulator = 0;
+        this.controls.brakeCmd = clamp((-this.controls.easyLever - 0.04) / 0.96, 0, 1);
+      }
+    }
+    if (!silent && prevCore === proSteam) {
+      this.bus.emit('ui:toast', {
+        text: proSteam
+          ? 'Pro Steam enabled — manual Reverser & Damper unlocked.'
+          : 'Modern Core active — auto cutoff & damper, real slip & resources.',
+        kind: 'info',
+        durationSec: 3.0,
+      });
+    }
+    return prevCore === proSteam;
+  }
+
+  private readonly dopplerVec = new THREE.Vector3();
+
+  public computeDopplerRatio(cameraPos: THREE.Vector3, locoPos: THREE.Vector3, isTrackside: boolean): number {
+    if (!isTrackside || this.physics.state.absSpeedMPH <= 0.5) return 1.0;
+    this.dopplerVec.subVectors(cameraPos, locoPos);
+    const dist = this.dopplerVec.length();
+    if (dist <= 1) return 1.0;
+    const radialVel = this.locoVelWorld.dot(this.dopplerVec.multiplyScalar(1 / dist));
+    return clamp(343 / Math.max(250, 343 - radialVel), 0.86, 1.16);
+  }
+
   public dispose(): void {
     this.controls.dispose();
     this.cab.dispose();

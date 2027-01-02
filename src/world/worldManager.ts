@@ -23,6 +23,19 @@ export const BIOME_LABELS: Record<BiomeId, string> = {
   harbour: 'Fishing Harbour',
 };
 
+export function createWorldRenderer(canvas: HTMLCanvasElement, qualityId: QualityTierId): THREE.WebGLRenderer {
+  const q = QUALITY_PRESETS[qualityId];
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: q.antialias, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.maxPixelRatio));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.95;
+  renderer.shadowMap.enabled = qualityId === 'high' || qualityId === 'medium';
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  return renderer;
+}
+
 export interface WorldUpdateContext {
   renderer: THREE.WebGLRenderer;
   scene: THREE.Scene;
